@@ -5,8 +5,8 @@
 --
 --   * 모양: 어두운 패널 + 구간 색 테두리, 생물재해 아이콘과 제목, 큰 퍼센트,
 --     게이지, 경고 아이콘과 상태 문구. 아이콘은 흰색 PNG 를 구간 색으로 물들인다.
---   * 게이지 색은 구간별로 바뀐다: HordeDanger_WarnPct 미만 초록, 그 이상 노랑,
---     HordeDanger_CriticalPct 이상 빨강. 색만으로 구분하지 않도록 구간별 상태
+--   * 게이지 색은 구간별로 바뀐다: 70% 미만 초록, 그 이상 노랑, 90% 이상 빨강
+--     (hordenight.WARN_PCT / CRITICAL_PCT). 색만으로 구분하지 않도록 구간별 상태
 --     문구를 같이 적는다.
 --   * 기본 위치(도킹): 화면 우측 상단. 손목시계를 차서 시계 UI 가 보이면 그 바로
 --     아래로 내려가고, 무들 열은 utils/moodleStack 의 reserveTop 으로 패널 아래로
@@ -132,15 +132,15 @@ local function baseSize()
 end
 
 local function bandColor(pct)
-    if pct >= SandboxVars.PongDu.HordeDanger_CriticalPct then return COL_HIGH end
-    if pct >= SandboxVars.PongDu.HordeDanger_WarnPct then return COL_MID end
+    if pct >= hordenight.CRITICAL_PCT then return COL_HIGH end
+    if pct >= hordenight.WARN_PCT then return COL_MID end
     return COL_LOW
 end
 
 local function statusKey(pct)
     if hordenight.isActive() then return STATUS_KEYS[4] end
-    if pct >= SandboxVars.PongDu.HordeDanger_CriticalPct then return STATUS_KEYS[3] end
-    if pct >= SandboxVars.PongDu.HordeDanger_WarnPct then return STATUS_KEYS[2] end
+    if pct >= hordenight.CRITICAL_PCT then return STATUS_KEYS[3] end
+    if pct >= hordenight.WARN_PCT then return STATUS_KEYS[2] end
     return STATUS_KEYS[1]
 end
 
@@ -292,8 +292,8 @@ function Gauge:render()
         self:drawRect(bx, by, fw, bh * 0.35, 0.22, 1, 1, 1)   -- 윗면 하이라이트
     end
     -- 구간 경계 눈금 (노랑·빨강이 시작되는 지점)
-    local warn = SandboxVars.PongDu.HordeDanger_WarnPct
-    local crit = SandboxVars.PongDu.HordeDanger_CriticalPct
+    local warn = hordenight.WARN_PCT
+    local crit = hordenight.CRITICAL_PCT
     self:drawRect(bx + bw * warn / 100, by, 1, bh, 0.75, 0, 0, 0)
     self:drawRect(bx + bw * crit / 100, by, 1, bh, 0.75, 0, 0, 0)
 
@@ -398,11 +398,10 @@ function Gauge:onMouseUpOutside(x, y)
 end
 
 -- ── 표시/숨김 ────────────────────────────────────────────────────────────────
--- 기능이 꺼진 서버(Tier_horde_danger = 0)나 표시 옵션을 끈 서버에서는 띄우지
--- 않는다. 어드민이 게임 중 옵션을 바꿀 수 있어 주기적으로 다시 본다.
+-- 기능이 꺼진 서버(Tier_horde_danger = 0)에서는 띄우지 않는다. 어드민이 게임 중
+-- 금액을 바꿀 수 있어 주기적으로 다시 본다.
 local function wantGauge()
-    return SandboxVars.PongDu.HordeDanger_ShowGauge
-        and SandboxVars.PongDu.Tier_horde_danger > 0
+    return SandboxVars.PongDu.Tier_horde_danger > 0
 end
 
 local function refresh()
@@ -416,7 +415,7 @@ local function refresh()
         _panel:setVisible(false)
         _panel:removeFromUIManager()
         _panel = nil
-        glog("hidden (feature off or gauge option off)")
+        glog("hidden (feature off)")
     end
 end
 

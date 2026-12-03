@@ -213,6 +213,18 @@ local function playerList()
     return IsoPlayer.getPlayers()
 end
 
+-- 이 플레이어의 진행 중 세션. 객체가 같거나 접속 이름이 같으면 같은 플레이어로 본다.
+local function findSession(p)
+    local name = p:getUsername()
+    for i = 1, #_sessions do
+        local s = _sessions[i]
+        if s.player == p then return s end
+        local ok, sname = pcall(function() return s.player:getUsername() end)
+        if ok and sname == name then return s end
+    end
+    return nil
+end
+
 local function startHordeNight()
     local cnt    = SandboxVars.PongDu.Horde_Count
     local dist   = SandboxVars.PongDu.Horde_Distance
@@ -224,37 +236,57 @@ local function startHordeNight()
         return false
     end
 
-    local now     = gameHours()
-    local opened  = 0
+    local now      = gameHours()
+    local opened   = 0
+    local extended = 0
     for i = 0, list:size() - 1 do
         local p = list:get(i)
         if p then
-            _sessions[#_sessions + 1] = {
-                player     = p,
-                total      = cnt,
-                dist       = dist,
-                spawned    = 0,
-                hits       = 0,
-                missed     = 0,
-                startHours    = now,
-                intervalHours = intervalHours,
-            }
-            opened = opened + 1
-            -- 시작 연출(대사 + 효과음)은 세션이 실제로 열린 플레이어에게만 보낸다.
+            -- 이미 진행 중인 세션이 있으면 새 세션을 겹쳐 열지 않고 그 세션에
+            -- 마리수를 더한다. 스폰 간격은 그대로라 남은 시간이 이번 발동분만큼
+            -- 늘어난다(예: 1시간 30분 남았을 때 2시간짜리가 또 발동 -> 3시간 30분).
+            -- 겹쳐 열면 총 마리수는 같아도 남은 시간이 늘지 않고 스폰만 두 배로
+            -- 빨라진다.
+            local s = findSession(p)
+            local remainMin
+            if s then
+                s.total = s.total + cnt
+                extended = extended + 1
+                remainMin = (s.total * s.intervalHours - (now - s.startHours)) * 60
+                hlog("session extended player=" .. tostring(p:getUsername())
+                    .. " total=" .. tostring(s.total)
+                    .. " spawned=" .. tostring(s.spawned)
+                    .. " remainGameMin=" .. tostring(math.floor(remainMin)))
+            else
+                _sessions[#_sessions + 1] = {
+                    player     = p,
+                    total      = cnt,
+                    dist       = dist,
+                    spawned    = 0,
+                    hits       = 0,
+                    missed     = 0,
+                    startHours    = now,
+                    intervalHours = intervalHours,
+                }
+                opened = opened + 1
+                remainMin = totalHours * 60
+            end
+            -- 시작 연출(대사 + 효과음)은 세션이 있는 플레이어에게만 보낸다.
             -- 전체 브로드캐스트를 쓰면 세션이 없는 접속자도 대사를 치게 된다.
-            -- durMin: 스폰 루프 총 길이(인게임 분). 클라 툴팁 "종료까지" 기준값.
+            -- durMin: 지금부터 스폰이 끝날 때까지(인게임 분). 클라 툴팁 "종료까지" 기준값.
             sendServerCommand(p, "PongDuHorde", "Fire", {
                 ["cnt"]    = cnt,
-                ["durMin"] = totalHours * 60,
+                ["durMin"] = remainMin,
             })
         end
     end
     hlog("START sessions=" .. tostring(opened)
+        .. " extended=" .. tostring(extended)
         .. " countPerPlayer=" .. tostring(cnt)
         .. " dist=" .. tostring(dist)
         .. " durationGameMin=" .. tostring(durMin)
         .. " intervalGameMin=" .. tostring(intervalHours * 60))
-    return opened > 0
+    return opened + extended > 0
 end
 
 -- ── 매시 정각 체크 ───────────────────────────────────────────────────────────
@@ -397,8 +429,9 @@ Events.OnClientCommand.Add(function(module, command, player, data)
                     ["sender"]  = sender,
                 })
             elseif startHordeNight() then
-                -- 즉시 발동: 진행 중인 세션이 있어도 그대로 연다. startHordeNight 는
-                -- 세션을 덧붙이는 구조라 겹쳐서 돈다(쿨다운 없음 -- 후원값은 치른다).
+                -- 즉시 발동: 진행 중이어도 그대로 발동한다(쿨다운 없음 -- 후원값은
+                -- 치른다). startHordeNight 가 진행 중 세션에 마리수를 더해 남은
+                -- 시간을 이번 발동분만큼 늘린다.
                 total  = total - 100
                 result = 1
             else

@@ -230,10 +230,13 @@ end
 -- ── 위험도 (horde_danger) ────────────────────────────────────────────────────
 -- 후원 1건 = 받은 스트리머 본인에게 위험 효과 하나(랜덤) + 서버 공용 위험도 상승.
 -- 효과는 이 클라가 뽑아 자기 캐릭터에 걸고, 위험도는 서버가 굴린다.
---   scream : 바닐라 외침(Callout) + 샌드박스 반경의 유인 소리. Callout 은 숨은
---            상태면 속삭임(반경 6)으로 줄어들기 때문에 유인 소리를 따로 낸다.
---   cough  : 바닐라 triggerCough() 를 간격을 두고 반복. 1회마다 엔진이 반경 35
---            유인 소리를 낸다(IsoGameCharacter.triggerCough).
+--   scream : 비명 대사 + 비명 목소리 + 샌드박스 반경의 유인 소리. 바닐라 외침
+--            (Callout, Q 키)은 "어이!" 하고 사람을 부르는 것이라 비명으로 쓰지
+--            않는다. 숨은 상태에서도 줄어들지 않는다.
+--   cough  : 바닐라 triggerCough() 를 걸린 즉시부터 COUGH_INTERVAL_MS 간격으로
+--            COUGH_COUNT 회(3초 x 5회 = 15초). 1회마다 엔진이 반경 35 유인 소리를
+--            낸다(IsoGameCharacter.triggerCough). 도중에 또 걸리면 횟수를 더하지
+--            않고 처음부터 다시 센다.
 --   stench : 스텁. 구현 방식(Lifestyle 위생 수치 연동 / 자체 유인 펄스)이 정해지기
 --            전이라 doStench 는 로그만 남긴다. STENCH_READY 를 true 로 바꾸기 전에는
 --            추첨에 들어가지 않으므로, 후원이 효과 없이 소모되는 일은 없다.
@@ -241,14 +244,28 @@ local STENCH_READY = false
 local EFFECTS = { "scream", "cough" }
 if STENCH_READY then EFFECTS[#EFFECTS + 1] = "stench" end
 
+-- 비명 목소리. IsoPlayer.transmitPlayerVoiceSound 가 성별 접두사(VoiceMale /
+-- VoiceFemale)를 붙여 재생하고 MP 에서는 다른 클라에도 보낸다.
+-- "DeathEaten" = 좀비에게 뜯길 때 지르는 비명.
+local SCREAM_VOICE = "DeathEaten"
+
+local COUGH_COUNT       = 5
+local COUGH_INTERVAL_MS = 3000
+
+-- 게이지 색과 채팅 경고가 바뀌는 경계(%). 게이지 패널도 이 값을 읽는다.
+local WARN_PCT     = 70
+local CRITICAL_PCT = 90
+
 local _coughLeft   = 0
 local _coughNextMs = 0
 
 local function doScream(p)
     local r = SandboxVars.PongDu.HordeDanger_ScreamRadius
-    p:Callout(true)
+    p:Say(getText("IGUI_donation_horde_danger_scream_say"))
+    p:transmitPlayerVoiceSound(SCREAM_VOICE)
     addSound(p, math.floor(p:getX()), math.floor(p:getY()), math.floor(p:getZ()), r, r)
-    print("[PongDuHorde] danger effect scream radius=" .. tostring(r))
+    print("[PongDuHorde] danger effect scream voice=" .. SCREAM_VOICE
+        .. " radius=" .. tostring(r))
 end
 
 -- TODO: 악취 (좀비를 끌어들이는 냄새). 본체 미구현.
@@ -257,12 +274,11 @@ local function doStench(p)
 end
 
 local function startCough()
-    -- 기침 도중에 또 뽑히면 남은 횟수에 더한다.
-    local add = SandboxVars.PongDu.HordeDanger_CoughCount
-    if _coughLeft <= 0 then _coughNextMs = 0 end
-    _coughLeft = _coughLeft + add
-    print("[PongDuHorde] danger effect cough add=" .. tostring(add)
-        .. " left=" .. tostring(_coughLeft))
+    -- 걸린 즉시 첫 기침. 기침 중에 또 걸리면 누적하지 않고 다시 COUGH_COUNT 회.
+    _coughLeft   = COUGH_COUNT
+    _coughNextMs = 0
+    print("[PongDuHorde] danger effect cough count=" .. tostring(COUGH_COUNT)
+        .. " intervalMs=" .. tostring(COUGH_INTERVAL_MS))
 end
 
 local function tickCough()
@@ -276,7 +292,7 @@ local function tickCough()
         return
     end
     _coughLeft   = _coughLeft - 1
-    _coughNextMs = now + SandboxVars.PongDu.HordeDanger_CoughIntervalSec * 1000
+    _coughNextMs = now + COUGH_INTERVAL_MS
     local ok, err = pcall(function() p:triggerCough() end)
     if not ok then
         print("[PongDuHorde] cough error: " .. tostring(err))
@@ -337,8 +353,8 @@ local function onDanger(args)
         pushChat(getText("IGUI_donation_horde_danger_total", tostring(_danger)), 1.0, 0.75, 0.3)
         -- 게이지 색이 바뀌는 경계를 이번 후원으로 넘었을 때만 경고 한 줄.
         -- 두 경계를 한 번에 넘으면 높은 쪽만 알린다.
-        local warn = SandboxVars.PongDu.HordeDanger_WarnPct
-        local crit = SandboxVars.PongDu.HordeDanger_CriticalPct
+        local warn = WARN_PCT
+        local crit = CRITICAL_PCT
         if before < crit and _danger >= crit then
             pushChat(getText("IGUI_donation_horde_danger_warn", tostring(crit)), 1.0, 0.3, 0.3)
             print("[PongDuHorde] danger crossed critical threshold " .. tostring(crit))
@@ -487,5 +503,8 @@ end
 function _a.isActive()
     return _active
 end
+
+_a.WARN_PCT     = WARN_PCT
+_a.CRITICAL_PCT = CRITICAL_PCT
 
 return _a
