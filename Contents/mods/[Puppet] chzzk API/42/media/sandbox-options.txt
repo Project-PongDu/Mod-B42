@@ -103,6 +103,11 @@ option PongDu.Tier_random_injury = {
     page = PongDu_Main, translation = PongDu_Tier_random_injury,
 }
 
+option PongDu.Tier_horde_danger = {
+    type = integer, min = 0, max = 1000000, default = 6000,
+    page = PongDu_Main, translation = PongDu_Tier_horde_danger,
+}
+
 option PongDu.Tier_mutant_spawn = {
     type = integer, min = 0, max = 1000000, default = 30000,
     page = PongDu_Main, translation = PongDu_Tier_mutant_spawn,
@@ -913,6 +918,41 @@ option PongDu.Horde_Distance = {
 option PongDu.Horde_ShowIndicator = {
     type = boolean, default = true,
     page = PongDu_Server, translation = PongDu_Horde_ShowIndicator,
+}
+
+option PongDu.Divider_HordeDanger = {
+    type = boolean, default = false,
+    page = PongDu_Server, translation = PongDu_Divider_HordeDanger,
+}
+
+option PongDu.Delay_horde_danger = {
+    type = integer, min = 0, max = 60, default = 3,
+    page = PongDu_Server, translation = PongDu_Delay_horde_danger,
+}
+
+option PongDu.HordeDanger_Min = {
+    type = integer, min = 1, max = 99, default = 1,
+    page = PongDu_Server, translation = PongDu_HordeDanger_Min,
+}
+
+option PongDu.HordeDanger_Max = {
+    type = integer, min = 1, max = 99, default = 5,
+    page = PongDu_Server, translation = PongDu_HordeDanger_Max,
+}
+
+option PongDu.HordeDanger_ScreamRadius = {
+    type = integer, min = 10, max = 200, default = 60,
+    page = PongDu_Server, translation = PongDu_HordeDanger_ScreamRadius,
+}
+
+option PongDu.HordeDanger_CoughCount = {
+    type = integer, min = 1, max = 30, default = 6,
+    page = PongDu_Server, translation = PongDu_HordeDanger_CoughCount,
+}
+
+option PongDu.HordeDanger_CoughIntervalSec = {
+    type = integer, min = 3, max = 120, default = 10,
+    page = PongDu_Server, translation = PongDu_HordeDanger_CoughIntervalSec,
 }
 
 option PongDu.Divider_BloodMoon = {

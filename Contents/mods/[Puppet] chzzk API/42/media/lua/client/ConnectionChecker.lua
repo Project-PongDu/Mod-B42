@@ -56,6 +56,7 @@ local FEATURE_IDS = {
     "food_supply",
     "instant_heal",
     "random_injury",
+    "horde_danger",
     "fire_support",
     "missile",
     "zombie_rain",

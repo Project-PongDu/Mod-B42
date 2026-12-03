@@ -48,6 +48,7 @@ local BUFF = {
 local DEBUFF = {
     "debuff_roulette", "zombie_roulette", "sprinter5", "random_teleport",
     "mutant_spawn", "rise_up_dead_man", "zombie_rain", "random_injury",
+    "horde_danger",
 }
 
 -- missile(폭격)은 고정 카테고리가 아니다. DonationReceiver.lua의

@@ -94,6 +94,21 @@ local function setPending(n)
     ModData.transmit(MD_KEY)
 end
 
+-- ── 위험도 게이지 (ModData 영속) ─────────────────────────────────────────────
+-- horde_danger 후원이 쌓는 서버 공용 수치(%). 예약 카운터(pending)와 같은
+-- 레지스트리에 얹어 서버 재시작을 넘긴다. 100 이상이 되면 22시를 기다리지 않고
+-- 그 자리에서 발동하고, 넘친 만큼은 다음 게이지로 이월한다.
+local function getDanger()
+    local reg = ModData.getOrCreate(MD_KEY)
+    return tonumber(reg["danger"]) or 0
+end
+
+local function setDanger(n)
+    local reg = ModData.getOrCreate(MD_KEY)
+    reg["danger"] = n
+    ModData.transmit(MD_KEY)
+end
+
 -- 열려있는 세션 중 가장 늦게 끝나는 것의 잔여 ms. 전원이 동시에 시작하므로
 -- 사실상 값이 하나뿐이지만, 중간 접속자가 Sync를 던졌을 때 툴팁에 쓸 기준값이
 -- 필요해 최대값으로 통일한다.
@@ -113,6 +128,7 @@ end
 local function broadcastState(active)
     sendServerCommand("PongDuHorde", "State", {
         ["pending"] = getPending(),
+        ["danger"]  = getDanger(),
         ["active"]  = active and 1 or 0,
         ["remainMin"] = sessionRemainGameMin(),  -- 호버 툴팁 "종료까지" 계산용 (인게임 분)
     })
@@ -346,9 +362,55 @@ Events.OnClientCommand.Add(function(module, command, player, data)
         })
         broadcastState(anySessionAlive())
 
+    elseif command == "Danger" then
+        -- 참가자 후원(horde_danger). 서버장 게이트가 없다 -- 여러 스트리머가 같은
+        -- 서버에서 각자 후원을 받아 하나의 게이지를 함께 채우는 기능이다.
+        -- 상승 폭은 클라가 보낸 값을 쓰지 않고 여기서 굴린다.
+        local lo = SandboxVars.PongDu.HordeDanger_Min
+        local hi = SandboxVars.PongDu.HordeDanger_Max
+        if lo > hi then lo, hi = hi, lo end
+        local roll   = ZombRand(lo, hi + 1)   -- ZombRand(min,max)는 max 미포함
+        local before = getDanger()
+        local total  = before + roll
+        local fired  = false
+        if total >= 100 then
+            -- 진행 중인 세션이 있어도 그대로 연다. startHordeNight 는 세션을
+            -- 덧붙이는 구조라 겹쳐서 돈다(쿨다운 없음 -- 후원값은 치른다).
+            if startHordeNight() then
+                fired = true
+                total = total - 100
+            else
+                -- 접속자가 없으면 발동 실패. 게이지를 100 이상으로 남겨 두어
+                -- 다음 후원에서 다시 발동을 시도한다.
+                hlog("DANGER full but fire failed, gauge kept at " .. tostring(total))
+            end
+        end
+        setDanger(total)
+        local sender = tostring(data and data["sender"] or "")
+        local effect = tostring(data and data["effect"] or "")
+        hlog("DANGER user=" .. tostring(player and player:getUsername())
+            .. " sender=" .. sender
+            .. " effect=" .. effect
+            .. " range=" .. tostring(lo) .. "-" .. tostring(hi)
+            .. " roll=" .. tostring(roll)
+            .. " before=" .. tostring(before)
+            .. " after=" .. tostring(total)
+            .. " fired=" .. tostring(fired))
+        -- 채팅 알림과 게이지 갱신 (전 클라). 문장은 클라가 자기 언어로 조립한다.
+        sendServerCommand("PongDuHorde", "Danger", {
+            ["danger"]   = total,
+            ["roll"]     = roll,
+            ["sender"]   = sender,
+            ["streamer"] = tostring(player and player:getUsername() or ""),
+            ["effect"]   = effect,
+            ["fired"]    = fired and 1 or 0,
+        })
+        if fired then broadcastState(true) end
+
     elseif command == "Sync" then
         -- 접속 직후 클라 인디케이터 초기화 요청. 전체 브로드캐스트지만 멱등.
-        hlog("SYNC requested pending=" .. tostring(getPending()))
+        hlog("SYNC requested pending=" .. tostring(getPending())
+            .. " danger=" .. tostring(getDanger()))
         broadcastState(anySessionAlive())
     end
 end)

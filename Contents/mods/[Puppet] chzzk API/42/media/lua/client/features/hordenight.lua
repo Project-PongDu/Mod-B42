@@ -68,6 +68,8 @@ end
 
 local _pending = 0
 local _active  = false
+-- 서버 공용 위험도(%). horde_danger 후원이 쌓고, 서버 State/Danger 로 받는다.
+local _danger  = 0
 local _panel   = nil
 local _syncTicks = -1
 -- 스폰 루프가 끝나는 인게임 시각(getWorldAgeHours 기준). 서버가 Fire/State로
@@ -225,12 +227,109 @@ local function refreshIndicator()
     moodleStack.sync()
 end
 
+-- ── 위험도 (horde_danger) ────────────────────────────────────────────────────
+-- 후원 1건 = 받은 스트리머 본인에게 위험 효과 하나(랜덤) + 서버 공용 위험도 상승.
+-- 효과는 이 클라가 뽑아 자기 캐릭터에 걸고, 위험도는 서버가 굴린다.
+--   scream : 바닐라 외침(Callout) + 샌드박스 반경의 유인 소리. Callout 은 숨은
+--            상태면 속삭임(반경 6)으로 줄어들기 때문에 유인 소리를 따로 낸다.
+--   cough  : 바닐라 triggerCough() 를 간격을 두고 반복. 1회마다 엔진이 반경 35
+--            유인 소리를 낸다(IsoGameCharacter.triggerCough).
+-- 악취(stench)는 구현 방식이 정해지면 EFFECTS 에 추가한다.
+local EFFECTS = { "scream", "cough" }
+
+local _coughLeft   = 0
+local _coughNextMs = 0
+
+local function doScream(p)
+    local r = SandboxVars.PongDu.HordeDanger_ScreamRadius
+    p:Callout(true)
+    addSound(p, math.floor(p:getX()), math.floor(p:getY()), math.floor(p:getZ()), r, r)
+    print("[PongDuHorde] danger effect scream radius=" .. tostring(r))
+end
+
+local function startCough()
+    -- 기침 도중에 또 뽑히면 남은 횟수에 더한다.
+    local add = SandboxVars.PongDu.HordeDanger_CoughCount
+    if _coughLeft <= 0 then _coughNextMs = 0 end
+    _coughLeft = _coughLeft + add
+    print("[PongDuHorde] danger effect cough add=" .. tostring(add)
+        .. " left=" .. tostring(_coughLeft))
+end
+
+local function tickCough()
+    if _coughLeft <= 0 then return end
+    local now = getTimestampMs()
+    if now < _coughNextMs then return end
+    local p = getPlayer()
+    if not p or p:isDead() then
+        print("[PongDuHorde] cough cancelled (no player or dead) left=" .. tostring(_coughLeft))
+        _coughLeft = 0
+        return
+    end
+    _coughLeft   = _coughLeft - 1
+    _coughNextMs = now + SandboxVars.PongDu.HordeDanger_CoughIntervalSec * 1000
+    local ok, err = pcall(function() p:triggerCough() end)
+    if not ok then
+        print("[PongDuHorde] cough error: " .. tostring(err))
+        _coughLeft = 0
+    end
+end
+
+-- 채팅창에 알림 한 줄. 서버 채팅(ChatServer)은 Lua 에 노출돼 있지 않아서, 서버가
+-- 전 클라에 명령을 보내고 각 클라가 자기 채팅창 첫 탭에 직접 줄을 넣는다.
+-- ISChat.addLineInChat 은 메시지 객체에서 getTextWithPrefix/getAuthor 만 읽고,
+-- 글꼴 변경 시 다시 그릴 때도 getTextWithPrefix 만 부른다(ISChat.lua).
+local function pushChat(text, r, g, b)
+    local ok, err = pcall(function()
+        local chat = ISChat and ISChat.instance
+        local tab  = chat and chat.tabs and chat.tabs[1]
+        if not tab then
+            print("[PongDuHorde] chat unavailable, line dropped: " .. tostring(text))
+            return
+        end
+        local line = " <RGB:" .. tostring(r) .. "," .. tostring(g) .. "," .. tostring(b) .. "> " .. text
+        local msg = {}
+        function msg:getTextWithPrefix() return line end
+        function msg:getAuthor() return nil end
+        function msg:setText(_) end
+        ISChat.addLineInChat(msg, tab.tabID)
+    end)
+    if not ok then
+        print("[PongDuHorde] chat push error: " .. tostring(err))
+    end
+end
+
+local function onDanger(args)
+    _danger = tonumber(args and args["danger"]) or 0
+    local roll     = tonumber(args and args["roll"]) or 0
+    local sender   = tostring(args and args["sender"] or "")
+    local streamer = tostring(args and args["streamer"] or "")
+    local effect   = tostring(args and args["effect"] or "")
+    local fired    = (tonumber(args and args["fired"]) or 0) == 1
+    print("[PongDuHorde] danger=" .. tostring(_danger)
+        .. " roll=" .. tostring(roll)
+        .. " sender=" .. sender
+        .. " streamer=" .. streamer
+        .. " effect=" .. effect
+        .. " fired=" .. tostring(fired))
+    if effect == "scream" or effect == "cough" then
+        pushChat(getText("IGUI_donation_horde_danger_fx_" .. effect, sender, streamer), 0.85, 0.85, 0.85)
+    end
+    pushChat(getText("IGUI_donation_horde_danger_rise", sender, tostring(roll)), 1.0, 0.75, 0.3)
+    if fired then
+        pushChat(getText("IGUI_donation_horde_danger_full"), 1.0, 0.3, 0.3)
+    else
+        pushChat(getText("IGUI_donation_horde_danger_total", tostring(_danger)), 1.0, 0.75, 0.3)
+    end
+end
+
 -- ── 서버 커맨드 수신 ─────────────────────────────────────────────────────────
 Events.OnServerCommand.Add(function(module, command, args)
     if module ~= "PongDuHorde" then return end
 
     if command == "State" then
         _pending = tonumber(args and args["pending"]) or 0
+        _danger  = tonumber(args and args["danger"]) or 0
         _active  = (tonumber(args and args["active"]) or 0) == 1
         -- 중간 접속자/Sync 응답용 잔여 스폰 시간(ms). 세션이 여러 개면 서버가
         -- 최대값을 보낸다 -- 전원 동시 시작이라 사실상 동일하다.
@@ -262,6 +361,9 @@ Events.OnServerCommand.Add(function(module, command, args)
         if audio then audio:setVolume(0.7) end
         print("[PongDuHorde] reserved pending=" .. tostring(args and args["pending"])
             .. " sender=" .. tostring(args and args["sender"]))
+
+    elseif command == "Danger" then
+        onDanger(args)
 
     elseif command == "Fire" then
         -- 발동 연출. 심박음(Reserved)이 "오늘 밤 온다"는 예고음이라면 이쪽이
@@ -311,6 +413,7 @@ Events.OnTick.Add(function()
     -- 때 중복 호출돼도 멱등이다.
     moodleStack.sync()
     _osc:update(bkgLevel())
+    tickCough()
 
     if _syncTicks < 0 then return end
     _syncTicks = _syncTicks - 1
@@ -324,6 +427,33 @@ end)
 function _a.a(sender)
     sendClientCommand("PongDuHorde", "Reserve", { ["sender"] = sender or "" })
     print("[PongDuHorde] reserve requested sender=" .. tostring(sender))
+end
+
+-- ── 위험도 후원 (rewardManager에서 호출) ─────────────────────────────────────
+function _a.b(sender)
+    local effect = EFFECTS[ZombRand(1, #EFFECTS + 1)]
+    local p = getPlayer()
+    print("[PongDuHorde] danger requested sender=" .. tostring(sender)
+        .. " effect=" .. tostring(effect))
+    if p and not p:isDead() then
+        if effect == "scream" then
+            local ok, err = pcall(doScream, p)
+            if not ok then print("[PongDuHorde] scream error: " .. tostring(err)) end
+        elseif effect == "cough" then
+            startCough()
+        end
+    else
+        print("[PongDuHorde] danger effect skipped (no player or dead)")
+    end
+    sendClientCommand("PongDuHorde", "Danger", {
+        ["sender"] = sender or "",
+        ["effect"] = effect,
+    })
+end
+
+-- 새 게이지 패널이 읽을 현재 위험도(%).
+function _a.getDanger()
+    return _danger
 end
 
 return _a

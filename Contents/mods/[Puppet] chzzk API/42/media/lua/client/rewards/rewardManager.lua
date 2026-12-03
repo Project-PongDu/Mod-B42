@@ -375,6 +375,17 @@ local rewardHandlers = {
             global.processingEvent = false
         end,
     },
+    ["horde_danger"] = {
+        -- 참가자 후원. 받은 스트리머 본인에게 위험 효과(비명/기침) 하나가 랜덤으로
+        -- 걸리고, 서버 공용 호드나이트 위험도가 랜덤 수치만큼 오른다. 100% 에
+        -- 닿으면 서버가 즉시 호드나이트를 연다 (features/hordenight.lua ->
+        -- server/PongDuHordeServer.lua "Danger"). 서버장 게이트는 없다.
+        immediate = true,
+        fn = function(sender)
+            hordenight.b(sender)
+            global.processingEvent = false
+        end,
+    },
     ["blood_moon"] = {
         -- 서버 후원. 서버장 판정과 전원 적용은 서버가 처리한다
         -- (features/bloodmoon.lua -> server/PongDuBloodMoonServer.lua).
