@@ -309,6 +309,7 @@ local function pushChat(text, r, g, b)
 end
 
 local function onDanger(args)
+    local before = _danger
     _danger = tonumber(args and args["danger"]) or 0
     local roll     = tonumber(args and args["roll"]) or 0
     local sender   = tostring(args and args["sender"] or "")
@@ -329,6 +330,17 @@ local function onDanger(args)
         pushChat(getText("IGUI_donation_horde_danger_full"), 1.0, 0.3, 0.3)
     else
         pushChat(getText("IGUI_donation_horde_danger_total", tostring(_danger)), 1.0, 0.75, 0.3)
+        -- 게이지 색이 바뀌는 경계를 이번 후원으로 넘었을 때만 경고 한 줄.
+        -- 두 경계를 한 번에 넘으면 높은 쪽만 알린다.
+        local warn = SandboxVars.PongDu.HordeDanger_WarnPct
+        local crit = SandboxVars.PongDu.HordeDanger_CriticalPct
+        if before < crit and _danger >= crit then
+            pushChat(getText("IGUI_donation_horde_danger_warn", tostring(crit)), 1.0, 0.3, 0.3)
+            print("[PongDuHorde] danger crossed critical threshold " .. tostring(crit))
+        elseif before < warn and _danger >= warn then
+            pushChat(getText("IGUI_donation_horde_danger_warn", tostring(warn)), 0.95, 0.8, 0.2)
+            print("[PongDuHorde] danger crossed warn threshold " .. tostring(warn))
+        end
     end
 end
 
@@ -462,9 +474,13 @@ function _a.b(sender)
     })
 end
 
--- 새 게이지 패널이 읽을 현재 위험도(%).
+-- 게이지 패널(PongDuHordeGauge.lua)이 읽을 현재 위험도(%)와 진행 여부.
 function _a.getDanger()
     return _danger
+end
+
+function _a.isActive()
+    return _active
 end
 
 return _a

@@ -955,6 +955,21 @@ option PongDu.HordeDanger_CoughIntervalSec = {
     page = PongDu_Server, translation = PongDu_HordeDanger_CoughIntervalSec,
 }
 
+option PongDu.HordeDanger_ShowGauge = {
+    type = boolean, default = true,
+    page = PongDu_Server, translation = PongDu_HordeDanger_ShowGauge,
+}
+
+option PongDu.HordeDanger_WarnPct = {
+    type = integer, min = 1, max = 99, default = 70,
+    page = PongDu_Server, translation = PongDu_HordeDanger_WarnPct,
+}
+
+option PongDu.HordeDanger_CriticalPct = {
+    type = integer, min = 1, max = 100, default = 90,
+    page = PongDu_Server, translation = PongDu_HordeDanger_CriticalPct,
+}
+
 option PongDu.Divider_BloodMoon = {
     type = boolean, default = false,
     page = PongDu_Server, translation = PongDu_Divider_BloodMoon,
