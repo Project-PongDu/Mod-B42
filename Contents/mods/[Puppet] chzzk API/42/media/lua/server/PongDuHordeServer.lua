@@ -191,8 +191,12 @@ local function spawnHordeZombie(s)
         return false
     end
 
+    -- B42(42.22.2)에는 11인자 형태가 없다. B41 의 (crawler, fallOnFront, fakeDead,
+    -- knockedDown, health) 사이에 isInvulnerable, isSitting 이 들어가 13인자가 됐다
+    -- (LuaManager.addZombiesInOutfit). 11인자로 부르면 "No implementation found" 로
+    -- 스폰이 전부 실패한다.
     local zeds = addZombiesInOutfit(x, y, 0, 1, nil, HORDE_FEMALE_CHANCE,
-        false, false, false, false, HORDE_ZED_HEALTH)
+        false, false, false, false, false, false, HORDE_ZED_HEALTH)
     if not zeds or zeds:size() == 0 then return false end
     zeds:get(0):DoZombieStats()   -- 체력은 건드리지 않는다(강도/기억/시야만 설정)
 
