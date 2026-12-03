@@ -96,8 +96,9 @@ end
 
 -- ── 위험도 게이지 (ModData 영속) ─────────────────────────────────────────────
 -- horde_danger 후원이 쌓는 서버 공용 수치(%). 예약 카운터(pending)와 같은
--- 레지스트리에 얹어 서버 재시작을 넘긴다. 100 이상이 되면 22시를 기다리지 않고
--- 그 자리에서 발동하고, 넘친 만큼은 다음 게이지로 이월한다.
+-- 레지스트리에 얹어 서버 재시작을 넘긴다. 100 이상이 되면 HordeDanger_FireMode 에
+-- 따라 그 자리에서 발동하거나(1) 예약 카운터에 1건을 얹고(2), 넘친 만큼은 다음
+-- 게이지로 이월한다.
 local function getDanger()
     local reg = ModData.getOrCreate(MD_KEY)
     return tonumber(reg["danger"]) or 0
@@ -372,13 +373,30 @@ Events.OnClientCommand.Add(function(module, command, player, data)
         local roll   = ZombRand(lo, hi + 1)   -- ZombRand(min,max)는 max 미포함
         local before = getDanger()
         local total  = before + roll
-        local fired  = false
+        local sender = tostring(data and data["sender"] or "")
+        local effect = tostring(data and data["effect"] or "")
+        -- 100% 도달 결과. 0 = 미도달(또는 발동 실패), 1 = 즉시 발동, 2 = 예약.
+        local result  = 0
+        local pending = getPending()
         if total >= 100 then
-            -- 진행 중인 세션이 있어도 그대로 연다. startHordeNight 는 세션을
-            -- 덧붙이는 구조라 겹쳐서 돈다(쿨다운 없음 -- 후원값은 치른다).
-            if startHordeNight() then
-                fired = true
-                total = total - 100
+            if SandboxVars.PongDu.HordeDanger_FireMode == 2 then
+                -- 예약 발동: 서버장 호드나이트와 같은 예약 카운터에 1건을 얹는다.
+                -- 이미 쌓인 예약 뒤에 줄을 서므로 Horde_Hour 에 하루 1건씩 발동한다
+                -- (예: 서버장 예약 2건 + 이 1건 = 3일 연속 발동).
+                pending = pending + 1
+                setPending(pending)
+                total  = total - 100
+                result = 2
+                -- 심박음 + 예고 대사 (전 클라). 서버장 예약과 같은 연출이다.
+                sendServerCommand("PongDuHorde", "Reserved", {
+                    ["pending"] = pending,
+                    ["sender"]  = sender,
+                })
+            elseif startHordeNight() then
+                -- 즉시 발동: 진행 중인 세션이 있어도 그대로 연다. startHordeNight 는
+                -- 세션을 덧붙이는 구조라 겹쳐서 돈다(쿨다운 없음 -- 후원값은 치른다).
+                total  = total - 100
+                result = 1
             else
                 -- 접속자가 없으면 발동 실패. 게이지를 100 이상으로 남겨 두어
                 -- 다음 후원에서 다시 발동을 시도한다.
@@ -386,8 +404,6 @@ Events.OnClientCommand.Add(function(module, command, player, data)
             end
         end
         setDanger(total)
-        local sender = tostring(data and data["sender"] or "")
-        local effect = tostring(data and data["effect"] or "")
         hlog("DANGER user=" .. tostring(player and player:getUsername())
             .. " sender=" .. sender
             .. " effect=" .. effect
@@ -395,7 +411,9 @@ Events.OnClientCommand.Add(function(module, command, player, data)
             .. " roll=" .. tostring(roll)
             .. " before=" .. tostring(before)
             .. " after=" .. tostring(total)
-            .. " fired=" .. tostring(fired))
+            .. " mode=" .. tostring(SandboxVars.PongDu.HordeDanger_FireMode)
+            .. " result=" .. tostring(result)
+            .. " pending=" .. tostring(pending))
         -- 채팅 알림과 게이지 갱신 (전 클라). 문장은 클라가 자기 언어로 조립한다.
         sendServerCommand("PongDuHorde", "Danger", {
             ["danger"]   = total,
@@ -403,9 +421,14 @@ Events.OnClientCommand.Add(function(module, command, player, data)
             ["sender"]   = sender,
             ["streamer"] = tostring(player and player:getUsername() or ""),
             ["effect"]   = effect,
-            ["fired"]    = fired and 1 or 0,
+            ["fired"]    = result,
+            ["pending"]  = pending,
         })
-        if fired then broadcastState(true) end
+        if result == 1 then
+            broadcastState(true)
+        elseif result == 2 then
+            broadcastState(anySessionAlive())
+        end
 
     elseif command == "Sync" then
         -- 접속 직후 클라 인디케이터 초기화 요청. 전체 브로드캐스트지만 멱등.

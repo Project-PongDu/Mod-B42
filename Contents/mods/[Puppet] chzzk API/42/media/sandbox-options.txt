@@ -940,6 +940,13 @@ option PongDu.HordeDanger_Max = {
     page = PongDu_Server, translation = PongDu_HordeDanger_Max,
 }
 
+option PongDu.HordeDanger_FireMode = {
+    type = enum, numValues = 2, default = 1,
+    page = PongDu_Server,
+    translation = PongDu_HordeDanger_FireMode,
+    valueTranslation = PongDu_HordeDanger_FireMode,
+}
+
 option PongDu.HordeDanger_ScreamRadius = {
     type = integer, min = 10, max = 200, default = 60,
     page = PongDu_Server, translation = PongDu_HordeDanger_ScreamRadius,

@@ -315,7 +315,9 @@ local function onDanger(args)
     local sender   = tostring(args and args["sender"] or "")
     local streamer = tostring(args and args["streamer"] or "")
     local effect   = tostring(args and args["effect"] or "")
-    local fired    = (tonumber(args and args["fired"]) or 0) == 1
+    -- 0 = 100% 미도달, 1 = 즉시 발동, 2 = 예약(Horde_Hour 에 발동)
+    local fired    = tonumber(args and args["fired"]) or 0
+    local pending  = tonumber(args and args["pending"]) or 0
     print("[PongDuHorde] danger=" .. tostring(_danger)
         .. " roll=" .. tostring(roll)
         .. " sender=" .. sender
@@ -326,8 +328,11 @@ local function onDanger(args)
         pushChat(getText("IGUI_donation_horde_danger_fx_" .. effect, sender, streamer), 0.85, 0.85, 0.85)
     end
     pushChat(getText("IGUI_donation_horde_danger_rise", sender, tostring(roll)), 1.0, 0.75, 0.3)
-    if fired then
+    if fired == 1 then
         pushChat(getText("IGUI_donation_horde_danger_full"), 1.0, 0.3, 0.3)
+    elseif fired == 2 then
+        pushChat(getText("IGUI_donation_horde_danger_reserved",
+            tostring(SandboxVars.PongDu.Horde_Hour), tostring(pending)), 1.0, 0.3, 0.3)
     else
         pushChat(getText("IGUI_donation_horde_danger_total", tostring(_danger)), 1.0, 0.75, 0.3)
         -- 게이지 색이 바뀌는 경계를 이번 후원으로 넘었을 때만 경고 한 줄.
