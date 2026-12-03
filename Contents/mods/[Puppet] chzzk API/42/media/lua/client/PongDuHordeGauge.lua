@@ -3,33 +3,49 @@
 -- features/hordenight.lua 가 서버에서 받아 들고 있고, 여기는 그리기와
 -- 위치·크기 조절만 맡는다.
 --
---   * 패널을 마우스로 끌면 이동, 오른쪽 아래 모서리를 끌면 크기 조절.
---     스트리머마다 방송 화면 구성이 달라 각자 맞추도록 한 것이고, 위치와
---     배율은 Zomboid/Lua/PongDuHordeGauge.ini 에 저장한다(큐박스의
---     DonationUI.ini 와 같은 방식).
+--   * 모양: 어두운 패널 + 구간 색 테두리, 생물재해 아이콘과 제목, 큰 퍼센트,
+--     게이지, 경고 아이콘과 상태 문구. 아이콘은 흰색 PNG 를 구간 색으로 물들인다.
 --   * 게이지 색은 구간별로 바뀐다: HordeDanger_WarnPct 미만 초록, 그 이상 노랑,
 --     HordeDanger_CriticalPct 이상 빨강. 색만으로 구분하지 않도록 구간별 상태
 --     문구를 같이 적는다.
+--   * 기본 위치(도킹): 화면 우측 상단. 손목시계를 차서 시계 UI 가 보이면 그 바로
+--     아래로 내려가고, 무들 열은 utils/moodleStack 의 reserveTop 으로 패널 아래로
+--     밀어 "시계 - 게이지 - 무들" 순으로 겹치지 않게 한다.
+--   * 패널을 끌면 이동(도킹 해제), 오른쪽 아래 모서리를 끌면 크기 조절,
+--     제목 줄 오른쪽 버튼을 누르면 위치·크기 초기화(다시 도킹).
+--     위치와 배율은 Zomboid/Lua/PongDuHordeGauge.ini 에 저장한다.
 --   * 글자는 drawTextZoomed 로 배율을 그대로 따라간다. 높이는 글꼴 높이에서
 --     계산한다 -- 게임 옵션의 글꼴 크기에 따라 달라지기 때문.
---   * "호드나이트 진행 중" 아이콘은 기존 무들 인디케이터가 그대로 맡는다.
 
 require("ISUI/ISPanel")
-local hordenight = require("features/hordenight")
+local hordenight  = require("features/hordenight")
+local moodleStack = require("utils/moodleStack")
 
 local CFG_FILE   = "PongDuHordeGauge.ini"
-local BASE_W     = 230     -- 배율 1 일 때 최소 폭(px). 상태 문구가 길면 더 넓어진다.
-local PAD        = 8       -- 배율 1 기준 안쪽 여백
-local BAR_H      = 12      -- 배율 1 기준 게이지 높이
-local GAP        = 4       -- 배율 1 기준 줄 간격
-local GRIP       = 14      -- 배율 1 기준 크기 조절 손잡이 한 변
+local TEX_BIO    = "media/ui/PongDuHordeGauge_Biohazard.png"
+local TEX_WARN   = "media/ui/PongDuHordeGauge_Warn.png"
+local TEX_RESET  = "media/ui/PongDuHordeGauge_Reset.png"
+
+-- 아래 치수는 전부 배율 1 기준(px).
+local BASE_W     = 250     -- 최소 폭. 제목·상태 문구가 길면 더 넓어진다.
+local PAD        = 12      -- 안쪽 여백
+local ICON       = 28      -- 생물재해 아이콘 한 변
+local ICON_GAP   = 8       -- 아이콘과 제목 사이
+local RESET      = 16      -- 초기화 버튼 한 변
+local BAR_H      = 12      -- 게이지 높이
+local GAP        = 6       -- 줄 간격
+local WARN       = 14      -- 경고 아이콘 한 변
+local WARN_GAP   = 6       -- 경고 아이콘과 상태 문구 사이
+local GRIP       = 14      -- 크기 조절 손잡이 한 변
 local SCALE_MIN  = 0.6
 local SCALE_MAX  = 2.5
+local DOCK_MARGIN = 10     -- 도킹 시 화면 오른쪽·위쪽 여백 (시계가 없을 때)
+local DOCK_GAP    = 6      -- 시계와 게이지, 게이지와 무들 사이 간격
 local CHECK_TICKS = 60     -- 표시 여부(샌드박스) 재확인 주기
 
-local COL_LOW  = { 0.35, 0.78, 0.35 }
-local COL_MID  = { 0.95, 0.80, 0.20 }
-local COL_HIGH = { 0.90, 0.22, 0.22 }
+local COL_LOW  = { 0.35, 0.80, 0.38 }
+local COL_MID  = { 0.96, 0.80, 0.20 }
+local COL_HIGH = { 0.93, 0.24, 0.24 }
 
 local STATUS_KEYS = {
     "IGUI_donation_horde_danger_status_low",
@@ -38,13 +54,17 @@ local STATUS_KEYS = {
     "IGUI_donation_horde_danger_status_active",
 }
 
--- x/y 가 nil 이면 기본 위치(우측 상단, 무들 열 왼쪽).
+-- x/y 가 nil 이면 도킹 상태(우측 상단 자동 배치).
 local cfg = { x = nil, y = nil, scale = 1.0 }
 local _panel = nil
 local _checkTicks = 0
 
 local function glog(msg)
     print("[PongDuHorde][Gauge] " .. tostring(msg))
+end
+
+local function isDocked()
+    return cfg.x == nil or cfg.y == nil
 end
 
 local function saveCfg()
@@ -54,18 +74,18 @@ local function saveCfg()
         return
     end
     w:write("scale=" .. tostring(cfg.scale) .. "\n")
-    if cfg.x ~= nil and cfg.y ~= nil then
+    if not isDocked() then
         w:write("x=" .. tostring(cfg.x) .. "\n")
         w:write("y=" .. tostring(cfg.y) .. "\n")
     end
     w:close()
-    glog("saved x=" .. tostring(cfg.x) .. " y=" .. tostring(cfg.y)
-        .. " scale=" .. tostring(cfg.scale))
+    glog("saved docked=" .. tostring(isDocked()) .. " x=" .. tostring(cfg.x)
+        .. " y=" .. tostring(cfg.y) .. " scale=" .. tostring(cfg.scale))
 end
 
 local function loadCfg()
     if not fileExists(CFG_FILE) then
-        glog("no saved layout, using default")
+        glog("no saved layout, docking to top-right")
         return
     end
     local r = getFileReader(CFG_FILE, true)
@@ -81,24 +101,34 @@ local function loadCfg()
     r:close()
     if cfg.scale < SCALE_MIN then cfg.scale = SCALE_MIN end
     if cfg.scale > SCALE_MAX then cfg.scale = SCALE_MAX end
-    glog("loaded x=" .. tostring(cfg.x) .. " y=" .. tostring(cfg.y)
-        .. " scale=" .. tostring(cfg.scale))
+    glog("loaded docked=" .. tostring(isDocked()) .. " x=" .. tostring(cfg.x)
+        .. " y=" .. tostring(cfg.y) .. " scale=" .. tostring(cfg.scale))
 end
 
--- 배율 1 기준 패널 크기. 폭은 가장 긴 상태 문구가 들어가도록 잡는다.
+-- 배율 1 기준 패널 크기와 줄 높이.
+-- 반환: 폭, 높이, 제목 줄 높이, Medium 글꼴 높이, Large 글꼴 높이, Small 글꼴 높이
 local function baseSize()
     local tm  = getTextManager()
     local fhS = tm:getFontHeight(UIFont.Small)
     local fhM = tm:getFontHeight(UIFont.Medium)
-    local top = fhS
-    if fhM > top then top = fhM end
+    local fhL = tm:getFontHeight(UIFont.Large)
+    local row1 = ICON
+    if fhM > row1 then row1 = fhM end
+    local row4 = WARN
+    if fhS > row4 then row4 = fhS end
+
     local w = BASE_W
+    local titleW = PAD + ICON + ICON_GAP
+        + tm:MeasureStringX(UIFont.Medium, getText("IGUI_donation_horde_danger"))
+        + ICON_GAP + RESET + PAD
+    if titleW > w then w = titleW end
     for i = 1, #STATUS_KEYS do
-        local tw = tm:MeasureStringX(UIFont.Small, getText(STATUS_KEYS[i])) + PAD * 2
+        local tw = PAD + WARN + WARN_GAP
+            + tm:MeasureStringX(UIFont.Small, getText(STATUS_KEYS[i])) + PAD
         if tw > w then w = tw end
     end
-    local h = PAD + top + GAP + BAR_H + GAP + fhS + PAD
-    return w, h, top, fhS
+    local h = PAD + row1 + GAP + fhL + GAP + BAR_H + GAP + row4 + PAD
+    return w, h, row1, fhM, fhL, fhS
 end
 
 local function bandColor(pct)
@@ -114,40 +144,85 @@ local function statusKey(pct)
     return STATUS_KEYS[1]
 end
 
+-- 손목시계 등을 차서 시계 UI 가 보일 때만 그 사각형을 돌려준다.
+local function fetchClock()
+    return UIManager.getClock()
+end
+
+local function visibleClock()
+    local ok, clock = pcall(fetchClock)
+    if ok and clock and clock:isVisible() then return clock end
+    return nil
+end
+
 -- ── 패널 ─────────────────────────────────────────────────────────────────────
 local Gauge = ISPanel:derive("PongDuHordeGauge")
 
 function Gauge:new()
-    local o = ISPanel:new(0, 0, BASE_W, 60)
+    local o = ISPanel:new(0, 0, BASE_W, 100)
     setmetatable(o, self)
     self.__index = self
     o:noBackground()
-    o.dragging = false
-    o.resizing = false
+    o.dragging   = false
+    o.resizing   = false
+    o.pressReset = false
+    o.changed    = false   -- 이번 드래그에서 위치·배율이 실제로 바뀌었는가
+    o.texBio   = getTexture(TEX_BIO)
+    o.texWarn  = getTexture(TEX_WARN)
+    o.texReset = getTexture(TEX_RESET)
+    if not o.texBio or not o.texWarn or not o.texReset then
+        glog("texture missing bio=" .. tostring(o.texBio ~= nil)
+            .. " warn=" .. tostring(o.texWarn ~= nil)
+            .. " reset=" .. tostring(o.texReset ~= nil))
+    end
     return o
 end
 
--- 배율과 저장 위치를 패널에 반영하고 화면 안으로 조인다.
+-- 배율과 위치를 패널에 반영하고 화면 안으로 조인다.
+-- 도킹 상태면 우측 상단(시계가 보이면 그 아래)에 붙인다.
 function Gauge:applyLayout()
     local bw, bh = baseSize()
     local w = math.floor(bw * cfg.scale)
     local h = math.floor(bh * cfg.scale)
-    self:setWidth(w)
-    self:setHeight(h)
+    if self:getWidth() ~= w then self:setWidth(w) end
+    if self:getHeight() ~= h then self:setHeight(h) end
     local sw = getCore():getScreenWidth()
     local sh = getCore():getScreenHeight()
-    local x = cfg.x
-    local y = cfg.y
-    if x == nil or y == nil then
-        x = sw - w - 90
-        y = 14
+    local x, y
+    if isDocked() then
+        local right = sw - DOCK_MARGIN
+        local top   = DOCK_MARGIN
+        local clock = visibleClock()
+        if clock then
+            right = clock:getX() + clock:getWidth()
+            top   = clock:getY() + clock:getHeight() + DOCK_GAP
+        end
+        x = right - w
+        y = top
+    else
+        x = cfg.x
+        y = cfg.y
     end
     if x > sw - w then x = sw - w end
     if y > sh - h then y = sh - h end
     if x < 0 then x = 0 end
     if y < 0 then y = 0 end
-    self:setX(x)
-    self:setY(y)
+    if self:getX() ~= x then self:setX(x) end
+    if self:getY() ~= y then self:setY(y) end
+end
+
+function Gauge:resetRect()
+    local s = cfg.scale
+    local _, _, row1 = baseSize()
+    local size = RESET * s
+    local x = self.width - PAD * s - size
+    local y = PAD * s + (row1 - RESET) * s / 2
+    return x, y, size
+end
+
+function Gauge:inReset(x, y)
+    local rx, ry, size = self:resetRect()
+    return x >= rx and x <= rx + size and y >= ry and y <= ry + size
 end
 
 function Gauge:inGrip(x, y)
@@ -155,61 +230,115 @@ function Gauge:inGrip(x, y)
     return x >= self.width - g and y >= self.height - g
 end
 
+function Gauge:prerender()
+    -- 도킹 중에는 시계가 생기거나 사라질 수 있어 매 프레임 자리를 다시 잡는다.
+    if isDocked() and not self.resizing then
+        self:applyLayout()
+    end
+end
+
 function Gauge:render()
     local s = cfg.scale
     local w = self.width
     local h = self.height
-    local _, _, top, fhS = baseSize()
+    local _, _, row1, fhM, fhL, fhS = baseSize()
     local pad = PAD * s
 
     local pct = hordenight.getDanger()
     if pct < 0 then pct = 0 end
     if pct > 100 then pct = 100 end
     local col = bandColor(pct)
+    local r, g, b = col[1], col[2], col[3]
 
-    -- 바탕 + 테두리 (바닐라 패널과 같은 어두운 반투명)
-    self:drawRect(0, 0, w, h, 0.65, 0, 0, 0)
-    self:drawRectBorder(0, 0, w, h, 0.6, 0.4, 0.4, 0.4)
+    -- 바탕: 거의 검정. 테두리는 구간 색으로 바깥이 진하고 안쪽으로 옅어지게
+    -- 세 겹을 그려 은은하게 빛나는 느낌을 낸다.
+    self:drawRect(0, 0, w, h, 0.88, 0.05, 0.04, 0.05)
+    self:drawRect(0, 0, w, (PAD + row1 + GAP / 2) * s, 0.10, r, g, b)
+    self:drawRectBorder(0, 0, w, h, 0.85, r, g, b)
+    self:drawRectBorder(1, 1, w - 2, h - 2, 0.35, r, g, b)
+    self:drawRectBorder(2, 2, w - 4, h - 4, 0.14, r, g, b)
 
-    -- 제목(왼쪽) + 퍼센트(오른쪽)
-    self:drawTextZoomed(getText("IGUI_donation_horde_danger"), pad, pad, s,
-        1, 1, 1, 0.9, UIFont.Small)
-    local pctText = tostring(math.floor(pct)) .. "%"
-    local pw = getTextManager():MeasureStringX(UIFont.Medium, pctText) * s
-    self:drawTextZoomed(pctText, w - pad - pw, pad, s,
-        col[1], col[2], col[3], 1, UIFont.Medium)
+    -- 1행: 아이콘 + 제목 + 초기화 버튼
+    local iconSize = ICON * s
+    if self.texBio then
+        self:drawTextureScaled(self.texBio, pad, pad + (row1 - ICON) * s / 2,
+            iconSize, iconSize, 1, r, g, b)
+    end
+    self:drawTextZoomed(getText("IGUI_donation_horde_danger"),
+        pad + (ICON + ICON_GAP) * s, pad + (row1 - fhM) * s / 2, s,
+        1, 1, 1, 1, UIFont.Medium)
+    if self.texReset then
+        local rx, ry, rsize = self:resetRect()
+        local over = self:isMouseOver() and self:inReset(self:getMouseX(), self:getMouseY())
+        local ra = 0.45
+        if over then ra = 1 end
+        self:drawTextureScaled(self.texReset, rx, ry, rsize, rsize, ra, 1, 1, 1)
+    end
 
-    -- 게이지
+    -- 2행: 큰 퍼센트
+    local y2 = pad + (row1 + GAP) * s
+    self:drawTextZoomed(tostring(math.floor(pct)) .. "%", pad, y2, s,
+        r, g, b, 1, UIFont.Large)
+
+    -- 3행: 게이지
     local bx = pad
-    local by = pad + (top + GAP) * s
+    local by = y2 + (fhL + GAP) * s
     local bw = w - pad * 2
     local bh = BAR_H * s
-    self:drawRect(bx, by, bw, bh, 0.85, 0.12, 0.12, 0.12)
+    self:drawRect(bx, by, bw, bh, 0.9, 0.17, 0.17, 0.19)
     if pct > 0 then
-        self:drawRect(bx, by, bw * pct / 100, bh, 1, col[1], col[2], col[3])
+        local fw = bw * pct / 100
+        self:drawRect(bx, by, fw, bh, 1, r, g, b)
+        self:drawRect(bx, by, fw, bh * 0.35, 0.22, 1, 1, 1)   -- 윗면 하이라이트
     end
     -- 구간 경계 눈금 (노랑·빨강이 시작되는 지점)
     local warn = SandboxVars.PongDu.HordeDanger_WarnPct
     local crit = SandboxVars.PongDu.HordeDanger_CriticalPct
-    self:drawRect(bx + bw * warn / 100, by, 1, bh, 0.7, 0, 0, 0)
-    self:drawRect(bx + bw * crit / 100, by, 1, bh, 0.7, 0, 0, 0)
-    self:drawRectBorder(bx, by, bw, bh, 0.8, 0.5, 0.5, 0.5)
+    self:drawRect(bx + bw * warn / 100, by, 1, bh, 0.75, 0, 0, 0)
+    self:drawRect(bx + bw * crit / 100, by, 1, bh, 0.75, 0, 0, 0)
 
-    -- 상태 문구
-    self:drawTextZoomed(getText(statusKey(pct)), pad, by + bh + GAP * s, s,
-        0.85, 0.85, 0.85, 1, UIFont.Small)
+    -- 4행: 경고 아이콘 + 상태 문구
+    local y4 = by + bh + GAP * s
+    local row4 = WARN
+    if fhS > row4 then row4 = fhS end
+    if self.texWarn then
+        self:drawTextureScaled(self.texWarn, pad, y4 + (row4 - WARN) * s / 2,
+            WARN * s, WARN * s, 1, r, g, b)
+    end
+    self:drawTextZoomed(getText(statusKey(pct)),
+        pad + (WARN + WARN_GAP) * s, y4 + (row4 - fhS) * s / 2, s,
+        0.92, 0.92, 0.92, 1, UIFont.Small)
 
     -- 크기 조절 손잡이: 마우스를 올렸을 때만 모서리에 표시
     if self.resizing or self:isMouseOver() then
-        local g = GRIP * s
-        self:drawRect(w - g, h - 2, g, 2, 0.8, 0.8, 0.8, 0.8)
-        self:drawRect(w - 2, h - g, 2, g, 0.8, 0.8, 0.8, 0.8)
+        local grip = GRIP * s
+        self:drawRect(w - grip, h - 2, grip, 2, 0.8, 0.8, 0.8, 0.8)
+        self:drawRect(w - 2, h - grip, 2, grip, 0.8, 0.8, 0.8, 0.8)
     end
+end
+
+function Gauge:resetLayout()
+    cfg.x = nil
+    cfg.y = nil
+    cfg.scale = 1.0
+    self:applyLayout()
+    saveCfg()
+    glog("layout reset by button")
 end
 
 function Gauge:onMouseDown(x, y)
     if not self:getIsVisible() then return end
-    if self:inGrip(x, y) then
+    self.changed = false
+    if self:inReset(x, y) then
+        self.pressReset = true
+    elseif self:inGrip(x, y) then
+        -- 도킹 중에는 오른쪽 끝이 고정이라 모서리를 끌어도 크기가 따라오지 못한다.
+        -- 지금 자리에서 도킹을 풀고 조절한다.
+        if isDocked() then
+            cfg.x = self:getX()
+            cfg.y = self:getY()
+            self.changed = true
+        end
         self.resizing = true
     else
         self.dragging = true
@@ -225,30 +354,48 @@ function Gauge:onMouseMove(dx, dy)
         local sc = (getMouseX() - self:getAbsoluteX()) / bw
         if sc < SCALE_MIN then sc = SCALE_MIN end
         if sc > SCALE_MAX then sc = SCALE_MAX end
-        cfg.scale = sc
-        cfg.x = self:getX()
-        cfg.y = self:getY()
-        self:applyLayout()
+        if sc ~= cfg.scale then
+            cfg.scale = sc
+            self.changed = true
+            self:applyLayout()
+        end
     elseif self.dragging then
-        cfg.x = self:getX() + dx
-        cfg.y = self:getY() + dy
-        self:applyLayout()
+        -- 클릭만 하고 움직이지 않으면 도킹을 풀지 않는다.
+        if dx ~= 0 or dy ~= 0 then
+            cfg.x = self:getX() + dx
+            cfg.y = self:getY() + dy
+            self.changed = true
+            self:applyLayout()
+        end
     end
 end
 
 Gauge.onMouseMoveOutside = Gauge.onMouseMove
 
 function Gauge:onMouseUp(x, y)
+    if self.pressReset then
+        self.pressReset = false
+        if self:inReset(x, y) then self:resetLayout() end
+        return
+    end
     if self.dragging or self.resizing then
         self.dragging = false
         self.resizing = false
-        cfg.x = self:getX()
-        cfg.y = self:getY()
-        saveCfg()
+        if self.changed then
+            cfg.x = self:getX()
+            cfg.y = self:getY()
+            saveCfg()
+        end
+        self.changed = false
     end
 end
 
-Gauge.onMouseUpOutside = Gauge.onMouseUp
+function Gauge:onMouseUpOutside(x, y)
+    self.pressReset = false
+    if self.dragging or self.resizing then
+        self:onMouseUp(x, y)
+    end
+end
 
 -- ── 표시/숨김 ────────────────────────────────────────────────────────────────
 -- 기능이 꺼진 서버(Tier_horde_danger = 0)나 표시 옵션을 끈 서버에서는 띄우지
@@ -264,7 +411,7 @@ local function refresh()
         _panel = Gauge:new()
         _panel:addToUIManager()
         _panel:applyLayout()
-        glog("shown")
+        glog("shown docked=" .. tostring(isDocked()))
     elseif not want and _panel then
         _panel:setVisible(false)
         _panel:removeFromUIManager()
@@ -279,6 +426,14 @@ Events.OnGameStart.Add(function()
 end)
 
 Events.OnTick.Add(function()
+    -- 도킹 중이면 무들 열을 패널 아래로 민다. 패널을 다른 곳으로 옮겼거나
+    -- 숨겼으면 예약을 풀어 무들이 제자리로 돌아가게 한다.
+    if _panel and isDocked() then
+        moodleStack.reserveTop(_panel:getY() + _panel:getHeight() + DOCK_GAP)
+    else
+        moodleStack.reserveTop(nil)
+    end
+
     _checkTicks = _checkTicks + 1
     if _checkTicks < CHECK_TICKS then return end
     _checkTicks = 0

@@ -44,7 +44,11 @@ _a.DIST_Y = MOODLE_DIST_Y
 --   offset   : 슬롯 기준선으로부터의 현재 Y 오프셋. 목표는 (슬롯인덱스 * 36).
 --              등장 시 목표 + SLIDE_IN_FROM 에서 시작해 보간으로 올라온다.
 local _slots = {}
-local _shift = 0   -- 무들박스에 현재 우리가 넣고 있는 총 밀림량
+local _shift = 0   -- 무들박스에 현재 우리가 넣고 있는 총 밀림량 (= 슬롯분 + 예약분)
+local _slotShift = 0   -- 그중 인디케이터 슬롯 몫
+local _extraShift = 0  -- 그중 위쪽 예약(reserveTop) 몫
+-- 무들 열 위에 다른 패널이 차지한 영역의 아래쪽 Y. nil 이면 예약 없음.
+local _reserveBottom = nil
 
 -- 스플릿스크린은 대상 아님 -- 항상 인덱스 0. UIManager 가 아직 초기화되기
 -- 전이거나 배열이 비어 있을 수 있어 pcall 로 감싼다. 매 틱 호출되므로
@@ -110,7 +114,15 @@ function _a.sync()
 
     local base = mui:getY() - _shift
 
-    _shift = approach(_shift, #_slots * MOODLE_DIST_Y)
+    -- 위쪽 예약: 예약된 아래쪽 Y 가 무들박스 원래 자리보다 아래면 그 차이만큼
+    -- 인디케이터와 무들을 통째로 더 내린다.
+    local extra = 0
+    if _reserveBottom and _reserveBottom > base then
+        extra = _reserveBottom - base
+    end
+    _slotShift  = approach(_slotShift, #_slots * MOODLE_DIST_Y)
+    _extraShift = approach(_extraShift, extra)
+    _shift = _slotShift + _extraShift
     mui:setY(base + _shift)
 
     local x       = mui:getX()   -- UIManager.resize() 가 screenW-50 으로 덮어쓰므로 매번 읽는다
@@ -138,7 +150,7 @@ function _a.sync()
             if panel:getHeight() ~= h then panel:setHeight(h) end
         end
         panel:setX(x)
-        panel:setY(base + e.offset)
+        panel:setY(base + _extraShift + e.offset)
         -- 무들박스가 숨겨져 있으면(VisibleAllUI off) 우리도 같이 숨는다.
         panel:setVisible(visible)
     end
@@ -153,6 +165,15 @@ local function restore()
         mui:setY(mui:getY() - _shift)
     end
     _shift = 0
+    _slotShift = 0
+    _extraShift = 0
+end
+
+-- 무들 열 위쪽을 다른 패널(호드나이트 위험도 게이지)이 쓰고 있을 때 호출한다.
+-- bottomY 는 그 패널의 아래쪽 화면 Y(간격 포함). 인디케이터와 바닐라 무들이
+-- 그 아래에서 시작하도록 밀린다. nil 을 넘기면 예약을 푼다.
+function _a.reserveTop(bottomY)
+    _reserveBottom = bottomY
 end
 
 Events.OnResolutionChange.Add(restore)
