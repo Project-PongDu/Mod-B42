@@ -900,6 +900,13 @@ option PongDu.Horde_Hour = {
     page = PongDu_Server, translation = PongDu_Horde_Hour,
 }
 
+option PongDu.Horde_StartSound = {
+    type = enum, numValues = 2, default = 1,
+    page = PongDu_Server,
+    translation = PongDu_Horde_StartSound,
+    valueTranslation = PongDu_Horde_StartSound,
+}
+
 option PongDu.Horde_Count = {
     type = integer, min = 1, max = 500, default = 200,
     page = PongDu_Server, translation = PongDu_Horde_Count,

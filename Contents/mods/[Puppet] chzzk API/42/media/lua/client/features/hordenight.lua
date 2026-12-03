@@ -47,11 +47,12 @@ local SYNC_DELAY_TICKS = 300   -- 접속 직후 서버 상태 요청까지 대�
 -- Say() 하고 좀비 신음 계열 사운드를 PlaySound + PlayAsMusic(volume 0.1)로
 -- 깔았다. 여기서는 대사를 퐁듀 번역 키로 옮기고(원본 원문은 미이식),
 -- 사운드는 GameSound alias 하나로 추상화한다.
---   ※ HORDE_START_SOUND 는 아직 t3_rewards_sounds.txt 에 등록돼 있지 않다.
---     GameSounds.getSound() 가 nil 을 반환하면 playSoundImpl 이 0 을 돌려주고
---     조용히 넘어가므로(FMODSoundEmitter.java) 미등록 상태에서도 크래시는
---     없다. 에셋을 넣고 sound 블록만 추가하면 그대로 살아난다.
-local HORDE_START_SOUND = "pongdu_horde_start"
+-- 발동음은 샌드박스 Horde_StartSound 로 고른다(1 = 종소리, 2 = 기존 발동음).
+-- 둘 다 t3_rewards_sounds.txt 에 등록돼 있다.
+local HORDE_START_SOUNDS = {
+    "pongdu_horde_bell",    -- 어두운 교회 종 두 번 (media/sound/horde_bell.wav)
+    "pongdu_horde_start",   -- 기존 발동음 (media/sound/horde_incoming.wav)
+}
 local HORDE_START_GAIN  = 0.8
 local WARN_LINE_COUNT   = 10   -- IGUI_donation_horde_night_warn1..10
 local OVER_LINE_COUNT   = 5    -- IGUI_donation_horde_night_over1..5
@@ -425,8 +426,15 @@ Events.OnServerCommand.Add(function(module, command, args)
         sayRandomLine("warn", WARN_LINE_COUNT)
         -- PlaySound 의 maxGain 인자는 SoundManager.java 구현상 무시되므로
         -- 반환 핸들에 setVolume 을 직접 건다(Reserved 쪽과 동일한 이유).
-        local audio = getSoundManager():PlaySound(HORDE_START_SOUND, false, 1.0)
-        if audio then audio:setVolume(HORDE_START_GAIN) end
+        local soundName = HORDE_START_SOUNDS[SandboxVars.PongDu.Horde_StartSound]
+        if soundName then
+            local audio = getSoundManager():PlaySound(soundName, false, 1.0)
+            if audio then audio:setVolume(HORDE_START_GAIN) end
+        else
+            print("[PongDuHorde] unknown Horde_StartSound value "
+                .. tostring(SandboxVars.PongDu.Horde_StartSound))
+        end
+        print("[PongDuHorde] start sound=" .. tostring(soundName))
 
     elseif command == "End" then
         -- 스폰이 전부 끝난 시점. 좀비가 다 정리됐다는 뜻은 아니라 대사도

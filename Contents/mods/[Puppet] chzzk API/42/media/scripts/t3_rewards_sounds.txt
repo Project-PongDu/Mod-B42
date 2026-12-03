@@ -371,6 +371,23 @@ module Base
     }
 
     /*
+        호드 나이트 발동 효과음 (종소리).
+        어두운 교회 종 두 번. 샌드박스 Horde_StartSound 가 1 일 때
+        pongdu_horde_start 대신 재생한다 (features/hordenight.lua 의 HORDE_START_SOUNDS).
+        음량은 음원에 구워 넣었으므로 volume 은 1.0 으로 둔다.
+    */
+    sound pongdu_horde_bell
+    {
+        category = Object,
+        loop = false,
+        clip
+        {
+            file = media/sound/horde_bell.wav,
+            volume = 1.0,
+        }
+    }
+
+    /*
         블러드문 연장음.
         진행 중에 추가 후원이 들어와 연장될 때만 재생 (features/bloodmoon.lua
         의 startLocal, wasActive 분기, EXTEND_SOUND 상수). 최초 발동음
