@@ -126,6 +126,7 @@ local iconTexPath = {
     ["medical_box"]          = "media/textures/donation/medical_box.png",
     ["blood_moon"]           = "media/textures/donation/blood_moon.png",
     ["horde_night"]          = "media/textures/donation/horde_night.png",
+    ["horde_danger"]         = "media/textures/donation/horde_danger.png",
     
     -- ["revive_ticket"]        = "media/textures/donation/revive_ticket.png",
     -- ["secret_passage_kit"]   = "media/textures/donation/secret_passage_kit.png",
