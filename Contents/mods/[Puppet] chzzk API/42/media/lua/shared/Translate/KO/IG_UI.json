@@ -105,6 +105,7 @@
     "IGUI_donation_horde_danger": "호드나이트 위험도",
     "IGUI_donation_horde_danger_fx_scream": "[시스템] %1님의 후원으로 %2님이 큰 소리를 질렀습니다.",
     "IGUI_donation_horde_danger_fx_cough": "[시스템] %1님의 후원으로 %2님이 기침을 멈추지 못합니다.",
+    "IGUI_donation_horde_danger_fx_stench": "[시스템] %1님의 후원으로 %2님에게서 지독한 악취가 납니다.",
     "IGUI_donation_horde_danger_rise": "[호드나이트] %1님의 후원으로 호드나이트 위험도가 %2%% 상승했습니다.",
     "IGUI_donation_horde_danger_total": "[호드나이트] 현재 누적 위험도 : %1%%",
     "IGUI_donation_horde_danger_full": "[호드나이트] 위험도가 100%%에 도달했습니다. 호드나이트에 대비해 주세요.",

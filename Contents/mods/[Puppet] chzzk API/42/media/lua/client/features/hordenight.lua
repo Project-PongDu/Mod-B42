@@ -234,8 +234,12 @@ end
 --            상태면 속삭임(반경 6)으로 줄어들기 때문에 유인 소리를 따로 낸다.
 --   cough  : 바닐라 triggerCough() 를 간격을 두고 반복. 1회마다 엔진이 반경 35
 --            유인 소리를 낸다(IsoGameCharacter.triggerCough).
--- 악취(stench)는 구현 방식이 정해지면 EFFECTS 에 추가한다.
+--   stench : 스텁. 구현 방식(Lifestyle 위생 수치 연동 / 자체 유인 펄스)이 정해지기
+--            전이라 doStench 는 로그만 남긴다. STENCH_READY 를 true 로 바꾸기 전에는
+--            추첨에 들어가지 않으므로, 후원이 효과 없이 소모되는 일은 없다.
+local STENCH_READY = false
 local EFFECTS = { "scream", "cough" }
+if STENCH_READY then EFFECTS[#EFFECTS + 1] = "stench" end
 
 local _coughLeft   = 0
 local _coughNextMs = 0
@@ -245,6 +249,11 @@ local function doScream(p)
     p:Callout(true)
     addSound(p, math.floor(p:getX()), math.floor(p:getY()), math.floor(p:getZ()), r, r)
     print("[PongDuHorde] danger effect scream radius=" .. tostring(r))
+end
+
+-- TODO: 악취 (좀비를 끌어들이는 냄새). 본체 미구현.
+local function doStench(p)
+    print("[PongDuHorde] danger effect stench NOT IMPLEMENTED (stub)")
 end
 
 local function startCough()
@@ -312,7 +321,7 @@ local function onDanger(args)
         .. " streamer=" .. streamer
         .. " effect=" .. effect
         .. " fired=" .. tostring(fired))
-    if effect == "scream" or effect == "cough" then
+    if effect == "scream" or effect == "cough" or effect == "stench" then
         pushChat(getText("IGUI_donation_horde_danger_fx_" .. effect, sender, streamer), 0.85, 0.85, 0.85)
     end
     pushChat(getText("IGUI_donation_horde_danger_rise", sender, tostring(roll)), 1.0, 0.75, 0.3)
@@ -441,6 +450,8 @@ function _a.b(sender)
             if not ok then print("[PongDuHorde] scream error: " .. tostring(err)) end
         elseif effect == "cough" then
             startCough()
+        elseif effect == "stench" then
+            doStench(p)
         end
     else
         print("[PongDuHorde] danger effect skipped (no player or dead)")
