@@ -357,7 +357,7 @@
     "Sandbox_PongDu_HordeDanger_Min": "위험도 상승 하한 (%%)",
     "Sandbox_PongDu_HordeDanger_Min_tooltip": "후원 1건당 위험도가 오르는 최소치. 하한~상한 사이에서 무작위로 오름.",
     "Sandbox_PongDu_HordeDanger_Max": "위험도 상승 상한 (%%)",
-    "Sandbox_PongDu_HordeDanger_Max_tooltip": "후원 1건당 위험도가 오르는 최대치. 누적 100%%가 되면 호드 나이트가 바로 시작되고 넘친 만큼은 다음으로 넘어감.",
+    "Sandbox_PongDu_HordeDanger_Max_tooltip": "후원 1건당 위험도가 오르는 최대치. 누적 100%%가 되면 호드 나이트가 발동되고 위험도는 0%%부터 다시 시작 (100%%를 넘긴 만큼은 버림).",
     "Sandbox_PongDu_HordeDanger_FireMode": "위험도 100%% 도달 시 발동 방식",
     "Sandbox_PongDu_HordeDanger_FireMode_tooltip": "즉시 발동: 100%%가 되는 순간 호드 나이트 시작. 예약 발동: 호드 나이트 발동 시각에 시작하며, 이미 쌓인 예약이 있으면 그 뒤로 하루 1건씩 밀림.",
     "Sandbox_PongDu_HordeDanger_FireMode_option1": "즉시 발동",

@@ -97,8 +97,8 @@ end
 -- ── 위험도 게이지 (ModData 영속) ─────────────────────────────────────────────
 -- horde_danger 후원이 쌓는 서버 공용 수치(%). 예약 카운터(pending)와 같은
 -- 레지스트리에 얹어 서버 재시작을 넘긴다. 100 이상이 되면 HordeDanger_FireMode 에
--- 따라 그 자리에서 발동하거나(1) 예약 카운터에 1건을 얹고(2), 넘친 만큼은 다음
--- 게이지로 이월한다.
+-- 따라 그 자리에서 발동하거나(1) 예약 카운터에 1건을 얹고(2), 게이지는 0 으로
+-- 되돌린다. 100 을 넘긴 초과분은 이월하지 않고 버린다(98 + 5 -> 발동 후 0).
 local function getDanger()
     local reg = ModData.getOrCreate(MD_KEY)
     return tonumber(reg["danger"]) or 0
@@ -421,7 +421,7 @@ Events.OnClientCommand.Add(function(module, command, player, data)
                 -- (예: 서버장 예약 2건 + 이 1건 = 3일 연속 발동).
                 pending = pending + 1
                 setPending(pending)
-                total  = total - 100
+                total  = 0   -- 초과분은 버린다
                 result = 2
                 -- 심박음 + 예고 대사 (전 클라). 서버장 예약과 같은 연출이다.
                 sendServerCommand("PongDuHorde", "Reserved", {
@@ -432,7 +432,7 @@ Events.OnClientCommand.Add(function(module, command, player, data)
                 -- 즉시 발동: 진행 중이어도 그대로 발동한다(쿨다운 없음 -- 후원값은
                 -- 치른다). startHordeNight 가 진행 중 세션에 마리수를 더해 남은
                 -- 시간을 이번 발동분만큼 늘린다.
-                total  = total - 100
+                total  = 0   -- 초과분은 버린다
                 result = 1
             else
                 -- 접속자가 없으면 발동 실패. 게이지를 100 이상으로 남겨 두어
