@@ -1,15 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 스프린터 벽 클라임 성공 후반부(위층, 30%~) (B42). 텔레포트 직후 이 노드로
-     전환되어 낮은담장 볼트(Bob_ValultOver_Sprint)가 위층 가장자리에서 재생된다 -
-     난간을 짚고 넘어오는 마무리 연출. 루트모션이 좀비를 가장자리에서 플로어 안쪽으로
-     밀어넣는다. TRWallUpTop 해제는 Lua(트리거/피격)가 담당. -->
+<!-- 트레이서 벽 클라임(한 층 위로) 2단계: 위층에서 착지 구르기 (B42).
+     클립 TR_WallRun_Roll = Project Parkour 의 Parkour_FallRollLanding 사본에서 앞 0.10초를 잘라낸 것
+     (길이 1.40초). 잘라낸 지점의 자세가 벽 클립 1.20초 지점과 가장 가깝다.
+     1.75배속. 루트모션(약 1.5타일 전진)이 좀비를 가장자리에서 안쪽으로 옮긴다.
+     m_BlendTime 0: 텔레포트 직후 블렌드를 주면 벽 클립의 높은 자세가 위층 좌표에 얹혀
+     한 층 위에서 내려오는 것처럼 보인다 - 반드시 하드컷.
+     TRWallUpTop 해제는 Lua(트리거/피격)가 담당. -->
 <animNode>
 	<m_Name>TRWallUpTop</m_Name>
-	<m_AnimName>Bob_ValultOver_Sprint</m_AnimName>
+	<m_AnimName>TR_WallRun_Roll</m_AnimName>
 	<m_ConditionPriority>1</m_ConditionPriority>
 	<m_Looped>false</m_Looped>
-	<m_SpeedScale>0.80</m_SpeedScale>
-	<m_BlendTime>0.20</m_BlendTime>
+	<m_SpeedScale>1.75</m_SpeedScale>
+	<m_BlendTime>0.00</m_BlendTime>
 	<m_Conditions>
 		<m_Name>hitreaction</m_Name>
 		<m_Type>STRING</m_Type>
@@ -29,5 +32,10 @@
 		<m_EventName>SetVariable</m_EventName>
 		<m_Time>End</m_Time>
 		<m_ParameterValue>TRWallUpStarted=false</m_ParameterValue>
+	</m_Events>
+	<m_Events>
+		<m_EventName>PlaySound</m_EventName>
+		<m_TimePc>0.03</m_TimePc>
+		<m_ParameterValue>LandHeavy</m_ParameterValue>
 	</m_Events>
 </animNode>

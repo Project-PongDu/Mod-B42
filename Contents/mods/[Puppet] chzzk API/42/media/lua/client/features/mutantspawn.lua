@@ -678,8 +678,13 @@ end
 -- 원본(플레이어용)은 키 입력 -> TimedAction -> 텔레포트 구조지만 좀비에겐
 -- TimedAction이 없으므로 검증된 hitreaction + Started-변수 패턴으로 재구성.
 -- 판정 로직(전방 z+1 착지칸 유효성/상단 개방/모서리 플래그)은 원본
--- Climb.isClimbableWallInBounds를 그대로 이식. 애님은 기존 TR_ClimbWall_*
--- 클립 재사용, 완료 시 착지칸으로 텔레포트(원본도 텔레포트 방식).
+-- Climb.isClimbableWallInBounds를 그대로 이식.
+-- 애님(12-05 교체): 벽 달려 오르기 TR_WallRun_Up(1.75배속, 클립 72% 지점에서 컷)
+--   -> z+1 텔레포트 -> 착지 구르기 TR_WallRun_Roll(1.75배속, 블렌드 0). 전체 약 1.5초.
+--   두 클립은 Project Parkour 의 Parkour_WallRunUp / Parkour_FallRollLanding 사본.
+-- 텔레포트 프레임의 수평 점프를 없애려고 컷 직전(클립 54~72%) 좌표를 착지 칸
+-- 가장자리 안쪽까지 미리 민다(trWallUpSlideTick). 그동안 좌표는 1층 벽 안쪽이라
+-- 높은담장 클라임처럼 매 틱 충돌을 끈다. 텔레포트는 층만 올린다.
 local function trWallUpBlockedW(square)
     if not square then return false end
     return square:has(IsoFlagType.collideW) or square:has(IsoFlagType.WindowW)
@@ -693,17 +698,65 @@ end
 
 -- 클라임 중 텔레포트 실시간 감시 큐. 좀비가 hitreaction 상태인 동안
 -- OnZombieUpdate가 멎으므로(IsoZombie:2096 배제 목록), 상태와 무관하게
--- 매 틱 도는 OnTick으로 TRWallUpDone(애님 30% 지점 발화)을 잡아
+-- 매 틱 도는 OnTick으로 TRWallUpDone(벽 클립 72% 지점 발화)을 잡아
 -- 원본 ClimbWall과 동일한 미드애님 텔레포트를 수행한다.
 local trWallUpQueue = {}
+
+-- 선이동(슬라이드) 상태. 키 = zkey, 값 = { t0 = 시작 시각(ms), x0, y0 = 시작 좌표 }.
+-- MS: 벽 클립 54%~72% 구간의 게임 시간 = 1.667초 x 0.18 / 1.75배속 = 약 171ms.
+-- MARGIN: 착지점을 위층 칸 가장자리에서 얼마나 안쪽에 둘지(타일).
+local trWallUpSlide = { MS = 171, MARGIN = 0.05, state = {} }
+
+-- 피격/흐름 끊김으로 중단될 때: 밀던 좌표를 시작 지점으로 되돌린다
+-- (안 되돌리면 좀비가 1층 벽 안쪽에 남는다).
+local function trWallUpSlideCancel(zombie)
+    local k = zkey(zombie)
+    local st = trWallUpSlide.state[k]
+    trWallUpSlide.state[k] = nil
+    zombie:setVariable("TRWallUpSlide", false)
+    if not st then return end
+    zombie:setX(st.x0)
+    zombie:setY(st.y0)
+    print("[Tracer] wallup slide cancelled, restored zid=" .. tostring(zombie:getOnlineID())
+        .. " to=(" .. tostring(st.x0) .. "," .. tostring(st.y0) .. ")")
+end
+
+-- 벽 클립이 TRWallUpSlide 를 세운 뒤 매 틱(OnZombieUpdate): 시작 좌표에서 착지점
+-- (TRWallUpX/Y)까지 smoothstep 으로 민다. IsoZombie.update 가 이 이벤트 직전에
+-- setCollidable(true) 를 때리므로 매 틱 다시 꺼야 같은 틱의 벽 충돌을 건너뛴다.
+local function trWallUpSlideTick(zombie)
+    if not zombie:getVariableBoolean("TRWallUpSlide") then return end
+    local k = zkey(zombie)
+    local st = trWallUpSlide.state[k]
+    local now = getTimestampMs()
+    if not st then
+        st = { t0 = now, x0 = zombie:getX(), y0 = zombie:getY() }
+        trWallUpSlide.state[k] = st
+        print("[Tracer] wallup slide start zid=" .. tostring(zombie:getOnlineID())
+            .. " from=(" .. tostring(st.x0) .. "," .. tostring(st.y0) .. ")")
+    end
+    local u = (now - st.t0) / trWallUpSlide.MS
+    if u > 1 then u = 1 end
+    local e = u * u * (3 - 2 * u)
+    local tx = zombie:getVariableFloat("TRWallUpX", st.x0)
+    local ty = zombie:getVariableFloat("TRWallUpY", st.y0)
+    zombie:setCollidable(false)
+    zombie:setX(st.x0 + (tx - st.x0) * e)
+    zombie:setY(st.y0 + (ty - st.y0) * e)
+end
 
 local function trWallUpTeleport(zombie)
     zombie:setVariable("TRWallUpDone", false)
     zombie:setVariable("TRWallUpActive", false)
+    zombie:setVariable("TRWallUpSlide", false)
+    trWallUpSlide.state[zkey(zombie)] = nil
     local tx = zombie:getVariableFloat("TRWallUpX", zombie:getX())
     local ty = zombie:getVariableFloat("TRWallUpY", zombie:getY())
     local tz = zombie:getVariableFloat("TRWallUpZ", zombie:getZ())
-    trLog(zombie, "wallup: DONE teleport z=" .. tostring(tz))
+    -- 선이동이 끝났으면 x,y 는 이미 착지점이다. 선이동을 놓친 경우에도 여기서 맞춘다.
+    print("[Tracer] wallup teleport zid=" .. tostring(zombie:getOnlineID())
+        .. " from=(" .. tostring(zombie:getX()) .. "," .. tostring(zombie:getY()) .. "," .. tostring(zombie:getZ())
+        .. ") to=(" .. tostring(tx) .. "," .. tostring(ty) .. "," .. tostring(tz) .. ")")
     zombie:setX(tx)
     zombie:setY(ty)
     zombie:setZ(tz)
@@ -728,6 +781,7 @@ Events.OnTick.Add(function()
             or not zombie:getVariableBoolean("TRWallUpActive") then
             -- 사망/피격중단/완료 후 잔여 엔트리 정리
             trWallUpQueue[zid] = nil
+            trWallUpSlide.state[zid] = nil
         elseif zombie:getVariableBoolean("TRWallUpDone") then
             trWallUpTeleport(zombie)
             trWallUpQueue[zid] = nil
@@ -760,24 +814,22 @@ local function updateTracerWallUp(zombie)
         return
     end
 
-    -- [진행] Start 애님 종료(Started=true) ~ Success 애님 종료: Success 재주입.
-    -- 이 분기는 두 애님 '사이의 틈'(hitreaction 상태가 잠깐 풀리는 프레임)에서
-    -- 실행된다 - 그 틈이 이 흐름이 동작하는 유일한 창구.
+    -- [진행] 트리거(Started=true) ~ 구르기 애님 종료: 선이동 처리 + Success 재주입.
+    -- 엔진이 hitreaction 을 지워도 다음 틱에 복구된다.
     if zombie:getVariableBoolean("TRWallUpStarted") then
+        trWallUpSlideTick(zombie)
         if not zombie:isVariable("hitreaction", "TRWallUpReactionSuccess") then
             zombie:setVariable("hitreaction", "TRWallUpReactionSuccess")
         end
         return
     end
 
-    -- [중단 감지] Active인데 Done/Started 모두 아님
+    -- [중단 감지] Active인데 Done/Started 모두 아님 = 벽 클립이 텔레포트 신호 없이
+    -- 끝났거나 외부 요인으로 흐름이 끊김: 텔레포트 없이 중단 - 다음 충돌에 재트리거
     if zombie:getVariableBoolean("TRWallUpActive") then
-        if zombie:isVariable("hitreaction", "TRWallUpReactionStart") then
-            return -- Start 애님 대기/재생 중: 정상
-        end
-        -- 외부 요인으로 흐름이 끊김: 텔레포트 없이 중단 - 다음 충돌에 재트리거
         zombie:setVariable("TRWallUpActive", false)
-        trLog(zombie, "wallup: aborted (flow broken)")
+        trWallUpSlideCancel(zombie)
+        print("[Tracer] wallup aborted (flow broken) zid=" .. tostring(zombie:getOnlineID()))
         return
     end
 
@@ -846,15 +898,41 @@ local function updateTracerWallUp(zombie)
         return
     end
 
-    -- 발동: 원본과 동일하게 float 전방 좌표를 착지점으로 저장
-    zombie:setVariable("TRWallUpX", forwardX)
-    zombie:setVariable("TRWallUpY", forwardY)
+    -- 착지점: 정면(동서남북) 접근이면 넘는 축만 착지 칸 가장자리에서 MARGIN 안쪽으로
+    -- 잡고 다른 축은 현재 좌표를 유지한다(벽까지 실제 거리가 얼마든 항상 착지 칸 안).
+    -- 대각 접근(위 루프홀)은 원본대로 float 전방 0.5 지점.
+    local landX, landY = forwardX, forwardY
+    if ty == sy then
+        landY = zombie:getY()
+        if tx > sx then
+            landX = tx + trWallUpSlide.MARGIN
+        else
+            landX = tx + 1 - trWallUpSlide.MARGIN
+        end
+    elseif tx == sx then
+        landX = zombie:getX()
+        if ty > sy then
+            landY = ty + trWallUpSlide.MARGIN
+        else
+            landY = ty + 1 - trWallUpSlide.MARGIN
+        end
+    end
+
+    -- 발동: Started 를 같이 세워 벽 달리기 노드(TRWallUpSuccess)로 바로 들어간다
+    zombie:setVariable("TRWallUpX", landX)
+    zombie:setVariable("TRWallUpY", landY)
     zombie:setVariable("TRWallUpZ", baseSq:getZ() + 1)
     zombie:setVariable("TRWallUpTop", false) -- 이전 클라임의 후반 페이즈 잔여값 리셋
+    zombie:setVariable("TRWallUpSlide", false)
+    zombie:setVariable("TRWallUpDone", false)
+    trWallUpSlide.state[zkey(zombie)] = nil
     zombie:setVariable("TRWallUpActive", true)
-    zombie:setVariable("hitreaction", "TRWallUpReactionStart")
+    zombie:setVariable("TRWallUpStarted", true)
+    zombie:setVariable("hitreaction", "TRWallUpReactionSuccess")
     trWallUpQueue[zkey(zombie)] = zombie
-    trLog(zombie, "wallup: TRIGGER -> (" .. forwardX .. "," .. forwardY .. "," .. (baseSq:getZ() + 1) .. ")")
+    print("[Tracer] wallup trigger zid=" .. tostring(zombie:getOnlineID())
+        .. " from=(" .. tostring(zombie:getX()) .. "," .. tostring(zombie:getY()) .. "," .. tostring(baseSq:getZ())
+        .. ") land=(" .. tostring(landX) .. "," .. tostring(landY) .. "," .. tostring(baseSq:getZ() + 1) .. ")")
 end
 
 -- ── 트레이서: 창문 즉시파괴 + 볼트 관통 ─────────────────────────────────────
@@ -906,6 +984,9 @@ Events.OnHitZombie.Add(function(zombie)
     -- 벽 클라임(z+1) 피격 중단: 텔레포트 없이 원위치 복귀
     if zombie:getVariableBoolean("TRWallUpActive")
         or zombie:getVariableBoolean("TRWallUpStarted") then
+        -- 텔레포트 전(Active)에 맞았으면 선이동 좌표를 되돌린다. 텔레포트 뒤(구르기 중)
+        -- 에는 선이동 상태가 이미 비어 있어 아무것도 안 한다.
+        trWallUpSlideCancel(zombie)
         zombie:setVariable("TRWallUpActive", false)
         zombie:setVariable("TRWallUpStarted", false)
         zombie:setVariable("TRWallUpDone", false)
