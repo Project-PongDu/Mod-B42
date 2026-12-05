@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 트레이서 뛰어내리기 (B42). 클립 TR_Leap1 = KJ Kinetics Parkour 의 Bob_KJLC_Leap1 사본(이름만 변경).
+     재생 위치는 클립이 스스로 진행하지 않고 Lua(mutantspawn.lua trLeap)가 매 틱 넣는 TRLeapT(0~1)를 따른다
+     (m_TrackTimeToVariable). 같은 값으로 Lua 가 좀비 좌표를 경로 표 위에 놓으므로 자세와 위치가 어긋나지 않는다.
+     루트모션은 쓰지 않는다. 종료는 Lua 가 hitreaction 을 지우고 ActiveAnimFinishing 을 보고해서 한다. -->
+<animNode>
+	<m_Name>TRLeap_Leap1</m_Name>
+	<m_AnimName>TR_Leap1</m_AnimName>
+	<m_ConditionPriority>1</m_ConditionPriority>
+	<m_Looped>false</m_Looped>
+	<m_SpeedScale>1.00</m_SpeedScale>
+	<m_BlendTime>0.10</m_BlendTime>
+	<m_useDeferredMovement>false</m_useDeferredMovement>
+	<m_TrackTimeToVariable>TRLeapT</m_TrackTimeToVariable>
+	<m_Conditions>
+		<m_Name>hitreaction</m_Name>
+		<m_Type>STRING</m_Type>
+		<m_Value>TRLeap</m_Value>
+	</m_Conditions>
+	<m_Conditions>
+		<m_Name>TRLeapKind</m_Name>
+		<m_Type>STRING</m_Type>
+		<m_Value>Leap1</m_Value>
+	</m_Conditions>
+</animNode>

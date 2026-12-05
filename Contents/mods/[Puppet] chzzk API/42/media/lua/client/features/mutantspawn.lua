@@ -521,6 +521,59 @@ local function updateBrute(zombie)
     end
 end
 
+-- ── 트레이서: 밀치면 넘어지되 바로 일어난다 (12-05) ──────────────────────────
+-- 브루트의 "안 넘어짐"과 겹치지 않게 트레이서는 밀치기에 넘어진다. 대신 누워 있는 시간을
+-- 줄이고 전용 기상 클립(getup-fromOnBack/TRGetUpBack.xml, 1.7배속)으로 바로 일어난다.
+-- 기상 클립이 등이 바닥인 자세에서 시작하므로 엔진 판정(맞은 방향에 따라 앞/뒤) 대신
+-- 다음 틱에 knockDown(false) 로 항상 뒤로 넘어뜨린다. 무기 피격 넉다운 면역은 그대로.
+-- state[zkey] = { zombie, t = 밀친 시각(ms), phase = 1 대기 / 2 넘어지는 중, lie = 눕는 시간 적용 여부 }
+-- LIE: 바닥에 눕는 시간(30fps 틱, 9 = 약 0.3초. 바닐라는 30~90). HOLD_MS: 상태 최대 유지 시간.
+local trShove = { LIE = 9, HOLD_MS = 6000, state = {} }
+
+-- updateTracer 가 매 틱 호출. true 면 이번 틱 넉다운 해제(setKnockedDown(false))를 건너뛴다.
+local function trShoveUpdate(zombie)
+    local k = zkey(zombie)
+    local st = trShove.state[k]
+    if not st then return false end
+    local now = getTimestampMs()
+    if st.zombie ~= zombie or now - st.t > trShove.HOLD_MS then
+        trShove.state[k] = nil
+        return false
+    end
+    if st.phase == 1 then
+        st.phase = 2
+        zombie:setFallOnFront(false)
+        zombie:knockDown(false)
+        zombie:setPlayerAttackPosition("FRONT")
+        print("[Tracer] shove knockdown zid=" .. tostring(zombie:getOnlineID()))
+        return true
+    end
+    -- 일어난 뒤(바닥 아님 + 넉다운 풀림)면 끝낸다. 넘어지는 애님이 도는 동안은 1.2초 유예.
+    if now - st.t > 1200 and not zombie:isOnFloor() and not zombie:isKnockedDown() then
+        trShove.state[k] = nil
+        print("[Tracer] shove recovered zid=" .. tostring(zombie:getOnlineID())
+            .. " ms=" .. tostring(now - st.t))
+        return false
+    end
+    return true
+end
+
+-- 바닥에 누운 동안에는 OnZombieUpdate 에 기대지 않고 OnTick 에서 눕는 시간을 줄인다.
+Events.OnTick.Add(function()
+    for k, st in pairs(trShove.state) do
+        local z = st.zombie
+        if z:isDead() or getTimestampMs() - st.t > trShove.HOLD_MS then
+            trShove.state[k] = nil
+        elseif st.phase == 2 and not st.lie and z:isOnFloor() then
+            st.lie = true
+            if z:getReanimateTimer() > trShove.LIE then
+                z:setReanimateTimer(trShove.LIE)
+            end
+            print("[Tracer] shove on floor, quick getup zid=" .. tostring(z:getOnlineID()))
+        end
+    end
+end)
+
 -- 브루트·트레이서 밀치기 넉다운 면역 (CDDA_FuncOnHit 의 keepstand 처리 이식).
 -- updateBrute/updateTracer 의 매 틱 setKnockedDown(false) 만으로는 막히지 않는 경우가 있다:
 -- 밀치기 판정은 플레이어 postupdate 의 AttackCollisionCheck 애님 이벤트에서 즉시 Hit() 으로
@@ -540,6 +593,10 @@ Events.OnWeaponHitCharacter.Add(function(attacker, target, _weapon, _damage)
     if attacker:isCriticalHit() then
         attacker:setCriticalHit(false)
         print("[PuppetMutant] shove crit cancelled kind=" .. tostring(kind) .. " zid=" .. tostring(target:getOnlineID()))
+    end
+    -- 트레이서: 엔진 넉다운(방향이 맞은 쪽에 따라 갈림)은 위에서 막고, 다음 틱에 직접 뒤로 넘어뜨린다.
+    if kind == "tracer" and not target:isOnFloor() and not trShove.state[zkey(target)] then
+        trShove.state[zkey(target)] = { zombie = target, t = getTimestampMs(), phase = 1 }
     end
 end)
 
@@ -970,9 +1027,375 @@ local function onTracerCollide(character, collider)
 end
 Events.OnObjectCollide.Add(onTracerCollide)
 
+-- ── 트레이서: 뛰어내리기 (1~2층 가장자리 -> 지면, 구르고 바로 일어남) (12-05) ──
+-- KJ Kinetics Parkour 의 Leap1/2(뚫린 가장자리)·RailLeap1/2(난간 있는 가장자리) 이식.
+-- 원본과 같은 방식: 텔레포트 없이 매 틱 좀비 좌표를 클립의 경로 표(a = 가장자리까지 거리,
+-- z = 지면 위 층수, 30fps) 위에 놓는다. 클립 재생 위치도 같은 진행도(TRLeapT)로 묶는다
+-- (hitreaction/TRLeap_*.xml 의 m_TrackTimeToVariable).
+-- 공중 유지: setbClimbing(true) 면 엔진이 낙하 처리를 건너뛴다(IsoGameCharacter.shouldBeFalling).
+-- 그 상태에선 z 가 현재 칸 층 + 0.99999 이하로 잘리므로(IsoMovingObject.snapZToCurrentSquare)
+-- 지나갈 공중 칸을 미리 만들어 둔다(원본 prepareVolume 과 같음).
+-- 원본 클립 뒤쪽의 달려 나가는 구간은 쓰지 않고 구르고 일어서는 지점(cut)에서 끝낸다.
+-- 발동: 표적이 아래층에 있고, 가장자리를 정면으로 보고 있고, 클립 시작 거리 안이고,
+-- 착지 레인(공중 + 지면)이 비어 있을 때. 3층 이상이나 레인이 막힌 곳은 지금처럼 그냥 떨어진다.
+local trLeapPaths = {
+    Leap1 = { dur = 3.3333, takeoff = 0.0800, cut = 2.85,
+        a = {
+            0.5733,0.4860,0.3741,0.2428,0.1036,-0.0307,-0.1535,-0.2657,-0.3697,-0.4695,-0.5670,-0.6635,-0.7596,-0.8554,-0.9512,-1.0470,
+            -1.1427,-1.2385,-1.3342,-1.4300,-1.5257,-1.6214,-1.7172,-1.8129,-1.9087,-2.0044,-2.1002,-2.1959,-2.2917,-2.3874,-2.4831,-2.5789,
+            -2.6746,-2.7704,-2.8661,-2.9618,-3.0574,-3.1525,-3.2463,-3.3370,-3.4223,-3.4998,-3.5681,-3.6281,-3.6824,-3.7348,-3.7895,-3.8498,
+            -3.9177,-3.9940,-4.0779,-4.1678,-4.2612,-4.3555,-4.4479,-4.5358,-4.6172,-4.6911,-4.7571,-4.8158,-4.8686,-4.9170,-4.9626,-5.0067,
+            -5.0504,-5.0940,-5.1378,-5.1817,-5.2256,-5.2695,-5.3135,-5.3577,-5.4023,-5.4475,-5.4935,-5.5406,-5.5887,-5.6382,-5.6891,-5.7414,
+            -5.7952,-5.8505,-5.9070,-5.9644,-6.0225,-6.0809,-6.1396,-6.1996,-6.2624,-6.3311,-6.4095,-6.5014,-6.6102,-6.7368,-6.8800,-7.0335,
+            -7.1894,-7.3369,-7.4656,-7.5694,-7.6482 },
+        z = {
+            1.0000,1.0000,1.0000,1.0000,1.0000,1.0000,1.0000,1.0000,1.0000,1.0000,1.0000,1.0000,1.0000,1.0000,1.0000,1.0000,
+            1.0000,1.0000,1.0000,1.0000,1.0000,1.0000,1.0000,0.9998,0.9990,0.9958,0.9868,0.9684,0.9390,0.9004,0.8556,0.8064,
+            0.7534,0.6969,0.6368,0.5732,0.5060,0.4353,0.3616,0.2860,0.2120,0.1443,0.0882,0.0467,0.0204,0.0069,0.0017,0.0003,
+            0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,
+            0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,
+            0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,
+            0.0000,0.0000,0.0000,0.0000,0.0000 } },
+    Leap2 = { dur = 3.6333, takeoff = 0.0734, cut = 3.15,
+        a = {
+            0.5733,0.4860,0.3741,0.2428,0.1036,-0.0307,-0.1535,-0.2657,-0.3697,-0.4695,-0.5670,-0.6635,-0.7596,-0.8554,-0.9512,-1.0470,
+            -1.1427,-1.2385,-1.3342,-1.4300,-1.5257,-1.6214,-1.7172,-1.8129,-1.9087,-2.0044,-2.1002,-2.1959,-2.2917,-2.3874,-2.4831,-2.5789,
+            -2.6746,-2.7704,-2.8661,-2.9619,-3.0576,-3.1534,-3.2491,-3.3448,-3.4406,-3.5363,-3.6321,-3.7278,-3.8236,-3.9192,-4.0145,-4.1087,
+            -4.2006,-4.2881,-4.3690,-4.4419,-4.5068,-4.5657,-4.6218,-4.6789,-4.7404,-4.8090,-4.8855,-4.9695,-5.0593,-5.1528,-5.2471,-5.3394,
+            -5.4273,-5.5088,-5.5826,-5.6486,-5.7074,-5.7601,-5.8085,-5.8541,-5.8983,-5.9419,-5.9856,-6.0294,-6.0733,-6.1172,-6.1611,-6.2050,
+            -6.2492,-6.2938,-6.3390,-6.3851,-6.4321,-6.4803,-6.5297,-6.5806,-6.6330,-6.6868,-6.7420,-6.7985,-6.8560,-6.9140,-6.9724,-7.0312,
+            -7.0911,-7.1539,-7.2226,-7.3010,-7.3930,-7.5017,-7.6284,-7.7715,-7.9251,-8.0810,-8.2285,-8.3572,-8.4610,-8.5397 },
+        z = {
+            2.0000,2.0000,2.0000,2.0000,2.0000,2.0000,2.0000,2.0000,2.0000,2.0000,2.0000,2.0000,2.0000,2.0000,2.0000,2.0000,
+            2.0000,2.0000,2.0000,2.0000,2.0000,2.0000,2.0000,1.9998,1.9990,1.9958,1.9868,1.9684,1.9390,1.9004,1.8556,1.8064,
+            1.7534,1.6969,1.6368,1.5732,1.5060,1.4353,1.3610,1.2832,1.2018,1.1168,1.0284,0.9363,0.8407,0.7416,0.6390,0.5333,
+            0.4259,0.3206,0.2233,0.1406,0.0770,0.0348,0.0122,0.0031,0.0005,0.0001,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,
+            0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,
+            0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,
+            0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000 } },
+    RailLeap1 = { dur = 3.4667, takeoff = 0.0769, cut = 3.00,
+        a = {
+            1.5706,1.4834,1.3715,1.2401,1.1010,0.9667,0.8438,0.7317,0.6276,0.5279,0.4303,0.3338,0.2378,0.1419,0.0461,-0.0496,
+            -0.1454,-0.2411,-0.3369,-0.4326,-0.5284,-0.6241,-0.7198,-0.8156,-0.9113,-1.0071,-1.1028,-1.1986,-1.2943,-1.3901,-1.4858,-1.5815,
+            -1.6773,-1.7730,-1.8688,-1.9645,-2.0603,-2.1560,-2.2518,-2.3475,-2.4430,-2.5377,-2.6305,-2.7189,-2.7998,-2.8703,-2.9295,-2.9793,
+            -3.0243,-3.0694,-3.1193,-3.1769,-3.2436,-3.3195,-3.4033,-3.4931,-3.5865,-3.6808,-3.7732,-3.8611,-3.9425,-4.0164,-4.0824,-4.1411,
+            -4.1939,-4.2423,-4.2879,-4.3320,-4.3757,-4.4193,-4.4631,-4.5070,-4.5509,-4.5948,-4.6388,-4.6830,-4.7276,-4.7728,-4.8188,-4.8659,
+            -4.9140,-4.9635,-5.0144,-5.0667,-5.1205,-5.1758,-5.2323,-5.2897,-5.3478,-5.4062,-5.4649,-5.5249,-5.5877,-5.6564,-5.7348,-5.8267,
+            -5.9355,-6.0622,-6.2053,-6.3588,-6.5147,-6.6622,-6.7909,-6.8947,-6.9735 },
+        z = {
+            1.0000,1.0000,1.0000,1.0000,1.0000,1.0000,1.0000,1.0000,1.0000,1.0000,1.0000,1.0000,1.0000,1.0000,1.0000,1.0000,
+            1.0000,1.0000,1.0000,1.0000,1.0000,1.0000,1.0000,1.0000,1.0000,1.0000,1.0000,1.0000,0.9997,0.9982,0.9926,0.9784,
+            0.9518,0.9128,0.8644,0.8101,0.7516,0.6893,0.6235,0.5541,0.4812,0.4049,0.3258,0.2461,0.1706,0.1059,0.0575,0.0265,
+            0.0100,0.0029,0.0006,0.0001,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,
+            0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,
+            0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,
+            0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000 } },
+    RailLeap2 = { dur = 3.7667, takeoff = 0.0708, cut = 3.30,
+        a = {
+            1.5706,1.4834,1.3715,1.2401,1.1010,0.9667,0.8438,0.7317,0.6276,0.5279,0.4303,0.3338,0.2378,0.1419,0.0461,-0.0496,
+            -0.1454,-0.2411,-0.3369,-0.4326,-0.5284,-0.6241,-0.7198,-0.8156,-0.9113,-1.0071,-1.1028,-1.1986,-1.2943,-1.3901,-1.4858,-1.5815,
+            -1.6773,-1.7730,-1.8688,-1.9645,-2.0603,-2.1560,-2.2518,-2.3475,-2.4433,-2.5390,-2.6347,-2.7305,-2.8262,-2.9220,-3.0177,-3.1135,
+            -3.2092,-3.3047,-3.3995,-3.4923,-3.5810,-3.6622,-3.7333,-3.7933,-3.8441,-3.8898,-3.9356,-3.9859,-4.0437,-4.1106,-4.1865,-4.2702,
+            -4.3601,-4.4535,-4.5478,-4.6402,-4.7281,-4.8095,-4.8834,-4.9494,-5.0081,-5.0609,-5.1093,-5.1549,-5.1990,-5.2427,-5.2863,-5.3301,
+            -5.3740,-5.4179,-5.4618,-5.5058,-5.5500,-5.5946,-5.6398,-5.6858,-5.7329,-5.7810,-5.8305,-5.8814,-5.9337,-5.9875,-6.0428,-6.0993,
+            -6.1567,-6.2148,-6.2732,-6.3319,-6.3918,-6.4547,-6.5234,-6.6017,-6.6937,-6.8025,-6.9291,-7.0723,-7.2258,-7.3817,-7.5292,-7.6579,
+            -7.7617,-7.8405 },
+        z = {
+            2.0000,2.0000,2.0000,2.0000,2.0000,2.0000,2.0000,2.0000,2.0000,2.0000,2.0000,2.0000,2.0000,2.0000,2.0000,2.0000,
+            2.0000,2.0000,2.0000,2.0000,2.0000,2.0000,2.0000,2.0000,2.0000,2.0000,2.0000,2.0000,1.9997,1.9982,1.9926,1.9784,
+            1.9518,1.9128,1.8644,1.8101,1.7516,1.6893,1.6235,1.5541,1.4812,1.4047,1.3247,1.2412,1.1540,1.0634,0.9692,0.8714,
+            0.7701,0.6652,0.5570,0.4463,0.3359,0.2324,0.1445,0.0791,0.0372,0.0145,0.0045,0.0010,0.0002,0.0000,0.0000,0.0000,
+            0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,
+            0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,
+            0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,
+            0.0000,0.0000 } },
+}
+
+-- SPEED: 재생 배속. ALIGN: 정면 판정(전방 벡터의 주축 성분 하한). SLACK: 시작 거리 여유(타일).
+-- CLIPS: start = 클립이 시작하는 가장자리 앞 거리, last = 검사할 레인 길이(가장자리 밖 칸 수).
+-- LAND[층수] = 지면 검사를 시작하는 칸(원본 KJLC.LEAP 의 land).
+local trLeap = {
+    SPEED = 1.75, ALIGN = 0.85, SLACK = 0.10,
+    CLIPS = {
+        Leap1     = { start = 0.57, last = 7 },
+        Leap2     = { start = 0.57, last = 8 },
+        RailLeap1 = { start = 1.57, last = 6 },
+        RailLeap2 = { start = 1.57, last = 7 },
+    },
+    LAND = { 4, 5 },
+    state = {},   -- [zkey] = 진행 중인 도약
+    after = {},   -- [zkey] = 끝난 시각(ms). 직후 추격 재개용
+}
+
+-- 가장자리 종류: "open"(뚫림) / "rail"(낮은 난간) / nil(높은 울타리·벽·문·창문 = 발동 안 함).
+-- 북·서 면 오브젝트는 자기 칸에, 남·동 면은 이웃 칸(O)에 있다.
+local function trLeapEdge(sq, O, dx, dy)
+    local owner, north = O, (dy ~= 0)
+    if dx == -1 or dy == -1 then owner = sq end
+    if owner then
+        if north then
+            if owner:getHoppable(true) or owner:has(IsoFlagType.HoppableN) then
+                if owner:has(IsoFlagType.TallHoppableN) then return nil end
+                return "rail"
+            end
+            if owner:has(IsoFlagType.collideN) or owner:has(IsoFlagType.WindowN) or owner:has(IsoFlagType.doorN) then
+                return nil
+            end
+        else
+            if owner:getHoppable(false) or owner:has(IsoFlagType.HoppableW) then
+                if owner:has(IsoFlagType.TallHoppableW) then return nil end
+                return "rail"
+            end
+            if owner:has(IsoFlagType.collideW) or owner:has(IsoFlagType.WindowW) or owner:has(IsoFlagType.doorW) then
+                return nil
+            end
+        end
+    end
+    if O and (sq:isBlockedTo(O) or sq:isWallTo(O) or sq:isWindowTo(O) or sq:isDoorTo(O)) then return nil end
+    return "open"
+end
+
+-- 착지 레인 검사(원본 checkLeap 의 뒤쪽 절반). n = 내려갈 층수.
+local function trLeapLane(cell, x, y, z, dx, dy, n, last)
+    local g = z - n
+    for k = 1, last do
+        for level = g + 1, z do
+            local A = cell:getGridSquare(x + dx * k, y + dy * k, level)
+            if A then
+                if A:TreatAsSolidFloor() or A:isSolid() then return false end
+                if k > 1 then
+                    local P = cell:getGridSquare(x + dx * (k - 1), y + dy * (k - 1), level)
+                    if P and P:isBlockedTo(A) then return false end
+                end
+            end
+        end
+    end
+    local prev = nil
+    for k = trLeap.LAND[n] - 1, last do
+        local S = cell:getGridSquare(x + dx * k, y + dy * k, g)
+        if not S or not S:TreatAsSolidFloor() then return false end
+        if S:getRoom() ~= nil or S:has(IsoFlagType.water) then return false end
+        if S:HasStairs() or S:isSolid() or S:isSolidTrans() or not S:isFree(false) then return false end
+        if S:getVehicleContainer() ~= nil then return false end
+        if prev and prev:isBlockedTo(S) then return false end
+        prev = S
+    end
+    return true
+end
+
+-- 진행도 pct(클립 전체 길이 기준 0~1)의 경로 위치에 좀비를 놓는다.
+local function trLeapPlace(zombie, st, pct)
+    local P = st.P
+    local n = #P.a
+    local f = 1 + pct * (n - 1)
+    local i = math.floor(f)
+    local a, zf
+    if i >= n then
+        a, zf = P.a[n], P.z[n]
+    else
+        local u = f - i
+        a = P.a[i] + (P.a[i + 1] - P.a[i]) * u
+        zf = P.z[i] + (P.z[i + 1] - P.z[i]) * u
+    end
+    -- 클립은 가장자리에서 정해진 거리만큼 떨어진 곳에서 시작한다. 실제 거리와의 차이는
+    -- 도약 지점(takeoff)까지 서서히 없앤다(원본 A:shifted).
+    if pct < P.takeoff then a = a + st.shift * (1 - pct / P.takeoff) end
+    local along = st.w - st.s * a
+    local x, y
+    if st.dx ~= 0 then x, y = along, st.lat else x, y = st.lat, along end
+    local z = st.gz + zf
+    zombie:setbClimbing(true)
+    zombie:setbFalling(false)
+    zombie:setFallTime(0)
+    zombie:setLastFallSpeed(0)
+    zombie:setCollidable(false)
+    zombie:setX(x)
+    zombie:setY(y)
+    zombie:setZ(z)
+    zombie:setLastX(x)
+    zombie:setLastY(y)
+    zombie:setLastZ(z)
+    zombie:setForwardDirection(st.dx, st.dy)
+end
+
+local function trLeapEnd(zombie, st, why)
+    local k = zkey(zombie)
+    trLeap.state[k] = nil
+    zombie:setbClimbing(false)
+    zombie:setVariable("TRLeapActive", false)
+    zombie:setVariable("TRLeapKind", "")
+    if zombie:isVariable("hitreaction", "TRLeap") then
+        zombie:setVariable("hitreaction", "")
+    end
+    -- 피격으로 끊긴 경우엔 피격 반응을 건드리지 않는다
+    if why == "done" then
+        zombie:reportEvent("ActiveAnimFinishing")
+        trLeap.after[k] = getTimestampMs()
+    end
+    print("[Tracer] leap end (" .. why .. ") kind=" .. tostring(st.kind) .. " zid=" .. tostring(zombie:getOnlineID())
+        .. " at=(" .. tostring(zombie:getX()) .. "," .. tostring(zombie:getY()) .. "," .. tostring(zombie:getZ())
+        .. ") ms=" .. tostring(getTimestampMs() - st.t0))
+end
+
+local function trLeapTry(zombie)
+    local target = zombie:getTarget()
+    if not target then return false end
+    local sq = zombie:getCurrentSquare()
+    if not sq then return false end
+    local z = sq:getZ()
+    if z < 1 or math.floor(target:getZ()) >= z then return false end
+    if zombie:isOnFloor() or trShove.state[zkey(zombie)] then return false end
+    if zombie:getVariableBoolean("TRWallUpActive") or zombie:getVariableBoolean("TRWallUpStarted")
+        or zombie:getVariableBoolean("TRClimbWallStarted") then return false end
+    local state = zombie:getCurrentState()
+    if state == ClimbOverFenceState.instance() or state == ClimbThroughWindowState.instance() then return false end
+    if not sq:TreatAsSolidFloor() or sq:HasStairs() then return false end
+
+    local fwd = zombie:getForwardDirection()
+    local fx, fy = fwd:getX(), fwd:getY()
+    local dx, dy = 0, 0
+    if math.abs(fx) >= trLeap.ALIGN then
+        if fx > 0 then dx = 1 else dx = -1 end
+    elseif math.abs(fy) >= trLeap.ALIGN then
+        if fy > 0 then dy = 1 else dy = -1 end
+    else
+        return false
+    end
+    -- 표적이 가장자리 바깥쪽에 있어야 한다
+    if (target:getX() - zombie:getX()) * dx + (target:getY() - zombie:getY()) * dy <= 0 then return false end
+
+    local cell = getCell()
+    -- 가장자리 칸 후보: 지금 칸, 그리고 한 칸 앞(난간 클립은 가장자리 1.57타일 앞에서 시작한다)
+    local esq = sq
+    local O = cell:getGridSquare(esq:getX() + dx, esq:getY() + dy, z)
+    if O and O:TreatAsSolidFloor() then
+        if sq:isBlockedTo(O) or O:HasStairs() then return false end
+        esq = O
+        O = cell:getGridSquare(esq:getX() + dx, esq:getY() + dy, z)
+        if O and O:TreatAsSolidFloor() then return false end
+    end
+    local edge = trLeapEdge(esq, O, dx, dy)
+    if not edge then return false end
+
+    local ex, ey = esq:getX(), esq:getY()
+    local w, s, pos, base, lat
+    if dx ~= 0 then
+        s = dx
+        if dx > 0 then w = ex + 1 else w = ex end
+        pos, base, lat = zombie:getX(), ey, zombie:getY()
+    else
+        s = dy
+        if dy > 0 then w = ey + 1 else w = ey end
+        pos, base, lat = zombie:getY(), ex, zombie:getX()
+    end
+    local dist = (w - pos) * s
+    if dist < 0 then return false end
+    if lat < base + 0.25 then lat = base + 0.25 elseif lat > base + 0.75 then lat = base + 0.75 end
+
+    local prefix = "Leap"
+    if edge == "rail" then prefix = "RailLeap" end
+    local maxN = 2
+    if z < 2 then maxN = 1 end
+    for n = 1, maxN do
+        local kind = prefix .. n
+        local C = trLeap.CLIPS[kind]
+        if dist <= C.start + trLeap.SLACK and trLeapLane(cell, ex, ey, z, dx, dy, n, C.last) then
+            local P = trLeapPaths[kind]
+            local g = z - n
+            -- 지나갈 공중 칸 만들기 (로드된 청크 안에서만)
+            for k = 1, C.last do
+                for level = g + 1, z do
+                    local ax, ay = ex + dx * k, ey + dy * k
+                    if not cell:getGridSquare(ax, ay, level) and cell:getChunkForGridSquare(ax, ay, level) then
+                        cell:createNewGridSquare(ax, ay, level, true)
+                    end
+                end
+            end
+            local st = { zombie = zombie, kind = kind, P = P, t0 = getTimestampMs(), w = w, s = s,
+                dx = dx, dy = dy, lat = lat, gz = g, shift = dist - P.a[1], cutPct = P.cut / P.dur }
+            trLeap.state[zkey(zombie)] = st
+            zombie:setVariable("TRLeapKind", kind)
+            zombie:setVariable("TRLeapT", 0)
+            zombie:setVariable("TRLeapActive", true)
+            zombie:setVariable("hitreaction", "TRLeap")
+            trLeapPlace(zombie, st, 0)
+            print("[Tracer] leap start kind=" .. kind .. " edge=" .. edge .. " zid=" .. tostring(zombie:getOnlineID())
+                .. " from=(" .. tostring(zombie:getX()) .. "," .. tostring(zombie:getY()) .. "," .. tostring(z)
+                .. ") dir=(" .. tostring(dx) .. "," .. tostring(dy) .. ") dist=" .. tostring(dist) .. " drop=" .. tostring(n))
+            return true
+        end
+    end
+    return false
+end
+
+-- updateTracer 가 매 틱 호출. true 면 이번 틱은 도약이 좀비를 잡고 있다(다른 파쿠르 처리 생략).
+local function trLeapUpdate(zombie)
+    local k = zkey(zombie)
+    local st = trLeap.state[k]
+    if st and st.zombie ~= zombie then
+        trLeap.state[k] = nil
+        st = nil
+    end
+    if st then
+        local pct = (getTimestampMs() - st.t0) / 1000 * trLeap.SPEED / st.P.dur
+        if pct >= st.cutPct then
+            trLeapPlace(zombie, st, st.cutPct)
+            zombie:setZ(st.gz)
+            zombie:setLastZ(st.gz)
+            trLeapEnd(zombie, st, "done")
+            return true
+        end
+        zombie:setVariable("TRLeapT", pct)
+        if not zombie:isVariable("hitreaction", "TRLeap") then
+            zombie:setVariable("hitreaction", "TRLeap")
+        end
+        trLeapPlace(zombie, st, pct)
+        return true
+    end
+    if zombie:getVariableBoolean("TRLeapActive") then
+        -- 상태 표 없이 변수만 남은 경우(재사용된 좀비 객체 등)
+        zombie:setVariable("TRLeapActive", false)
+        zombie:setbClimbing(false)
+    end
+    -- 도약 직후 0.6초: 애님이 idle 로 넘어가 멈춰 서면 추격을 다시 건다
+    local endedAt = trLeap.after[k]
+    if endedAt then
+        if getTimestampMs() - endedAt > 600 then
+            trLeap.after[k] = nil
+        elseif tostring(zombie:getCurrentActionContextStateName()) == "idle" then
+            local target = zombie:getTarget()
+            if target and instanceof(target, "IsoGameCharacter") then
+                zombie:pathToCharacter(target)
+                trLeap.after[k] = nil
+            end
+        end
+        return false
+    end
+    return trLeapTry(zombie)
+end
+
+-- 안전망: OnZombieUpdate 가 끊겨도(좀비 가상화·사망 등) 공중에 묶인 채 남지 않게 한다.
+Events.OnTick.Add(function()
+    local now = getTimestampMs()
+    for k, st in pairs(trLeap.state) do
+        local limit = (st.P.cut / trLeap.SPEED + 1.5) * 1000
+        if st.zombie:isDead() or now - st.t0 > limit then
+            trLeap.state[k] = nil
+            st.zombie:setbClimbing(false)
+            st.zombie:setVariable("TRLeapActive", false)
+            print("[Tracer] leap released by watchdog kind=" .. tostring(st.kind) .. " key=" .. tostring(k))
+        end
+    end
+end)
+
 -- 피격 시 클라임 강제 해제 (ZombieClimbsWall FixClimbHit 이식) - 애님이 끊겨도
 -- collidable=false로 남아 영구 관통 상태가 되는 것을 차단.
 Events.OnHitZombie.Add(function(zombie)
+    -- 뛰어내리는 중 피격: 공중 유지를 풀어 그 자리에서 떨어지게 한다
+    local leapSt = trLeap.state[zkey(zombie)]
+    if leapSt and leapSt.zombie == zombie then
+        trLeapEnd(zombie, leapSt, "hit")
+    end
     -- hitreaction은 피격 순간 엔진이 먼저 지웠을 수 있으므로 Started도 함께 본다
     if zombie:getVariableBoolean("TRClimbWallStarted")
         or zombie:isVariable("hitreaction", "TRClimbWallReactionStart")
@@ -1014,7 +1437,10 @@ local function updateTracer(zombie)
     -- OnWeaponHitCharacter 핸들러(브루트 넉다운 면역 블록)가 판정 전에 크리티컬을 끈다.
     -- 엔진이 넉다운을 강한 피격과 구분하는 별도 플래그를 안 두므로
     -- 전체 넉다운 면역이 된다.
-    zombie:setKnockedDown(false)
+    -- 예외(12-05): 플레이어 밀치기는 trShove 가 일부러 넘어뜨린다. 그동안은 해제하지 않는다.
+    if not trShoveUpdate(zombie) then
+        zombie:setKnockedDown(false)
+    end
 
     -- 낙하 무력화: DoLand()가 fallTime>50이면 확률로 bHardFall을 세워 엎어짐
     -- 분기를 태운다. 매 틱 억제해 착지 후 즉시 추격을 잇는다.
@@ -1056,6 +1482,7 @@ local function updateTracer(zombie)
         thumpTarget:smashWindow()
     end
 
+    if trLeapUpdate(zombie) then return end
     updateTracerWallClimb(zombie)
     updateTracerWallUp(zombie)
 end
