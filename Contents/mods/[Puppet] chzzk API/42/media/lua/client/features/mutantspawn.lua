@@ -527,7 +527,7 @@ end
 -- 기상 클립이 등이 바닥인 자세에서 시작하므로 엔진 판정(맞은 방향에 따라 앞/뒤) 대신
 -- 다음 틱에 knockDown(false) 로 항상 뒤로 넘어뜨린다. 무기 피격 넉다운 면역은 그대로.
 -- state[zkey] = { zombie, t = 밀친 시각(ms), phase = 1 대기 / 2 넘어지는 중, lie = 눕는 시간 적용 여부 }
--- LIE: 바닥에 눕는 시간(30fps 틱, 9 = 약 0.3초. 바닐라는 30~90). HOLD_MS: 상태 최대 유지 시간.
+-- LIE: 바닥에 눕는 시간(30fps 틱. 바닐라는 30~90). 0 = 등이 닿자마자 기상. HOLD_MS: 상태 최대 유지 시간.
 --
 -- 뒤에서 밀친 경우(12-05 추가): 넘어뜨리지 않고 앞으로 굴러서 바로 일어선다.
 -- hitreaction/TRShoveRoll.xml (클립 TR_WallRun_Roll, 1.7배속, 루트모션 약 1.5타일 전진).
@@ -538,7 +538,7 @@ end
 -- phase 3 = 구르는 중. 노드가 85% 지점에서 TRShoveRoll=false 를 쏘면 재주입을 멈춘다
 -- (그 뒤 hitreaction 은 ZombieHitReactionState.exit 가 비운다).
 -- ROLL_MS: 클립 1.40초 / 1.7배속 = 약 824ms. XML 의 배속을 바꾸면 같이 바꿀 것. ROLL_SLACK_MS: 노드 진입 지연 여유.
-local trShove = { LIE = 9, HOLD_MS = 6000, ROLL_MS = 824, ROLL_SLACK_MS = 500, state = {} }
+local trShove = { LIE = 0, HOLD_MS = 6000, ROLL_MS = 824, ROLL_SLACK_MS = 500, state = {} }
 
 local function trShoveRollEnd(zombie, k, st, why)
     trShove.state[k] = nil
@@ -609,8 +609,11 @@ local function trShoveUpdate(zombie)
             print("[Tracer] shove roll playing zid=" .. tostring(zombie:getOnlineID())
                 .. " delay_ms=" .. tostring(el))
         end
-        -- 밀린 순간의 정면으로 계속 구른다(엔진이 공격자 쪽으로 돌리지 못하게)
-        zombie:setForwardDirection(st.fx, st.fy)
+        -- 밀린 순간의 정면으로 계속 구른다(엔진이 공격자 쪽으로 돌리지 못하게).
+        -- 길이 0 벡터를 넣으면 엔진이 예외를 던진다(IsoGameCharacter.setForwardDirection).
+        if st.fx ~= 0 or st.fy ~= 0 then
+            zombie:setForwardDirection(st.fx, st.fy)
+        end
         return false
     end
     if st.phase == 1 then
@@ -637,12 +640,18 @@ Events.OnTick.Add(function()
         local z = st.zombie
         if z:isDead() or getTimestampMs() - st.t > trShove.HOLD_MS then
             trShove.state[k] = nil
-        elseif st.phase == 2 and not st.lie and z:isOnFloor() then
-            st.lie = true
+        elseif st.phase == 2 and z:getCurrentActionContextStateName() == "onground" then
+            -- ZombieOnGroundState.enter 가 타이머를 30~90 으로 잡으므로 onground 에 들어온 뒤에 줄여야 한다
+            -- (넘어지는 클립 중간의 SetOnFloor 시점에 줄이면 enter 가 다시 덮는다).
+            -- 밟히면 엔진이 타이머를 다시 늘리므로 한 번이 아니라 매 틱 확인한다.
             if z:getReanimateTimer() > trShove.LIE then
                 z:setReanimateTimer(trShove.LIE)
             end
-            print("[Tracer] shove on floor, quick getup zid=" .. tostring(z:getOnlineID()))
+            if not st.lie then
+                st.lie = true
+                print("[Tracer] shove on floor, quick getup zid=" .. tostring(z:getOnlineID())
+                    .. " ms=" .. tostring(getTimestampMs() - st.t))
+            end
         end
     end
 end)
@@ -1524,6 +1533,16 @@ local function updateTracer(zombie)
     -- 예외(12-05): 플레이어 밀치기는 trShove 가 일부러 넘어뜨린다. 그동안은 해제하지 않는다.
     if not trShoveUpdate(zombie) then
         zombie:setKnockedDown(false)
+    end
+
+    -- 크롤러 전환 차단(12-05): 무기에 맞을 때마다 1/30 확률로 becomeCrawler 가 서고
+    -- (IsoZombie.shouldBecomeCrawler), 바닥에 눕는 순간 엔진이 기어다니는 좀비로 바꾼다
+    -- (ZombieOnGroundState.execute). 예전엔 트레이서가 눕지 않아 묻혀 있던 플래그인데,
+    -- 밀치기로 넘어지게 되면서 "맞은 적 있는 트레이서를 밀치면 크롤러가 되는" 경로가 열렸다.
+    -- 이 이벤트는 같은 틱의 상태 실행보다 먼저 돌므로 여기서 지우면 전환 전에 막힌다.
+    if zombie:isBecomeCrawler() then
+        zombie:setBecomeCrawler(false)
+        print("[Tracer] becomeCrawler cleared zid=" .. tostring(zombie:getOnlineID()))
     end
 
     -- 낙하 무력화: DoLand()가 fallTime>50이면 확률로 bHardFall을 세워 엎어짐

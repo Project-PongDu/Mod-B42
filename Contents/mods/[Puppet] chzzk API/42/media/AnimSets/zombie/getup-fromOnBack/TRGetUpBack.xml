@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 트레이서 빠른 기상 (B42). 바닐라 getup-fromOnBack/getUpFromOnBack.xml(Zombie_GetUp 0.8배속)을
-     트레이서만 Project Parkour 의 Parkour_GetUpBack 사본(TR_GetUpBack)으로 바꾼다. 1.7배속(약 1.2초).
-     이벤트(IsAlmostUp, SetOnFloor)와 전이 목록은 바닐라 노드 그대로.
+     트레이서만 TR_GetUpBack 으로 바꾼다. 1.7배속(약 1.0초).
+     클립 TR_GetUpBack = Project Parkour 의 Parkour_GetUpBack 사본에서 앞 0.333초(누워서 가만히 있는 구간)를
+     잘라낸 것(길이 1.667초). 잘라낸 지점의 자세가 TR_StaggerFall 끝 자세와 가장 가깝다.
+     이벤트(IsAlmostUp, SetOnFloor)는 원본 1.0초 지점 그대로가 되도록 0.5 -> 0.40. 전이 목록은 바닐라 노드 그대로.
      조건이 하나 있고 m_ConditionPriority 가 1 이라 조건 없는 바닐라 노드보다 먼저 선택된다.
      등이 바닥인 자세에서 시작하는 클립이라, 밀치기 넘어짐은 Lua(trShove)가 항상 뒤로 넘어지게 만든다. -->
 <animNode>
@@ -9,7 +11,7 @@
 	<m_AnimName>TR_GetUpBack</m_AnimName>
 	<m_ConditionPriority>1</m_ConditionPriority>
 	<m_Looped>false</m_Looped>
-	<m_BlendTime>0.20</m_BlendTime>
+	<m_BlendTime>0.10</m_BlendTime>
 	<m_EarlyTransitionOut>true</m_EarlyTransitionOut>
 	<m_SpeedScale>1.70</m_SpeedScale>
 	<m_SyncTrackingEnabled>false</m_SyncTrackingEnabled>
@@ -20,12 +22,12 @@
 	</m_Conditions>
 	<m_Events>
 		<m_EventName>IsAlmostUp</m_EventName>
-		<m_TimePc>0.5</m_TimePc>
+		<m_TimePc>0.40</m_TimePc>
 		<m_ParameterValue></m_ParameterValue>
 	</m_Events>
 	<m_Events>
 		<m_EventName>SetOnFloor</m_EventName>
-		<m_TimePc>0.5</m_TimePc>
+		<m_TimePc>0.40</m_TimePc>
 		<m_ParameterValue>false</m_ParameterValue>
 	</m_Events>
 	<m_Transitions>

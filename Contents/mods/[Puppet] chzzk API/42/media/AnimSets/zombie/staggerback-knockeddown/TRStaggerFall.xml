@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 트레이서가 정면/옆에서 밀쳐져 뒤로 넘어질 때 (B42, 12-05).
+     바닐라 staggerback-knockeddown/staggerAndFall.xml(Zombie_StaggerBackFall 0.8배속, 약 2.1초)은
+     몇 걸음 뒷걸음질한 뒤 넘어지고 바닥에서 한참 자세를 정리한다. 트레이서는 바로 엉덩방아를 찧고
+     등이 닿자마자 기상으로 넘어간다.
+     클립 TR_StaggerFall = 바닐라 Zombie_StaggerBackFall 의 0.667~1.167초 구간만 남긴 사본(길이 0.50초).
+       앞 0.667초 = 뒷걸음(자른 지점은 두 발이 땅에 있고 자세가 첫 프레임과 가장 가까운 프레임).
+       뒤 0.50초 = 바닥에서 자세 정리. 끝 지점(머리가 바닥에 닿는 순간)의 자세가
+       TR_GetUpBack 첫 프레임과 가장 가깝다(관절 최대 차 0.31타일, 평균 0.17).
+     1.7배속 = 약 0.29초. 이벤트 시점은 바닐라와 같은 순간이 되도록 다시 계산했다
+       (SetOnFloor 0.5 -> 0.33, BodyHitGround 0.58 -> 0.60). 그 외 값(루트 본, 전이)은 바닐라 그대로.
+     조건이 하나 있고 m_ConditionPriority 가 1 이라 조건 없는 바닐라 노드보다 먼저 선택된다.
+     넘어진 뒤 눕는 시간은 Lua(trShove.LIE = 0), 기상은 getup-fromOnBack/TRGetUpBack.xml. -->
+<animNode>
+	<m_Name>TRStaggerFall</m_Name>
+	<m_AnimName>TR_StaggerFall</m_AnimName>
+	<m_ConditionPriority>1</m_ConditionPriority>
+	<m_DeferredBoneName>Bip01</m_DeferredBoneName>
+	<m_deferredBoneAxis>Z</m_deferredBoneAxis>
+	<m_Looped>false</m_Looped>
+	<m_BlendTime>0.15</m_BlendTime>
+	<m_SpeedScale>1.70</m_SpeedScale>
+	<m_Conditions>
+		<m_Name>PuppetTracer</m_Name>
+		<m_Type>BOOL</m_Type>
+		<m_Value>true</m_Value>
+	</m_Conditions>
+	<m_Events>
+		<m_EventName>SetState</m_EventName>
+		<m_Time>Start</m_Time>
+		<m_ParameterValue></m_ParameterValue>
+	</m_Events>
+	<m_Events>
+		<m_EventName>PlaySound</m_EventName>
+		<m_TimePc>0.60</m_TimePc>
+		<m_ParameterValue>BodyHitGround</m_ParameterValue>
+	</m_Events>
+	<m_Events>
+		<m_EventName>FallOnFront</m_EventName>
+		<m_Time>Start</m_Time>
+		<m_ParameterValue>false</m_ParameterValue>
+	</m_Events>
+	<m_Events>
+		<m_EventName>SetOnFloor</m_EventName>
+		<m_TimePc>0.33</m_TimePc>
+		<m_ParameterValue>true</m_ParameterValue>
+	</m_Events>
+	<m_Transitions>
+		<m_Target>defaultIdle</m_Target>
+		<m_blendInTime>0.5</m_blendInTime>
+	</m_Transitions>
+	<m_Transitions>
+		<m_Target>lunge1</m_Target>
+		<m_blendInTime>0.5</m_blendInTime>
+	</m_Transitions>
+	<m_Transitions>
+		<m_Target>lunge2</m_Target>
+		<m_blendInTime>0.5</m_blendInTime>
+	</m_Transitions>
+</animNode>
