@@ -98,10 +98,10 @@ end
 local REWARD_ITEMS = {
     -- 스크리머(전신화상 환자): 응급 처치 묶음
     screamer = {
-        { item = "Base.AlcoholBandage", n = 4 },                          -- 소독된 붕대
+        { item = "Base.BandageBox", n = 1 },                              -- 붕대 상자 (풀면 붕대 12개)
         { oneOf = { "Base.Pills", "Base.PillsBeta" }, n = 1 },            -- 진통제 / 베타 차단제(긴장완화제)
         { item = "Base.SutureNeedle", n = 3 },                            -- 봉합용 바늘
-        { item = "Base.Disinfectant", n = 1, chance = 50 },               -- 소독약 (50%)
+        { item = "Base.Disinfectant", n = 1 },                            -- 소독약 1병
     },
     -- 로치(공사장 인부): 바리케이드 공구 묶음
     roach = {
