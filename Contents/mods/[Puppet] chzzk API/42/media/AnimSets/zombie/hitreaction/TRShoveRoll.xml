@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 트레이서가 뒤에서 밀쳐졌을 때: 넘어지지 않고 앞으로 굴러 바로 일어선다 (B42, 12-05).
+     클립 TR_WallRun_Roll = Project Parkour 의 Parkour_FallRollLanding 사본(앞 0.10초 잘라낸 것, 길이 1.40초).
+     벽 클라임 착지(TRWallUpTop)와 같은 클립을 쓴다. 1.7배속 = 약 0.82초, 루트모션 약 1.5타일 전진.
+     배속을 바꾸면 mutantspawn.lua 의 trShove.ROLL_MS 도 같이 바꿀 것.
+     진입은 Lua(trShoveUpdate)가 hitreaction=TRShoveRoll 을 매 틱 넣어서 한다.
+     85% 지점의 TRShoveRoll=false 는 Lua 에게 "재주입 중단" 신호다. 노드 조건에는 쓰지 않는다
+     (조건에 넣으면 남은 15%가 잘린다). 종료 후 hitreaction 은 ZombieHitReactionState.exit 가 비운다. -->
+<animNode>
+	<m_Name>TRShoveRoll</m_Name>
+	<m_AnimName>TR_WallRun_Roll</m_AnimName>
+	<m_ConditionPriority>1</m_ConditionPriority>
+	<m_Looped>false</m_Looped>
+	<m_SpeedScale>1.70</m_SpeedScale>
+	<m_BlendTime>0.10</m_BlendTime>
+	<m_Conditions>
+		<m_Name>hitreaction</m_Name>
+		<m_Type>STRING</m_Type>
+		<m_Value>TRShoveRoll</m_Value>
+	</m_Conditions>
+	<m_Events>
+		<m_EventName>SetVariable</m_EventName>
+		<m_TimePc>0.85</m_TimePc>
+		<m_ParameterValue>TRShoveRoll=false</m_ParameterValue>
+	</m_Events>
+</animNode>

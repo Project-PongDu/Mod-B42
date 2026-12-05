@@ -528,7 +528,31 @@ end
 -- 다음 틱에 knockDown(false) 로 항상 뒤로 넘어뜨린다. 무기 피격 넉다운 면역은 그대로.
 -- state[zkey] = { zombie, t = 밀친 시각(ms), phase = 1 대기 / 2 넘어지는 중, lie = 눕는 시간 적용 여부 }
 -- LIE: 바닥에 눕는 시간(30fps 틱, 9 = 약 0.3초. 바닐라는 30~90). HOLD_MS: 상태 최대 유지 시간.
-local trShove = { LIE = 9, HOLD_MS = 6000, state = {} }
+--
+-- 뒤에서 밀친 경우(12-05 추가): 넘어뜨리지 않고 앞으로 굴러서 바로 일어선다.
+-- hitreaction/TRShoveRoll.xml (클립 TR_WallRun_Roll, 1.7배속, 루트모션 약 1.5타일 전진).
+-- 엔진은 밀치는 순간 좀비를 staggerback 상태로 넣는데 거기서 hitreaction 으로 가는 전이가 없다.
+-- 그래서 다음 틱에 비틀거림 타이머를 0 으로 만들어 idle 로 빼고(staggerback/to_idle),
+-- hitreaction 변수를 넣어 idle -> hitreaction(idle/to_hitreaction: hashitreaction)으로 넘긴다.
+-- 뒤 판정은 엔진과 같은 attacker:isBehind(zombie) (좀비 정면 기준 뒤쪽 약 53도 원뿔).
+-- phase 3 = 구르는 중. 노드가 85% 지점에서 TRShoveRoll=false 를 쏘면 재주입을 멈춘다
+-- (그 뒤 hitreaction 은 ZombieHitReactionState.exit 가 비운다).
+-- ROLL_MS: 클립 1.40초 / 1.7배속 = 약 824ms. XML 의 배속을 바꾸면 같이 바꿀 것. ROLL_SLACK_MS: 노드 진입 지연 여유.
+local trShove = { LIE = 9, HOLD_MS = 6000, ROLL_MS = 824, ROLL_SLACK_MS = 500, state = {} }
+
+local function trShoveRollEnd(zombie, k, st, why)
+    trShove.state[k] = nil
+    zombie:setVariable("TRShoveRoll", false)
+    -- 정상 종료(done)는 노드가 재생 중이라 엔진이 상태를 나가며 hitreaction 을 비운다.
+    -- 그 외에는 노드에 못 들어갔을 수 있으니 남은 값을 직접 지운다.
+    if why ~= "done" and zombie:isVariable("hitreaction", "TRShoveRoll") then
+        zombie:setVariable("hitreaction", "")
+    end
+    print("[Tracer] shove roll end (" .. why .. ") zid=" .. tostring(zombie:getOnlineID())
+        .. " ms=" .. tostring(getTimestampMs() - st.r0)
+        .. " played=" .. tostring(st.played == true)
+        .. " at " .. string.format("%.2f,%.2f", zombie:getX(), zombie:getY()))
+end
 
 -- updateTracer 가 매 틱 호출. true 면 이번 틱 넉다운 해제(setKnockedDown(false))를 건너뛴다.
 local function trShoveUpdate(zombie)
@@ -538,6 +562,55 @@ local function trShoveUpdate(zombie)
     local now = getTimestampMs()
     if st.zombie ~= zombie or now - st.t > trShove.HOLD_MS then
         trShove.state[k] = nil
+        return false
+    end
+    if st.phase == 1 and st.behind then
+        local cs = zombie:getCurrentState()
+        if cs == ClimbOverFenceState.instance() or cs == ClimbThroughWindowState.instance() then
+            -- 담장/창문을 넘는 중에는 구르기 노드로 못 넘긴다 -> 기존 넘어짐 처리로
+            st.behind = false
+            print("[Tracer] shove roll skipped (climbing) zid=" .. tostring(zombie:getOnlineID()))
+        else
+            st.phase = 3
+            st.r0 = now
+            zombie:setVariable("TRShoveRoll", true)
+            print("[Tracer] shove roll start zid=" .. tostring(zombie:getOnlineID())
+                .. " stagger=" .. tostring(zombie:isStaggerBack())
+                .. " at " .. string.format("%.2f,%.2f", zombie:getX(), zombie:getY())
+                .. " dir=" .. string.format("%.2f,%.2f", st.fx, st.fy))
+        end
+    end
+    if st.phase == 3 then
+        local el = now - st.r0
+        if not zombie:getVariableBoolean("TRShoveRoll") then
+            trShoveRollEnd(zombie, k, st, "done")
+            return false
+        end
+        if zombie:isOnFloor() then
+            trShoveRollEnd(zombie, k, st, "on floor")
+            return false
+        end
+        if el > trShove.ROLL_MS + trShove.ROLL_SLACK_MS then
+            trShoveRollEnd(zombie, k, st, "timeout")
+            return false
+        end
+        -- 비틀거림을 끊고 idle 로 뺀다. 엔진이 hitreaction 을 지워도 다음 틱에 다시 넣는다.
+        if zombie:isStaggerBack() then zombie:setStaggerBack(false) end
+        -- 상태 이름은 actiongroups 폴더명 그대로다(ZombieHitReactionState 는 Lua 에 노출돼 있지 않다)
+        local sn = zombie:getCurrentActionContextStateName()
+        if sn == "staggerback" and zombie:getStateEventDelayTimer() > 0 then
+            zombie:setStateEventDelayTimer(0)
+        end
+        if not zombie:isVariable("hitreaction", "TRShoveRoll") then
+            zombie:setVariable("hitreaction", "TRShoveRoll")
+        end
+        if not st.played and sn == "hitreaction" then
+            st.played = true
+            print("[Tracer] shove roll playing zid=" .. tostring(zombie:getOnlineID())
+                .. " delay_ms=" .. tostring(el))
+        end
+        -- 밀린 순간의 정면으로 계속 구른다(엔진이 공격자 쪽으로 돌리지 못하게)
+        zombie:setForwardDirection(st.fx, st.fy)
         return false
     end
     if st.phase == 1 then
@@ -594,9 +667,12 @@ Events.OnWeaponHitCharacter.Add(function(attacker, target, _weapon, _damage)
         attacker:setCriticalHit(false)
         print("[PuppetMutant] shove crit cancelled kind=" .. tostring(kind) .. " zid=" .. tostring(target:getOnlineID()))
     end
-    -- 트레이서: 엔진 넉다운(방향이 맞은 쪽에 따라 갈림)은 위에서 막고, 다음 틱에 직접 뒤로 넘어뜨린다.
+    -- 트레이서: 엔진 넉다운(방향이 맞은 쪽에 따라 갈림)은 위에서 막고, 다음 틱에 직접 처리한다.
+    -- 정면/옆에서 밀치면 뒤로 넘어뜨리고, 뒤에서 밀치면 앞으로 굴린다(trShoveUpdate).
     if kind == "tracer" and not target:isOnFloor() and not trShove.state[zkey(target)] then
-        trShove.state[zkey(target)] = { zombie = target, t = getTimestampMs(), phase = 1 }
+        local fwd = target:getForwardDirection()
+        trShove.state[zkey(target)] = { zombie = target, t = getTimestampMs(), phase = 1,
+            behind = attacker:isBehind(target), fx = fwd:getX(), fy = fwd:getY() }
     end
 end)
 
@@ -1390,7 +1466,15 @@ end)
 
 -- 피격 시 클라임 강제 해제 (ZombieClimbsWall FixClimbHit 이식) - 애님이 끊겨도
 -- collidable=false로 남아 영구 관통 상태가 되는 것을 차단.
-Events.OnHitZombie.Add(function(zombie)
+Events.OnHitZombie.Add(function(zombie, attacker)
+    -- 밀쳐져 구르는 중 무기에 맞음: 구르기를 끊고 엔진 피격 반응에 맡긴다.
+    -- 구르는 중의 추가 밀치기는 무시한다(구르기를 끝까지 재생).
+    local rollK = zkey(zombie)
+    local rollSt = trShove.state[rollK]
+    if rollSt and rollSt.zombie == zombie and rollSt.phase == 3
+        and not (attacker and instanceof(attacker, "IsoPlayer") and attacker:isDoShove()) then
+        trShoveRollEnd(zombie, rollK, rollSt, "hit")
+    end
     -- 뛰어내리는 중 피격: 공중 유지를 풀어 그 자리에서 떨어지게 한다
     local leapSt = trLeap.state[zkey(zombie)]
     if leapSt and leapSt.zombie == zombie then
@@ -1483,6 +1567,8 @@ local function updateTracer(zombie)
     end
 
     if trLeapUpdate(zombie) then return end
+    -- 밀쳐져 넘어졌거나 구르는 중에는 담장/벽 클라임 판정을 돌리지 않는다
+    if trShove.state[zkey(zombie)] then return end
     updateTracerWallClimb(zombie)
     updateTracerWallUp(zombie)
 end
