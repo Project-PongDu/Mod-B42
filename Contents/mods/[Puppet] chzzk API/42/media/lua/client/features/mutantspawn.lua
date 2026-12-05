@@ -1077,6 +1077,95 @@ local function updateTracerWallUp(zombie)
         .. ") land=(" .. tostring(landX) .. "," .. tostring(landY) .. "," .. tostring(baseSq:getZ() + 1) .. ")")
 end
 
+-- ── 트레이서: 창문 다이빙 (12-05) ───────────────────────────────────────────
+-- 창문은 낮은담장과 다른 모션으로 넘는다: 머리부터 뛰어들어 굴러서 일어서는 TR_WindowDive
+-- (Project Parkour 의 VaultOver 에서 도움닫기를 잘라낸 것, 2.0배속, 창문 뒤로 약 2.7타일).
+--   - 닫힌 창문을 깨고 넘는 경로: climbfence/TRwindowDive.xml
+--   - 열린/깨진 창문을 지나는 경로: climbwindow/TRwindowDive.xml
+-- 두 노드 모두 TRWindowDive=true 일 때만 선택된다. climb 상태에서는 엔진이 충돌 판정을 건너뛰어
+-- (IsoMovingObject 의 ClimbOverFence/ClimbThroughWindow 조기 return) 벽이든 가구든 그대로 통과하므로,
+-- 창문 뒤 TILES 칸이 비어 있을 때만 변수를 세운다. 막혀 있으면 기존 볼트(TRvault)로 넘는다.
+-- state[zkey] = { zombie, t = 판정 시각(ms), armed = 다이빙 여부, seen = climb 상태 진입을 봤는지 }
+local trWinDive = { TILES = 3, GRACE_MS = 400, state = {} }
+
+-- 창문 뒤 레인 검사. (dx,dy) = 넘는 방향. 반환: 통과 여부, 막힌 이유
+local function trWinDiveLane(zombie, dx, dy)
+    local sq = zombie:getCurrentSquare()
+    if not sq then return false, "no square" end
+    local cell = getCell()
+    local x, y, z = sq:getX(), sq:getY(), sq:getZ()
+    local prev = nil
+    for k = 1, trWinDive.TILES do
+        local S = cell:getGridSquare(x + dx * k, y + dy * k, z)
+        if not S then return false, "no square k=" .. tostring(k) end
+        if not S:TreatAsSolidFloor() then return false, "no floor k=" .. tostring(k) end
+        if S:isSolid() or S:isSolidTrans() or S:HasStairs() then return false, "object k=" .. tostring(k) end
+        -- 첫 칸과 지금 칸 사이는 창문 벽이라 검사하지 않는다
+        if prev and prev:isBlockedTo(S) then return false, "wall before k=" .. tostring(k) end
+        prev = S
+    end
+    return true, "clear"
+end
+
+local function trWinDiveDecide(zombie, dx, dy, src)
+    local k = zkey(zombie)
+    local ok, why = trWinDiveLane(zombie, dx, dy)
+    zombie:setVariable("TRWindowDive", ok)
+    trWinDive.state[k] = { zombie = zombie, t = getTimestampMs(), armed = ok, seen = (src == "window") }
+    if ok then
+        print("[Tracer] window dive armed src=" .. src .. " zid=" .. tostring(zombie:getOnlineID())
+            .. " at " .. string.format("%.2f,%.2f", zombie:getX(), zombie:getY())
+            .. " dir=(" .. tostring(dx) .. "," .. tostring(dy) .. ")")
+    else
+        print("[Tracer] window dive skipped src=" .. src .. " zid=" .. tostring(zombie:getOnlineID())
+            .. " reason=" .. why .. " dir=(" .. tostring(dx) .. "," .. tostring(dy) .. ")")
+    end
+end
+
+-- updateTracer 가 매 틱 호출. state = zombie:getCurrentState()
+local function trWinDiveUpdate(zombie, state)
+    local k = zkey(zombie)
+    local st = trWinDive.state[k]
+    if st and st.zombie ~= zombie then
+        trWinDive.state[k] = nil
+        st = nil
+    end
+    local climbing = state == ClimbOverFenceState.instance() or state == ClimbThroughWindowState.instance()
+    if climbing then
+        if st then
+            st.seen = true
+        elseif state == ClimbThroughWindowState.instance() then
+            -- 열린/깨진 창문을 AI 경로로 넘기 시작한 첫 틱: 정면 주축 방향으로 레인을 본다
+            local fwd = zombie:getForwardDirection()
+            local fx, fy = fwd:getX(), fwd:getY()
+            local dx, dy = 0, 0
+            if math.abs(fx) >= math.abs(fy) then
+                if fx > 0 then dx = 1 else dx = -1 end
+            else
+                if fy > 0 then dy = 1 else dy = -1 end
+            end
+            trWinDiveDecide(zombie, dx, dy, "window")
+        end
+        return
+    end
+    if not st then
+        -- 상태 표 없이 변수만 남은 경우(재사용된 좀비 객체 등)
+        if zombie:getVariableBoolean("TRWindowDive") then zombie:setVariable("TRWindowDive", false) end
+        return
+    end
+    -- climb 상태를 거쳐 나왔거나, 발동했는데 상태에 못 들어간 채 유예가 지났으면 정리
+    local now = getTimestampMs()
+    if st.seen or now - st.t > trWinDive.GRACE_MS then
+        trWinDive.state[k] = nil
+        zombie:setVariable("TRWindowDive", false)
+        if st.armed then
+            print("[Tracer] window dive end zid=" .. tostring(zombie:getOnlineID())
+                .. " entered=" .. tostring(st.seen == true) .. " ms=" .. tostring(now - st.t)
+                .. " at " .. string.format("%.2f,%.2f", zombie:getX(), zombie:getY()))
+        end
+    end
+end
+
 -- ── 트레이서: 창문 즉시파괴 + 볼트 관통 ─────────────────────────────────────
 -- Stay Away From Windows(충돌 즉시 파괴) + DiveThroughWindows(볼트 관통) 결합.
 -- 닫힌 창문은 충돌 이벤트가 뜨는 순간 깨고, 같은 프레임에 climbOverFence를
@@ -1107,6 +1196,15 @@ local function onTracerCollide(character, collider)
         dir = (zsq:getY() >= wsq:getY()) and IsoDirections.N or IsoDirections.S
     else
         dir = (zsq:getX() >= wsq:getX()) and IsoDirections.W or IsoDirections.E
+    end
+    -- 창문 뒤가 비어 있으면 다이빙, 아니면 기존 볼트 (trWinDive)
+    local ddx, ddy = 0, 0
+    if dir == IsoDirections.N then ddy = -1 elseif dir == IsoDirections.S then ddy = 1
+    elseif dir == IsoDirections.W then ddx = -1 else ddx = 1 end
+    -- 상태에 들어가기 전 몇 틱 동안 충돌이 연달아 올 수 있다: 방금 판정했으면 다시 하지 않는다
+    local wst = trWinDive.state[zkey(character)]
+    if not (wst and wst.zombie == character and getTimestampMs() - wst.t < trWinDive.GRACE_MS) then
+        trWinDiveDecide(character, ddx, ddy, "collide")
     end
     character:climbOverFence(dir)
 end
@@ -1567,6 +1665,7 @@ local function updateTracer(zombie)
     -- 단 "falling"(반대편 바닥 없음)은 실패가 아니라 지형 낙하이므로 유지 -
     -- 덮어쓰면 허공에서 착지 모션이 재생된다.
     local state = zombie:getCurrentState()
+    trWinDiveUpdate(zombie, state)
     if state == ClimbOverFenceState.instance() then
         if not zombie:isVariable("ClimbFenceOutcome", "falling") then
             zombie:setVariable("ClimbFenceOutcome", "success")
