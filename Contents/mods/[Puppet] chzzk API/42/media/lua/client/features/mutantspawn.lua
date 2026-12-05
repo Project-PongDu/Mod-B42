@@ -978,7 +978,10 @@ local function updateTracerWallUp(zombie)
     -- [트리거] 원본 Climb.OnPlayerUpdate + isClimbableWallInBounds 1:1 이식.
     -- (키 입력 -> 충돌 프레임으로 치환한 것 외에 판정 기하는 동일)
     if zombie:isOnFloor() or zombie:isStaggerBack() then return end
-    if not zombie:getTarget() then return end
+    local wallTarget = zombie:getTarget()
+    if not wallTarget then return end
+    -- 12-06: 표적이 위층에 있을 때만 벽을 오른다. 같은 층·아래층이면 돌아가거나 문·창문으로 간다.
+    if math.floor(wallTarget:getZ()) <= math.floor(zombie:getZ()) then return end
     if not zombie:isCollidedThisFrame() then return end
     local baseSq = zombie:getCurrentSquare()
     if not baseSq then return end
@@ -1612,6 +1615,406 @@ Events.OnHitZombie.Add(function(zombie, attacker)
     end
 end)
 
+-- ── 트레이서: 문 밀고 들어가기 / 낮은 물체 넘기 (12-06) ─────────────────────
+-- 사용자 요청: 트레이서는 눈앞의 장애물을 무작정 두드리지 말고, 넘을 수 있으면 넘는다.
+--   - 잠기지 않은 닫힌 문: 어깨로 밀어 열고 그대로 달려 들어간다 (KJ Kinetics Parkour 의 DoorBarge)
+--   - 허리 높이 물체(카운터·낮은 선반·상자 등, 통행만 막고 시야는 안 막는 칸): 위로 미끄러져 넘는다 (HoodSlide)
+-- 잠긴 문·바리케이드·차고 문·막힌 문은 건드리지 않는다(바닐라 thump 그대로).
+-- 구현은 뛰어내리기(trLeap)와 같은 방식: hitreaction/TRPass_<종류>.xml 을 TRPassT(0~1)로 재생하고
+-- 같은 진행도로 좌표를 KJ 의 경로 표 위에 놓는다. 지나가는 동안은 충돌을 끈다(문틀·물체 통과).
+-- 그래서 뒤쪽이 비어 있는지 미리 본다(판정 규칙은 KJ 의 checkDoor / checkObject 를 따름).
+-- 경로 표 a = 문 선(또는 물체 앞면)에서의 거리(타일, + = 출발 쪽), 30fps.
+-- 문은 ToggleDoor 로 연다. 좀비를 넘기면 IsoDoor.ToggleDoorActual 이 player 가 null 이라 예외를 내므로
+-- (player.isLocalPlayer()) 로컬 플레이어를 넘긴다. 잠금 여부는 그 전에 직접 걸러서 열쇠 판정을 타지 않는다.
+local trPassPaths = {
+    DoorBarge = { dur = 1.2667, a = {
+        1.0392, 0.9571, 0.8437, 0.7072, 0.5644, 0.4297, 0.3105, 0.2073, 0.1159, 0.0297,
+        -0.0576, -0.1501, -0.2494, -0.3557, -0.4701, -0.5948, -0.7300, -0.8733, -1.0217, -1.1730,
+        -1.3259, -1.4796, -1.6335, -1.7874, -1.9414, -2.0954, -2.2493, -2.4033, -2.5573, -2.7113,
+        -2.8653, -3.0192, -3.1732, -3.3272, -3.4804, -3.6297, -3.7663, -3.8777, -3.9580 } },
+    HoodSlide = { dur = 1.6667, a = {
+        0.4896, 0.4098, 0.3052, 0.1878, 0.0736, -0.0281, -0.1157, -0.1903, -0.2550, -0.3137,
+        -0.3705, -0.4287, -0.4892, -0.5519, -0.6160, -0.6809, -0.7462, -0.8116, -0.8771, -0.9425,
+        -1.0078, -1.0726, -1.1366, -1.1992, -1.2597, -1.3178, -1.3731, -1.4257, -1.4760, -1.5244,
+        -1.5711, -1.6164, -1.6602, -1.7018, -1.7405, -1.7764, -1.8113, -1.8490, -1.8948, -1.9542,
+        -2.0324, -2.1333, -2.2578, -2.4034, -2.5647, -2.7350, -2.9062, -3.0701, -3.2161, -3.3328,
+        -3.4160 } },
+}
+-- SPEED: 재생 배속(KJ 기본 1.3, 12-06 사용자 지정 1.7). ALIGN: 타일 방향과의 정렬 하한. DOOR_REACH/SLIDE_REACH: 발동 거리 상한(타일).
+-- CLIP_W: HoodSlide 클립이 넘는 폭(타일), 실제 물체 깊이에 맞춰 늘이거나 줄인다. DOOR_HIT: 어깨가 문에 닿는 진행도.
+-- DOOR_CUT: 문을 지나 이만큼 가면 끊고 스프린트로 넘긴다(타일). SCAN_MS: 판정 주기. OPEN_MS: 문 직접 열기 재시도 간격.
+-- SLIDE_SURF_MAX: 넘을 수 있는 물체 윗면 높이 상한(타일 속성 Surface, 픽셀). 인게임 로그(surface=)를 보고 조정할 값.
+local trPass = { SPEED = 1.7, ALIGN = 0.85, DOOR_REACH = 1.14, SLIDE_REACH = 0.60, CLIP_W = 1.4362,
+    DOOR_HIT = 0.22, DOOR_CUT = 2.5, SLIDE_SURF_MAX = 50, SCAN_MS = 60, OPEN_MS = 800,
+    state = {}, scan = {}, opened = {}, skipLog = {} }
+
+local function trPassFlag(sq, name)
+    local f = IsoFlagType[name]
+    if f == nil then return false end
+    return sq:has(f)
+end
+
+-- a -> b (방향 dx,dy) 사이 변이 벽·창문·문·담장으로 막혔는지
+local function trPassEdgeClosed(a, b, dx, dy)
+    if not a or not b then return true end
+    if a:isWallTo(b) or a:isWindowTo(b) or a:isDoorTo(b) then return true end
+    local owner, sfx
+    if dy < 0 then owner, sfx = a, "N" elseif dy > 0 then owner, sfx = b, "N"
+    elseif dx < 0 then owner, sfx = a, "W" else owner, sfx = b, "W" end
+    return trPassFlag(owner, "Hoppable" .. sfx) or trPassFlag(owner, "collide" .. sfx)
+        or trPassFlag(owner, "Wall" .. sfx) or trPassFlag(owner, "WallNW")
+end
+
+local function trPassFreeSquare(S)
+    return S ~= nil and S:TreatAsSolidFloor() and not S:isSolid() and not S:isSolidTrans() and not S:HasStairs()
+end
+
+-- 넘을 수 있는 낮은 물체 칸인가. 통행만 막는 칸(solidtrans)이면서, 그 칸 물체의 윗면 높이(타일 속성
+-- Surface, 픽셀)가 SLIDE_SURF_MAX 이하여야 한다. 윗면 값이 없는 물체(냉장고·옷장·키 큰 선반 등)는
+-- 키 큰 물체로 보고 넘지 않는다. 두 번째 반환값 = 읽은 윗면 높이(로그용).
+local function trPassLowObject(S)
+    if not S or S:isSolid() or not S:isSolidTrans() then return false, -1 end
+    local top = 0
+    local list = S:getObjects()
+    for i = 0, list:size() - 1 do
+        local props = list:get(i):getProperties()
+        if props then
+            local h = props:getSurface()
+            if h > top then top = h end
+        end
+    end
+    return top > 0 and top <= trPass.SLIDE_SURF_MAX, top
+end
+
+-- 건너뛴 이유 로그(좀비·이유별 2초에 한 번)
+local function trPassSkip(zombie, k, reason)
+    local now = getTimestampMs()
+    local key = tostring(k) .. reason
+    local last = trPass.skipLog[key]
+    if last and now - last < 2000 then return end
+    trPass.skipLog[key] = now
+    print("[Tracer] pass skipped zid=" .. tostring(zombie:getOnlineID()) .. " reason=" .. reason)
+end
+
+local function trPassIsDoor(o)
+    return instanceof(o, "IsoDoor") or (instanceof(o, "IsoThumpable") and o:isDoor())
+end
+
+-- sq 와 그 앞 칸 T 사이 변에 있는 문 (없으면 nil)
+local function trPassDoorOnEdge(sq, T, dx, dy)
+    local owner, north
+    if dy < 0 then owner, north = sq, true elseif dy > 0 then owner, north = T, true
+    elseif dx < 0 then owner, north = sq, false else owner, north = T, false end
+    if not owner then return nil end
+    local list = owner:getSpecialObjects()
+    for i = 0, list:size() - 1 do
+        local o = list:get(i)
+        if trPassIsDoor(o) and o:isNorth() == north then return o end
+    end
+    return nil
+end
+
+-- 트레이서가 열 수 있는 문인가: 닫혀 있고, 잠기지 않았고, 바리케이드·차고 문·막힌 문이 아님
+local function trPassDoorOpenable(door)
+    if door:IsOpen() or door:isBarricaded() then return false end
+    if door:isLocked() or door:isLockedByKey() then return false end
+    if door:isObstructed() then return false end
+    if instanceof(door, "IsoDoor") and IsoDoor.getGarageDoorIndex(door) ~= -1 then return false end
+    if IsoDoor.getDoubleDoorIndex(door) ~= -1 and IsoDoor.isDoubleDoorObstructed(door) then return false end
+    return true
+end
+
+local function trPassOpenDoor(zombie, door)
+    local pl = getPlayer()
+    if not pl then return false end
+    local ok, err = pcall(function() door:ToggleDoor(pl) end)
+    if not ok then
+        print("[Tracer] door toggle error zid=" .. tostring(zombie:getOnlineID()) .. " err=" .. tostring(err))
+    end
+    return door:IsOpen()
+end
+
+-- 경로 값 a 를 진행 방향 거리 s(문 선·물체 앞면 기준, + = 넘어간 쪽)로
+local function trPassAcross(st, a)
+    if st.kind ~= "HoodSlide" then return -a end
+    if a >= 0 then return -a end
+    local W, w = trPass.CLIP_W, st.width
+    if a >= -W then return (-a) * w / W end
+    return w + (-a - W)
+end
+
+local function trPassAt(st, pct)
+    local A = st.P.a
+    local n = #A
+    local f = 1 + pct * (n - 1)
+    local i = math.floor(f)
+    local a
+    if i >= n then a = A[n] else a = A[i] + (A[i + 1] - A[i]) * (f - i) end
+    if st.shift ~= 0 and pct < st.takeoff then a = a + st.shift * (1 - pct / st.takeoff) end
+    return trPassAcross(st, a)
+end
+
+local function trPassPlace(zombie, st, pct)
+    local s = trPassAt(st, pct)
+    local x, y = st.nearX + st.dx * s, st.nearY + st.dy * s
+    zombie:setCollidable(false)
+    zombie:setX(x)
+    zombie:setY(y)
+    zombie:setLastX(x)
+    zombie:setLastY(y)
+    zombie:setForwardDirection(st.dx, st.dy)
+    return s
+end
+
+local function trPassEnd(zombie, st, why)
+    local k = zkey(zombie)
+    trPass.state[k] = nil
+    zombie:setVariable("TRPassActive", false)
+    zombie:setVariable("TRPassKind", "")
+    if zombie:isVariable("hitreaction", "TRPass") then
+        zombie:setVariable("hitreaction", "")
+    end
+    if why == "done" then
+        zombie:reportEvent("ActiveAnimFinishing")
+        trLeap.after[k] = getTimestampMs()     -- 끝난 뒤 멈춰 서면 추격을 다시 거는 처리는 trLeapUpdate 와 공용
+    end
+    print("[Tracer] pass end (" .. why .. ") kind=" .. tostring(st.kind) .. " zid=" .. tostring(zombie:getOnlineID())
+        .. " at=(" .. string.format("%.2f,%.2f", zombie:getX(), zombie:getY())
+        .. ") ms=" .. tostring(getTimestampMs() - st.t0))
+end
+
+-- 진행 중이면 true
+local function trPassUpdate(zombie)
+    local k = zkey(zombie)
+    local st = trPass.state[k]
+    if st and st.zombie ~= zombie then
+        trPass.state[k] = nil
+        st = nil
+    end
+    if not st then
+        if zombie:getVariableBoolean("TRPassActive") then zombie:setVariable("TRPassActive", false) end
+        return false
+    end
+    local pct = st.p0 + (getTimestampMs() - st.t0) / 1000 * trPass.SPEED / st.P.dur
+    if st.door and not st.hit and pct >= trPass.DOOR_HIT then
+        st.hit = true
+        if not st.door:IsOpen() and not trPassOpenDoor(zombie, st.door) then
+            -- 그 사이 잠겼거나 막혔다: 문 앞에서 멈춘다(충돌을 끈 채로 닫힌 문을 지나가지 않게)
+            trPassEnd(zombie, st, "door stuck")
+            return false
+        end
+        print("[Tracer] pass door opened zid=" .. tostring(zombie:getOnlineID()))
+    end
+    if pct >= st.cutPct then
+        trPassPlace(zombie, st, st.cutPct)
+        trPassEnd(zombie, st, "done")
+        return true
+    end
+    zombie:setVariable("TRPassT", pct)
+    if not zombie:isVariable("hitreaction", "TRPass") then
+        zombie:setVariable("hitreaction", "TRPass")
+    end
+    trPassPlace(zombie, st, pct)
+    return true
+end
+
+local function trPassStart(zombie, kind, o)
+    local P = trPassPaths[kind]
+    local st = { zombie = zombie, kind = kind, P = P, t0 = getTimestampMs(), p0 = 0, shift = 0, takeoff = 0,
+        nearX = o.nearX, nearY = o.nearY, dx = o.dx, dy = o.dy, width = o.width or 0, door = o.door, hit = false }
+    local A = P.a
+    local n = #A
+    -- 도움닫기 끝(a 가 0 을 지나는 지점)
+    for i = 1, n do
+        if A[i] <= 0 then st.takeoff = (i - 1) / (n - 1) break end
+    end
+    if o.dist > A[1] then
+        -- 클립 시작점보다 멀다: 차이를 도움닫기 동안 서서히 없앤다
+        st.shift = o.dist - A[1]
+    else
+        -- 클립 시작점보다 가깝다: 그 거리에 해당하는 프레임부터 튼다
+        for i = 1, n - 1 do
+            if A[i + 1] <= o.dist then
+                st.p0 = ((i - 1) + (A[i] - o.dist) / (A[i] - A[i + 1])) / (n - 1)
+                break
+            end
+        end
+    end
+    -- 끊는 지점: 문은 DOOR_CUT 타일 지난 곳, 뒤가 막혀 있으면 그 앞(o.maxS)
+    local limit = o.maxS
+    if kind == "DoorBarge" and (not limit or limit > trPass.DOOR_CUT) then limit = trPass.DOOR_CUT end
+    st.cutPct = 1
+    if limit then
+        local p = st.p0
+        while p < 1 do
+            if trPassAt(st, p) >= limit then st.cutPct = p break end
+            p = p + 0.005
+        end
+    end
+    trPass.state[zkey(zombie)] = st
+    zombie:setThumpTarget(nil)
+    zombie:setVariable("TRPassKind", kind)
+    zombie:setVariable("TRPassT", st.p0)
+    zombie:setVariable("TRPassActive", true)
+    zombie:setVariable("hitreaction", "TRPass")
+    trPassPlace(zombie, st, st.p0)
+    print("[Tracer] pass start kind=" .. kind .. " zid=" .. tostring(zombie:getOnlineID())
+        .. " dir=(" .. tostring(o.dx) .. "," .. tostring(o.dy) .. ") dist=" .. string.format("%.2f", o.dist)
+        .. " p0=" .. string.format("%.2f", st.p0) .. " cut=" .. string.format("%.2f", st.cutPct)
+        .. " width=" .. tostring(st.width) .. " maxS=" .. tostring(o.maxS) .. " surface=" .. tostring(o.top))
+end
+
+-- 발동 판정. 시작했으면 true
+local function trPassTry(zombie)
+    local k = zkey(zombie)
+    local now = getTimestampMs()
+    local last = trPass.scan[k]
+    if last and now - last < trPass.SCAN_MS then return false end
+    trPass.scan[k] = now
+
+    if isClient() and zombie:isRemoteZombie() then return false end
+    local target = zombie:getTarget()
+    if not target then return false end
+    local sq = zombie:getCurrentSquare()
+    if not sq then return false end
+    local z = sq:getZ()
+    if math.floor(target:getZ()) ~= z then return false end
+    if zombie:isOnFloor() then return false end
+    if zombie:getVariableBoolean("TRWallUpActive") or zombie:getVariableBoolean("TRWallUpStarted")
+        or zombie:getVariableBoolean("TRClimbWallStarted") then return false end
+    local state = zombie:getCurrentState()
+    if state == ClimbOverFenceState.instance() or state == ClimbThroughWindowState.instance() then return false end
+
+    local fwd = zombie:getForwardDirection()
+    local fx, fy = fwd:getX(), fwd:getY()
+    local dx, dy = 0, 0
+    if math.abs(fx) >= trPass.ALIGN then
+        if fx > 0 then dx = 1 else dx = -1 end
+    elseif math.abs(fy) >= trPass.ALIGN then
+        if fy > 0 then dy = 1 else dy = -1 end
+    else
+        return false
+    end
+    local x, y = sq:getX(), sq:getY()
+    local cell = getCell()
+    local T = cell:getGridSquare(x + dx, y + dy, z)
+    if not T then return false end
+
+    -- 앞 변(문 선 / 물체 앞면)까지의 거리와, 그 선을 넘어 표적까지의 거리
+    local line, pos, tpos, base, lat
+    if dx ~= 0 then
+        if dx > 0 then line = x + 1 else line = x end
+        pos, tpos, base, lat = zombie:getX(), target:getX(), y, zombie:getY()
+    else
+        if dy > 0 then line = y + 1 else line = y end
+        pos, tpos, base, lat = zombie:getY(), target:getY(), x, zombie:getX()
+    end
+    local s = dx + dy
+    local dist = (line - pos) * s
+    local beyond = (tpos - line) * s
+    if dist < 0 or beyond <= 0 then return false end
+
+    -- 1) 문
+    local door = trPassDoorOnEdge(sq, T, dx, dy)
+    if door then
+        if dist > trPass.DOOR_REACH or door:IsOpen() then return false end
+        if not trPassDoorOpenable(door) then
+            trPassSkip(zombie, k, "door not openable (locked/barricaded/garage/obstructed)")
+            return false
+        end
+        local prev, maxS, room = T, nil, true
+        for n = 1, 4 do
+            local S = cell:getGridSquare(x + dx * n, y + dy * n, z)
+            local bad = not trPassFreeSquare(S)
+            if not bad and n > 1 and (prev:isWallTo(S) or prev:isDoorTo(S) or prev:isWindowTo(S)) then bad = true end
+            if bad then
+                if n <= 2 then room = false else maxS = (n - 1) - 0.35 end
+                break
+            end
+            prev = S
+        end
+        if not room then
+            -- 문 뒤에 달려 들어갈 자리가 없다: 모션 없이 문만 연다(두드리지 않게)
+            local lastOpen = trPass.opened[k]
+            if dist <= 0.6 and (not lastOpen or now - lastOpen > trPass.OPEN_MS) then
+                trPass.opened[k] = now
+                local ok = trPassOpenDoor(zombie, door)
+                print("[Tracer] door opened without barge (no room behind) zid=" .. tostring(zombie:getOnlineID())
+                    .. " ok=" .. tostring(ok))
+            end
+            return false
+        end
+        local mid = base + 0.5
+        if lat < mid - 0.15 then lat = mid - 0.15 elseif lat > mid + 0.15 then lat = mid + 0.15 end
+        local nearX, nearY
+        if dx ~= 0 then nearX, nearY = line, lat else nearX, nearY = lat, line end
+        trPassStart(zombie, "DoorBarge", { nearX = nearX, nearY = nearY, dx = dx, dy = dy, dist = dist, maxS = maxS, door = door })
+        return true
+    end
+
+    -- 2) 낮은 물체: 통행만 막는 칸(isSolidTrans), 깊이 2칸까지
+    if dist > trPass.SLIDE_REACH then return false end
+    if T:isSolid() or not T:isSolidTrans() then return false end
+    local low, top = trPassLowObject(T)
+    if not low then
+        trPassSkip(zombie, k, "object too tall or no surface, surface=" .. tostring(top))
+        return false
+    end
+    if trPassEdgeClosed(sq, T, dx, dy) then return false end
+    local depth, prev = 0, sq
+    for n = 1, 3 do
+        local S = cell:getGridSquare(x + dx * n, y + dy * n, z)
+        if not S then return false end
+        if n > 1 and trPassEdgeClosed(prev, S, dx, dy) then return false end
+        if not S:isSolid() and S:isSolidTrans() then
+            if n > 2 or not trPassLowObject(S) then
+                trPassSkip(zombie, k, "object too deep or tall behind")
+                return false
+            end
+            depth = n
+        else
+            break
+        end
+        prev = S
+    end
+    if beyond <= depth then return false end          -- 표적이 물체 위/앞에 있다
+    local maxS
+    for n = depth + 1, depth + 3 do
+        local S = cell:getGridSquare(x + dx * n, y + dy * n, z)
+        local Pq = cell:getGridSquare(x + dx * (n - 1), y + dy * (n - 1), z)
+        local bad = not trPassFreeSquare(S) or S:getVehicleContainer() ~= nil
+        if not bad and n > depth + 1 and trPassEdgeClosed(Pq, S, dx, dy) then bad = true end
+        if bad then
+            if n <= depth + 2 then
+                trPassSkip(zombie, k, "no room behind object")
+                return false
+            end
+            maxS = (n - 1) - 0.35
+            break
+        end
+    end
+    if lat < base + 0.3 then lat = base + 0.3 elseif lat > base + 0.7 then lat = base + 0.7 end
+    local nearX, nearY
+    if dx ~= 0 then nearX, nearY = line, lat else nearX, nearY = lat, line end
+    trPassStart(zombie, "HoodSlide", { nearX = nearX, nearY = nearY, dx = dx, dy = dy, dist = dist, maxS = maxS, width = depth, top = top })
+    return true
+end
+
+-- 안전망: OnZombieUpdate 가 끊겨도(좀비 소멸·사망) 상태 표를 비운다
+Events.OnTick.Add(function()
+    for k, st in pairs(trPass.state) do
+        local z = st.zombie
+        if not z or z:isDead() or getTimestampMs() - st.t0 > 4000 then
+            trPass.state[k] = nil
+            if z then
+                z:setVariable("TRPassActive", false)
+                if z:isVariable("hitreaction", "TRPass") then z:setVariable("hitreaction", "") end
+            end
+            print("[Tracer] pass released by watchdog kind=" .. tostring(st.kind))
+        end
+    end
+end)
+
 -- ── 트레이서: 매 틱 적용기 ──────────────────────────────────────────────────
 local function updateTracer(zombie)
     -- climbfence/climbwindow TR* 애님 노드 게이팅용 (매 틱 세팅)
@@ -1622,6 +2025,15 @@ local function updateTracer(zombie)
     -- 곧 이동속도. 바닐라 스프린터 0.80, 런지 0.90 기준 x1.2 배속.
     zombie:setVariable("TracerSpeed", 0.96)
     zombie:setVariable("TracerLungeSpeed", 1.08)
+
+    -- 문 밀기 / 낮은 물체 넘기 진행 중(12-06): 1초 남짓한 동안은 밀치기·넘어짐을 받지 않고 끝까지 간다
+    -- (물체 위나 문틀 한가운데에서 끊기면 그 자리에 낀다).
+    if trPassUpdate(zombie) then
+        trShove.state[zkey(zombie)] = nil
+        zombie:setKnockedDown(false)
+        zombie:setStaggerBack(false)
+        return
+    end
 
     -- 밀치기/약한 피격 넉다운 면역 (브루트 keepstand와 동일 기법).
     -- 맨손 밀치기 크리티컬은 이 매 틱 해제만으론 프레임 순서에 따라 뚫리므로
@@ -1687,6 +2099,8 @@ local function updateTracer(zombie)
     if trLeapUpdate(zombie) then return end
     -- 밀쳐져 넘어졌거나 구르는 중에는 담장/벽 클라임 판정을 돌리지 않는다
     if trShove.state[zkey(zombie)] then return end
+    -- 두드리기 전에: 잠기지 않은 문은 밀어 열고, 낮은 물체는 넘는다
+    if trPassTry(zombie) then return end
     updateTracerWallClimb(zombie)
     updateTracerWallUp(zombie)
 end

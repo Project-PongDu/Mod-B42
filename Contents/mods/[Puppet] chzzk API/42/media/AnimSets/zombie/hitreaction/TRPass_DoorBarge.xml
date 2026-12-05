@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 트레이서 문 밀고 들어가기 (B42). 클립 TR_DoorBarge = KJ Kinetics Parkour 의 Bob_KJLC_DoorBarge 사본(이름만 변경).
+     재생 위치는 Lua(mutantspawn.lua trPass)가 매 틱 넣는 TRPassT(0~1)를 따른다(m_TrackTimeToVariable).
+     같은 값으로 Lua 가 좀비 좌표를 경로 표 위에 놓는다. 루트모션은 쓰지 않는다.
+     종료는 Lua 가 hitreaction 을 지우고 ActiveAnimFinishing 을 보고해서 한다. -->
+<animNode>
+	<m_Name>TRPass_DoorBarge</m_Name>
+	<m_AnimName>TR_DoorBarge</m_AnimName>
+	<m_ConditionPriority>1</m_ConditionPriority>
+	<m_Looped>false</m_Looped>
+	<m_SpeedScale>1.00</m_SpeedScale>
+	<m_BlendTime>0.10</m_BlendTime>
+	<m_useDeferredMovement>false</m_useDeferredMovement>
+	<m_TrackTimeToVariable>TRPassT</m_TrackTimeToVariable>
+	<m_Conditions>
+		<m_Name>hitreaction</m_Name>
+		<m_Type>STRING</m_Type>
+		<m_Value>TRPass</m_Value>
+	</m_Conditions>
+	<m_Conditions>
+		<m_Name>TRPassKind</m_Name>
+		<m_Type>STRING</m_Type>
+		<m_Value>DoorBarge</m_Value>
+	</m_Conditions>
+</animNode>
