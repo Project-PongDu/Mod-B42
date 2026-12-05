@@ -1301,6 +1301,7 @@ local trLeapPaths = {
 -- CLIPS: start = 클립이 시작하는 가장자리 앞 거리, last = 검사할 레인 길이(가장자리 밖 칸 수).
 -- LAND[층수] = 지면 검사를 시작하는 칸(원본 KJLC.LEAP 의 land).
 local trLeap = {
+    skipLog = {},
     SPEED = 1.75, ALIGN = 0.85, SLACK = 0.10,
     CLIPS = {
         Leap1     = { start = 0.57, last = 7 },
@@ -1423,6 +1424,17 @@ local function trLeapEnd(zombie, st, why)
         .. ") ms=" .. tostring(getTimestampMs() - st.t0))
 end
 
+-- 가장자리까지 왔는데 뛰어내리지 못한 이유(좀비·이유별 2초에 한 번)
+local function trLeapSkip(zombie, reason, detail)
+    local now = getTimestampMs()
+    local key = tostring(zkey(zombie)) .. reason
+    local last = trLeap.skipLog[key]
+    if last and now - last < 2000 then return end
+    trLeap.skipLog[key] = now
+    print("[Tracer] leap skipped zid=" .. tostring(zombie:getOnlineID()) .. " reason=" .. reason .. " " .. tostring(detail or "")
+        .. " at=(" .. string.format("%.2f,%.2f,%.0f", zombie:getX(), zombie:getY(), zombie:getZ()) .. ")")
+end
+
 local function trLeapTry(zombie)
     local target = zombie:getTarget()
     if not target then return false end
@@ -1461,7 +1473,10 @@ local function trLeapTry(zombie)
         if O and O:TreatAsSolidFloor() then return false end
     end
     local edge = trLeapEdge(esq, O, dx, dy)
-    if not edge then return false end
+    if not edge then
+        trLeapSkip(zombie, "edge blocked", "dir=" .. tostring(dx) .. "," .. tostring(dy))
+        return false
+    end
 
     local ex, ey = esq:getX(), esq:getY()
     local w, s, pos, base, lat
@@ -1511,6 +1526,7 @@ local function trLeapTry(zombie)
             return true
         end
     end
+    trLeapSkip(zombie, "no landing lane or too far", "edge=" .. edge .. " dist=" .. string.format("%.2f", dist) .. " maxDrop=" .. tostring(maxN))
     return false
 end
 
@@ -1611,6 +1627,161 @@ Events.OnHitZombie.Add(function(zombie, attacker)
         if zombie:isVariable("hitreaction", "TRWallUpReactionStart")
             or zombie:isVariable("hitreaction", "TRWallUpReactionSuccess") then
             zombie:setVariable("hitreaction", nil)
+        end
+    end
+end)
+
+-- ── 트레이서: 낙하 무해화 (12-06) ────────────────────────────────────────────
+-- 뛰어내리기(trLeap)가 발동하지 않은 자연 낙하에서 엔진 착지 판정(IsoZombie.handleLandingImpact)이
+--   1) 낙하 피해를 주고(1층에 체력 약 0.4, 트레이서 체력 3)
+--   2) 높은 낙하면 50% 확률로 죽은 척(setFakeDead)을 세우고 fallOnFront 를 켜며
+--   3) 더 높으면 becomeCrawler + setCanWalk(false) 를 건다.
+-- 2)는 착지 애님이 끝나면 falling -> onground 로 넘어가고(전이 조건 fallOnFront),
+-- ZombieOnGroundState.enter 가 isFakeDead 이면 바로 die() 를 불러 "살아 있는 시체"가 된다.
+-- 착지 판정과 그 전이 사이에는 착지 애님 길이만큼 틈이 있고 OnZombieUpdate 가 그동안 매 틱 도므로,
+-- 낙하 중과 직후에 위 세 가지를 되돌린다. 무기 피해는 되돌리지 않는다(OnHitZombie 에서 기준 체력 갱신).
+local trFall = { state = {} }
+
+local function trFallRestore(zombie, st)
+    if st.hit then
+        -- 낙하 중 무기에 맞았다: 그 피해는 남긴다
+        st.hp = zombie:getHealth()
+        st.hit = false
+    elseif zombie:getHealth() < st.hp then
+        local lost = st.hp - zombie:getHealth()
+        st.dmg = (st.dmg or 0) + lost
+        print("[Tracer] fall damage zid=" .. tostring(zombie:getOnlineID()) .. " dmg=" .. string.format("%.2f", lost)
+            .. " hp " .. string.format("%.2f->%.2f", st.hp, zombie:getHealth()) .. " (undone, back to " .. string.format("%.2f", st.hp) .. ")")
+        zombie:setHealth(st.hp)
+    end
+    if zombie:isFakeDead() then
+        zombie:setFakeDead(false)
+        st.fake = true
+    end
+    if zombie:isFallOnFront() then
+        zombie:setFallOnFront(false)
+        st.front = true
+    end
+    if zombie:isBecomeCrawler() then zombie:setBecomeCrawler(false) end
+    if not zombie:isCanWalk() and not zombie:isCrawling() then
+        zombie:setCanWalk(true)
+        zombie:setCrawlerType(0)
+        st.walk = true
+    end
+end
+
+local function trFallUpdate(zombie)
+    local k = zkey(zombie)
+    local st = trFall.state[k]
+    if st and st.zombie ~= zombie then
+        trFall.state[k] = nil
+        st = nil
+    end
+    local inFall = zombie:isbFalling() or tostring(zombie:getCurrentActionContextStateName()) == "falling"
+    if inFall then
+        if not st then
+            st = { zombie = zombie, hp = zombie:getHealth(), t0 = getTimestampMs(), z0 = zombie:getZ() }
+            trFall.state[k] = st
+            print("[Tracer] fall start zid=" .. tostring(zombie:getOnlineID()) .. " at=("
+                .. string.format("%.2f,%.2f,%.2f", zombie:getX(), zombie:getY(), zombie:getZ()) .. ") hp=" .. tostring(st.hp))
+        end
+        trFallRestore(zombie, st)
+    elseif st then
+        trFallRestore(zombie, st)
+        trFall.state[k] = nil
+        print("[Tracer] fall end zid=" .. tostring(zombie:getOnlineID()) .. " ms=" .. tostring(getTimestampMs() - st.t0)
+            .. " drop=" .. string.format("%.2f", st.z0 - zombie:getZ()) .. " hp=" .. tostring(zombie:getHealth())
+            .. " undone: damage=" .. string.format("%.2f", st.dmg or 0) .. " fakeDead=" .. tostring(st.fake == true)
+            .. " fallOnFront=" .. tostring(st.front == true) .. " canWalk=" .. tostring(st.walk == true))
+    end
+end
+
+Events.OnHitZombie.Add(function(zombie, attacker)
+    local st = trFall.state[zkey(zombie)]
+    if st and st.zombie == zombie then st.hit = true end
+end)
+
+-- 안전망: 좀비가 사라지면 표를 비운다
+Events.OnTick.Add(function()
+    for k, st in pairs(trFall.state) do
+        if not st.zombie or st.zombie:isDead() or getTimestampMs() - st.t0 > 15000 then
+            trFall.state[k] = nil
+        end
+    end
+end)
+
+-- ── 트레이서: 상태 기록 (12-06) ──────────────────────────────────────────────
+-- 검증용 로그. 체력·크롤러·죽은 척·걷기 가능·바닥 누움이 바뀔 때마다, 그리고 죽거나 추적이 끊길 때 한 줄씩 남긴다.
+-- 체력 변화의 원인은 cause 로 구분한다: fall(낙하 중) / hit(직전 0.5초 안에 OnHitZombie) / other.
+-- 낙하 피해는 trFall 이 되돌리기 전에 "[Tracer] fall damage" 로 따로 찍힌다.
+local trWatch = { state = {}, LOST_MS = 3000 }
+
+local function trWatchDesc(zombie)
+    return "hp=" .. string.format("%.2f", zombie:getHealth())
+        .. " crawler=" .. tostring(zombie:isCrawling()) .. " becomeCrawler=" .. tostring(zombie:isBecomeCrawler())
+        .. " fakeDead=" .. tostring(zombie:isFakeDead()) .. " canWalk=" .. tostring(zombie:isCanWalk())
+        .. " onFloor=" .. tostring(zombie:isOnFloor()) .. " falling=" .. tostring(zombie:isbFalling())
+        .. " state=" .. tostring(zombie:getCurrentActionContextStateName())
+        .. " at=(" .. string.format("%.2f,%.2f,%.2f", zombie:getX(), zombie:getY(), zombie:getZ()) .. ")"
+end
+
+local function trWatchUpdate(zombie)
+    local k = zkey(zombie)
+    local now = getTimestampMs()
+    local w = trWatch.state[k]
+    if w and w.zombie ~= zombie then w = nil end
+    local hp, crawl, fake, walk, floor = zombie:getHealth(), zombie:isCrawling(), zombie:isFakeDead(),
+        zombie:isCanWalk(), zombie:isOnFloor()
+    if not w then
+        trWatch.state[k] = { zombie = zombie, hp = hp, crawl = crawl, fake = fake, walk = walk, floor = floor,
+            seen = now, zid = zombie:getOnlineID() }
+        print("[Tracer] status tracking zid=" .. tostring(zombie:getOnlineID()) .. " " .. trWatchDesc(zombie))
+        return
+    end
+    w.seen = now
+    local changed = nil
+    if math.abs(hp - w.hp) > 0.0001 then
+        local cause = "other"
+        if zombie:isbFalling() or trFall.state[k] then cause = "fall"
+        elseif w.hitAt and now - w.hitAt < 500 then cause = "hit" end
+        changed = "hp " .. string.format("%.2f->%.2f", w.hp, hp) .. " cause=" .. cause
+    end
+    if crawl ~= w.crawl then changed = (changed and (changed .. ", ") or "") .. "crawler " .. tostring(w.crawl) .. "->" .. tostring(crawl) end
+    if fake ~= w.fake then changed = (changed and (changed .. ", ") or "") .. "fakeDead " .. tostring(w.fake) .. "->" .. tostring(fake) end
+    if walk ~= w.walk then changed = (changed and (changed .. ", ") or "") .. "canWalk " .. tostring(w.walk) .. "->" .. tostring(walk) end
+    if floor ~= w.floor then changed = (changed and (changed .. ", ") or "") .. "onFloor " .. tostring(w.floor) .. "->" .. tostring(floor) end
+    if changed then
+        print("[Tracer] status change zid=" .. tostring(zombie:getOnlineID()) .. " [" .. changed .. "] " .. trWatchDesc(zombie))
+        w.hp, w.crawl, w.fake, w.walk, w.floor = hp, crawl, fake, walk, floor
+    end
+end
+
+Events.OnHitZombie.Add(function(zombie, attacker)
+    local w = trWatch.state[zkey(zombie)]
+    if w and w.zombie == zombie then w.hitAt = getTimestampMs() end
+end)
+
+Events.OnZombieDead.Add(function(zombie)
+    if not isTracer(zombie) then return end
+    local k = zkey(zombie)
+    local w = trWatch.state[k]
+    local cause = "other"
+    if zombie:isbFalling() or trFall.state[k] then cause = "fall"
+    elseif zombie:isFakeDead() then cause = "fakeDead corpse"
+    elseif w and w.hitAt and getTimestampMs() - w.hitAt < 500 then cause = "hit" end
+    print("[Tracer] DEAD zid=" .. tostring(zombie:getOnlineID()) .. " cause=" .. cause .. " " .. trWatchDesc(zombie))
+    trWatch.state[k] = nil
+end)
+
+-- 죽음 이벤트 없이 갱신이 끊긴 경우(시체로 바뀜·디스폰·청크 언로드)
+Events.OnTick.Add(function()
+    local now = getTimestampMs()
+    for k, w in pairs(trWatch.state) do
+        if now - w.seen > trWatch.LOST_MS then
+            trWatch.state[k] = nil
+            print("[Tracer] status lost (no update for " .. tostring(now - w.seen) .. " ms, no death event) zid=" .. tostring(w.zid)
+                .. " last: hp=" .. string.format("%.2f", w.hp) .. " crawler=" .. tostring(w.crawl)
+                .. " fakeDead=" .. tostring(w.fake) .. " canWalk=" .. tostring(w.walk) .. " onFloor=" .. tostring(w.floor))
         end
     end
 end)
@@ -2026,6 +2197,9 @@ local function updateTracer(zombie)
     zombie:setVariable("TracerSpeed", 0.96)
     zombie:setVariable("TracerLungeSpeed", 1.08)
 
+    -- 검증용 상태 기록(12-06): 아래 보정들이 돌기 전, 엔진이 남긴 그대로의 상태를 본다
+    trWatchUpdate(zombie)
+
     -- 문 밀기 / 낮은 물체 넘기 진행 중(12-06): 1초 남짓한 동안은 밀치기·넘어짐을 받지 않고 끝까지 간다
     -- (물체 위나 문틀 한가운데에서 끊기면 그 자리에 낀다).
     if trPassUpdate(zombie) then
@@ -2060,6 +2234,8 @@ local function updateTracer(zombie)
     if zombie:getVariableBoolean("bHardFall") then
         zombie:setVariable("bHardFall", false)
     end
+    -- 자연 낙하의 피해·죽은 척·걷기 불가를 되돌린다(12-06)
+    trFallUpdate(zombie)
 
     -- 다리걸기(lunge) 공격 제거: 모드에 이미 있는 검증된 인프라 사용 -
     -- fenceLungePatched/windowLungePatched 노드는 NoLungeAttack==true 조건이
