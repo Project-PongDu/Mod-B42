@@ -11,7 +11,7 @@
 	<m_AnimName>TR_ClimbWall_Start</m_AnimName>
 	<m_ConditionPriority>1</m_ConditionPriority>
 	<m_Looped>false</m_Looped>
-	<m_SpeedScale>1.04</m_SpeedScale>
+	<m_SpeedScale>1.35</m_SpeedScale>
 	<m_BlendTime>0.10</m_BlendTime>
 	<m_Conditions>
 		<m_Name>hitreaction</m_Name>
