@@ -20,6 +20,8 @@
 --     예고 동안 바닐라 좀비 울음(zombie.vocalEvent)을 끈다. 단계가 바뀌면 예고음을 멈춘다
 --     (원본 PZM_ActionPresentation PZM_applyPhaseVocal/PZM_suppressVanillaVocal).
 --     예고 클립 재생 위치는 S.VAR_PROGRESS 로 넘긴다(원본 ActionProgress).
+--   * 소유 클라: 돌진 단계가 아닐 때 낮은 울타리는 넘지 않고 해머링으로 치고, 막혀 멈추면 대상 쪽 면을 친다
+--     (아래 '낮은 울타리·막힘 해머링' 절).
 --   * 소유 클라: sprint 중 자기 쪽 위치로 S.CHARGE_DISTANCE 칸을 가면 서버에 Arrive 를 보내고
 --     바로 recovery 로 넘어간다(서버 위치는 늦게 따라와 서버만 재면 한참 더 간다).
 
@@ -656,9 +658,175 @@ Events.OnTick.Add(function()
     end
 end)
 
+-- ── 낮은 울타리·막힘 해머링 (소유 클라, 돌진 단계가 아닐 때) ─────────────────────────
+-- 사용자 지시: 길을 막는 낮은 울타리는 넘지 말고 해머링(thump)으로 부순다. 대상이 있는데 막혀 멈춰 있어도 같다.
+--   바닐라: 걷는 좀비는 낮은 울타리에 부딪히면 넘는다(IsoMovingObject.checkHitHoppable).
+--     맵 울타리(IsoObject)의 getThumpableFor 는 걷는 좀비에게 nil 이라(기는 좀비만, IsoObject.java:6051)
+--     thump 대상으로 세워도 ThumpState.isThumpTargetValid 에서 바로 빠진다.
+--   그래서 부딪히기 전에(LOOK_DIST 안) 이 클라의 울타리 사본에 setMovedThumpable(true) 를 켜서
+--   getThumpableFor 가 자기 자신을 주게 하고 setThumpTarget 한다. bthump 가 참이 되어 thump 상태로 가고
+--   해머링 클립이 돈다. 즉시 파괴(1/3)는 서버 thump 판정(server/PongDuSlammerServer.lua)이 하고,
+--   서버 topTarget 은 BrokenFences/BentFences 울타리를 getThumpableFor 와 무관하게 고르므로 서버 쪽 변경은 없다.
+--   대상: BrokenFences·BentFences 에 등록된 맵 울타리만. 그 밖의 낮은 담(벽돌 등)은 바닐라대로 넘는다.
+--     플레이어가 지은 낮은 울타리(IsoThumpable)는 getThumpableFor 가 걷는 좀비에게 무조건 nil 이고
+--     movedThumpable 도 안 봐서(IsoThumpable.java:1138) thump 상태를 유지할 수 없어 바닐라대로 넘는다.
+--   막힘: 대상이 있는데 STUCK_MS 동안 STUCK_DIST 도 못 움직이면 대상 쪽 면의 문·창문(바리케이드 포함)·
+--     위 울타리를 친다. 건축물(IsoThumpable)은 샌드박스 ThumpOnConstruction 을 따른다(바닐라와 같음).
+--   켠 movedThumpable 은 슬래머가 thump 를 그만두면(UNFLAG_MS 뒤) 끈다. 켜져 있는 동안은 이 클라의
+--   다른 좀비도 그 울타리를 넘지 않고 친다.
+local LOOK_DIST   = 0.6    -- 면까지 이 거리 안이면 부딪히기 전에 thump 를 건다 (칸)
+local LOOK_DOT    = 0.7    -- 진행 방향과 면 방향의 최소 내적
+local STUCK_MS    = 1500
+local STUCK_DIST  = 0.15
+local STUCK_MIN_TARGET = 1.2   -- 대상이 이보다 가까우면 공격 거리라 막힘으로 보지 않는다
+local UNFLAG_MS   = 1000
+local MOVE_STATES = { walktoward = true, pathfind = true, lunge = true }
+local STUCK_STATES = { walktoward = true, pathfind = true, lunge = true, idle = true }
+local FACES = {
+    { name = "N", dx = 0,  dy = -1 }, { name = "S", dx = 0, dy = 1 },
+    { name = "E", dx = 1,  dy = 0 },  { name = "W", dx = -1, dy = 0 },
+}
+local _flag  = {}   -- [IsoObject] = { z, zid, t }  이 클라가 movedThumpable 을 켠 울타리
+local _stuck = {}   -- [IsoZombie] = { x, y, t }
+
+local function spriteName(o)
+    local spr = o and o:getSprite()
+    return spr and spr:getName() or tostring(o)
+end
+
+local function lowFence(sq, op)
+    local h = sq:getHoppableTo(op)
+    if not h or instanceof(h, "IsoWindowFrame") or instanceof(h, "IsoThumpable") then return nil end
+    if BrokenFences.getInstance():isBreakableObject(h) then return h end
+    local bf = BentFences.getInstance()
+    if bf:isUnbentObject(h) or bf:isBentObject(h) then return h end
+    return nil
+end
+
+-- 면(sq -> op) 의 thump 대상. withVanilla 면 문·창문도 본다. 반환: 대상, 종류
+local function faceTarget(z, sq, op, withVanilla)
+    if withVanilla then
+        local d = sq:getDoorTo(op) or sq:getWindowTo(op) or sq:getWindowThumpableTo(op)
+        if d then
+            local t = d:getThumpableFor(z)
+            if t and not (instanceof(t, "IsoThumpable") and not SandboxVars.ZombieLore.ThumpOnConstruction) then
+                return t, "vanilla"
+            end
+        end
+    end
+    local f = lowFence(sq, op)
+    if f then return f, "fence" end
+    return nil
+end
+
+local function startThump(z, t, kind, why, face, tnow)
+    if kind == "fence" and not t:isMovedThumpable() then
+        t:setMovedThumpable(true)
+        _flag[t] = { z = z, zid = z:getOnlineID(), t = tnow }
+    end
+    if not t:getThumpableFor(z) then
+        print(LOG .. "block thump skipped zid=" .. tostring(z:getOnlineID()) .. " obj=" .. spriteName(t)
+            .. " reason=" .. why .. " (no thumpable)")
+        return false
+    end
+    z:setThumpTarget(t)
+    z:setPath2(nil)
+    print(LOG .. "block thump start zid=" .. tostring(z:getOnlineID()) .. " obj=" .. spriteName(t)
+        .. " kind=" .. kind .. " reason=" .. why .. " face=" .. face
+        .. string.format(" at %.2f,%.2f", z:getX(), z:getY()))
+    return true
+end
+
+local function unflagFor(z, tnow, force)
+    for o, f in pairs(_flag) do
+        if f.z == z and (force or tnow - f.t >= UNFLAG_MS) then
+            if o:getObjectIndex() ~= -1 then o:setMovedThumpable(false) end
+            _flag[o] = nil
+            print(LOG .. "block thump unflag zid=" .. tostring(f.zid) .. " obj=" .. spriteName(o)
+                .. " present=" .. tostring(o:getObjectIndex() ~= -1))
+        end
+    end
+end
+
+-- client/features/mutantspawn.lua 의 슬래머 OnZombieUpdate 가 매 프레임 부른다.
+function S.clientBlockThumpUpdate(z)
+    if not isOwner(z) or z:isDead() or z:isCrawling() then return end
+    local tnow = getTimestampMs()
+    local state = S.stateOf(z)
+    if state == "thump" then
+        for _, f in pairs(_flag) do if f.z == z then f.t = tnow end end
+        _stuck[z] = nil
+        return
+    end
+    unflagFor(z, tnow, false)
+    local ph = z:getVariableString(S.VAR_PHASE)
+    if ph ~= nil and ph ~= "" and ph ~= PH.NONE then _stuck[z] = nil return end
+    if z:getThumpTarget() ~= nil or z:getThumpTimer() > 0 then return end
+    local sq = z:getCurrentSquare()
+    if not sq then return end
+    local target = z:getTarget()
+    if not target and not z:isRespondingToPlayerSound() then _stuck[z] = nil return end
+    local cell = getCell()
+    local x, y = z:getX(), z:getY()
+
+    -- 1) 진행 방향 앞 낮은 울타리 (부딪혀 넘기 전에)
+    if MOVE_STATES[state or ""] then
+        local fwd = z:getForwardDirection()
+        local fx, fy = fwd:getX(), fwd:getY()
+        local sx, sy = sq:getX(), sq:getY()
+        for _, fc in ipairs(FACES) do
+            if fx * fc.dx + fy * fc.dy >= LOOK_DOT then
+                local dist
+                if fc.name == "N" then dist = y - sy
+                elseif fc.name == "S" then dist = sy + 1 - y
+                elseif fc.name == "W" then dist = x - sx
+                else dist = sx + 1 - x end
+                if dist <= LOOK_DIST then
+                    local op = cell:getGridSquare(sx + fc.dx, sy + fc.dy, sq:getZ())
+                    if op then
+                        local t, kind = faceTarget(z, sq, op, false)
+                        if t then startThump(z, t, kind, "ahead", fc.name, tnow) return end
+                    end
+                end
+            end
+        end
+    end
+
+    -- 2) 대상이 있는데 막혀 못 움직임
+    if not target or not STUCK_STATES[state or ""] then _stuck[z] = nil return end
+    local tdx, tdy = target:getX() - x, target:getY() - y
+    if tdx * tdx + tdy * tdy < STUCK_MIN_TARGET * STUCK_MIN_TARGET then _stuck[z] = nil return end
+    local st = _stuck[z]
+    if not st then _stuck[z] = { x = x, y = y, t = tnow } return end
+    local mdx, mdy = x - st.x, y - st.y
+    if mdx * mdx + mdy * mdy > STUCK_DIST * STUCK_DIST then st.x, st.y, st.t = x, y, tnow return end
+    if tnow - st.t < STUCK_MS then return end
+    st.t = tnow   -- 못 찾아도 STUCK_MS 마다 한 번만 다시 본다
+    local best, bestDot = nil, -2
+    local tl = math.sqrt(tdx * tdx + tdy * tdy)
+    for _, fc in ipairs(FACES) do
+        local d = (tdx * fc.dx + tdy * fc.dy) / tl
+        if d > 0.3 then
+            local op = cell:getGridSquare(sq:getX() + fc.dx, sq:getY() + fc.dy, sq:getZ())
+            if op then
+                local t, kind = faceTarget(z, sq, op, true)
+                if t and d > bestDot then best, bestDot = { t = t, kind = kind, face = fc.name }, d end
+            end
+        end
+    end
+    if best then
+        startThump(z, best.t, best.kind, "stuck", best.face, tnow)
+    else
+        print(LOG .. "block stuck no target zid=" .. tostring(z:getOnlineID()) .. " state=" .. tostring(state)
+            .. string.format(" at %.2f,%.2f", x, y))
+    end
+end
+
 Events.OnCharacterCollide.Add(onCollide)
 
 Events.OnZombieDead.Add(function(zombie)
+    unflagFor(zombie, getTimestampMs(), true)
+    _stuck[zombie] = nil
     for k, e in pairs(_act) do
         if e.z == zombie then _act[k] = nil end
     end

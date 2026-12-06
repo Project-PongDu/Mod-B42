@@ -250,6 +250,8 @@ require "PongDuSlammer"
 local SLAM = PongDuSlammer
 local _slamThumpLogged = {}
 local function updateSlammerThump(zombie)
+    -- 낮은 울타리·막힘 해머링 (client/features/slammer.lua)
+    if SLAM.clientBlockThumpUpdate then SLAM.clientBlockThumpUpdate(zombie) end
     if not zombie:getVariableBoolean(SLAM.VAR_THUMP) then
         zombie:setVariable(SLAM.VAR_THUMP, true)
         print("[PuppetMutant] slammer thump var re-set zid=" .. tostring(zombie:getOnlineID()))
