@@ -2101,6 +2101,9 @@ local function trPassLowObject(S)
         local props = list:get(i):getProperties()
         if props then
             local h = props:getSurface()
+            -- 12-06: 윗면 값이 없는 낮은 가구(피크닉 테이블·고정 좌석·낮은 진열대 등)는 ItemHeight 로 본다.
+            -- 영상 22번에서 피크닉 테이블(Surface 없음, ItemHeight=34)을 못 넘고 제자리 달리기를 했다.
+            if h <= 0 and props:has("ItemHeight") then h = props:getItemHeight() end
             if h > top then top = h end
         end
     end
