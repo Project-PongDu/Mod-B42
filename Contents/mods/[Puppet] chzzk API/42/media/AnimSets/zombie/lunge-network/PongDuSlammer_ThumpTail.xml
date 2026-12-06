@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 슬래머 해머링 꼬리: 해머링(thump/PongDuSlammer_Thump.xml)으로 대상을 부순 뒤 남은 내려찍기·회수 동작을 끝까지 튼다.
+     바닐라는 대상이 사라지면 bThump 가 거짓이 돼 thump 상태를 바로 떠나므로 해머링이 타격 지점에서 끊긴다.
+     클립 Zombie_PongDuSlammer_ZAttackTail = ZAttack 프레임 41(주먹이 닿는 순간)~72 를 잘라 0부터 다시 매긴 것(32키, 1.03초).
+     조건 PongDuSlammerThumpTail 은 서버 ThumpBroken 을 받은 각 클라가 THUMP_TAIL_MS(1.3초) 동안 세운다
+     (client/features/slammer.lua). 소유 클라는 그동안 제자리에 고정한다.
+     thump 를 떠나 갈 수 있는 상태 폴더에 같은 노드를 깐다: attack, attack-network, face-target, idle, lunge,
+     lunge-network, pathfind, walktoward, walktoward-network. 수정 시 같은 이름 파일을 전부 같이 바꿀 것.
+     m_ConditionPriority 900: 돌진 Sprint/Recovery(1000)보다 낮다(꼬리 중엔 돌진이 시작되지 않는다). -->
+<animNode>
+	<m_Name>PongDuSlammer_ThumpTail</m_Name>
+	<m_Priority>10</m_Priority>
+	<m_ConditionPriority>900</m_ConditionPriority>
+	<m_AnimName>Zombie_PongDuSlammer_ZAttackTail</m_AnimName>
+	<m_Looped>false</m_Looped>
+	<m_BlendTime>0.10</m_BlendTime>
+	<m_BlendOutTime>0.20</m_BlendOutTime>
+	<m_SpeedScale>0.80</m_SpeedScale>
+	<m_StopAnimOnExit>true</m_StopAnimOnExit>
+	<m_SyncTrackingEnabled>false</m_SyncTrackingEnabled>
+	<m_Conditions>
+		<m_Name>PongDuSlammerThumpTail</m_Name>
+		<m_Type>BOOL</m_Type>
+		<m_BoolValue>true</m_BoolValue>
+	</m_Conditions>
+</animNode>

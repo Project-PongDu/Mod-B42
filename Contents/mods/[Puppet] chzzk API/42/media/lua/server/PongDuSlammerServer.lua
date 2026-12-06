@@ -367,8 +367,10 @@ end
 
 -- ── 문 두드리기 해머링: 1/3 확률 즉시 파괴 ──────────────────────────────────────
 -- 슬래머가 thump 상태(문·바리케이드·창문·건축물에 막혀 두드림)면 해머링 클립(AnimSets/zombie/thump/
--- PongDuSlammer_Thump.xml)이 돈다. 서버는 애니메이션 이벤트를 못 받으므로 thump 진입 시각부터
--- S.THUMP_PERIOD_MS 주기로(첫 판정은 S.THUMP_HIT_PC 시점) 1/S.THUMP_BREAK_ONE_IN 확률을 굴려 대상을 즉시 부순다.
+-- PongDuSlammer_Thump.xml)이 돈다. 소유 클라가 주먹이 닿는 시각마다 ThumpHit 를 보내고(client/features/slammer.lua),
+-- 서버는 받는 즉시 1/S.THUMP_BREAK_ONE_IN 확률을 굴려 대상을 즉시 부순다. 부서지면 모든 클라에 ThumpBroken(꼬리 클립).
+--   검증: 돌진 단계가 아님, 보고자가 CLAIM_RANGE 안, 같은 슬래머 보고 간격 S.THUMP_HIT_MIN_GAP_MS 이상.
+--   서버의 thump 상태(getRealState)는 소유 클라 패킷보다 늦어서 조건으로 쓰지 않는다.
 --   대상 찾기: 서버 좀비의 getThumpTarget 은 비어 있을 수 있다(ThumpPacket.processServer 는 중계만 하고
 --   서버 사본에 대상을 세우지 않는다). 그래서 슬래머가 선 칸의 네 면을 바라보는 방향 순으로 보고
 --   돌진 파괴와 같은 topTarget(바리케이드 먼저)으로 첫 대상을 고른다.
@@ -461,43 +463,47 @@ local function thumpBreak(z)
         if t then
             local spr = spriteOf(t)
             local res = breakThumpTarget(face, t, z)
+            -- 부서짐 = 대상이 칸에서 빠졌거나 그 면의 맨 앞 장애물이 바뀜(창문 깨짐·바리케이드 다 벗김)
+            local gone = t:getObjectIndex() == -1 or topTarget(face, z) ~= t
             return "face=" .. face.name .. string.format(" dot=%.2f", face.dot) .. " obj=" .. tostring(spr)
-                .. " result=" .. res .. " thumpTarget=" .. tostring(tt and spriteOf(tt))
+                .. " result=" .. res .. " gone=" .. tostring(gone) .. " thumpTarget=" .. tostring(tt and spriteOf(tt)), gone
         end
     end
     return "no target faces=" .. #faces .. " thumpTarget=" .. tostring(tt and spriteOf(tt))
-        .. string.format(" at %.2f,%.2f", z:getX(), z:getY())
+        .. string.format(" at %.2f,%.2f", z:getX(), z:getY()), false
 end
 
-local function thumpStep(z, st, tnow)
-    local state = nil
-    if st.phase == PH.NONE then state = S.stateOf(z) end
-    if state ~= "thump" then
-        if st.thumpStart then
-            print(LOG .. "thump end zid=" .. tostring(zidOf(z)) .. " hits=" .. tostring(st.thumpHits)
-                .. " state=" .. tostring(state) .. " phase=" .. tostring(st.phase))
-            st.thumpStart = nil
-        end
+-- 소유 클라의 ThumpHit 보고 하나 = 주먹이 대상에 닿은 순간 하나.
+local function thumpHit(z, st, player, args, who)
+    local tnow = now()
+    local zid = zidOf(z)
+    local n = tostring(args["n"])
+    if st.phase ~= PH.NONE then
+        print(LOG .. "ThumpHit ignored: phase=" .. tostring(st.phase) .. " zid=" .. tostring(zid) .. " n=" .. n .. " from=" .. who)
         return
     end
-    if not st.thumpStart then
-        st.thumpStart = tnow
-        st.thumpNext = tnow + math.floor(S.THUMP_PERIOD_MS * S.THUMP_HIT_PC)
-        st.thumpHits = 0
-        print(LOG .. "thump start zid=" .. tostring(zidOf(z)) .. string.format(" at %.2f,%.2f", z:getX(), z:getY()))
+    if player and player:DistTo(z) > CLAIM_RANGE then
+        print(LOG .. "ThumpHit ignored: reporter too far zid=" .. tostring(zid) .. " from=" .. who)
         return
     end
-    if tnow < st.thumpNext then return end
-    st.thumpNext = st.thumpNext + S.THUMP_PERIOD_MS
-    st.thumpHits = st.thumpHits + 1
+    if st.thumpLastHit and tnow - st.thumpLastHit < S.THUMP_HIT_MIN_GAP_MS then
+        print(LOG .. "ThumpHit ignored: too soon " .. tostring(tnow - st.thumpLastHit) .. "ms zid=" .. tostring(zid)
+            .. " n=" .. n .. " from=" .. who)
+        return
+    end
+    st.thumpLastHit = tnow
     local roll = ZombRand(S.THUMP_BREAK_ONE_IN)
     if roll ~= 0 then
-        print(LOG .. "thump roll zid=" .. tostring(zidOf(z)) .. " hit=" .. st.thumpHits .. " roll=" .. roll .. " -> keep")
+        print(LOG .. "thump roll zid=" .. tostring(zid) .. " n=" .. n .. " roll=" .. roll .. " -> keep from=" .. who)
         return
     end
-    local ok, res = pcall(thumpBreak, z)
-    print(LOG .. "thump roll zid=" .. tostring(zidOf(z)) .. " hit=" .. st.thumpHits .. " roll=0 -> break "
-        .. (ok and tostring(res) or ("error " .. tostring(res))))
+    local ok, res, gone = pcall(thumpBreak, z)
+    print(LOG .. "thump roll zid=" .. tostring(zid) .. " n=" .. n .. " roll=0 -> break "
+        .. (ok and tostring(res) or ("error " .. tostring(res))) .. " from=" .. who)
+    if ok and gone then
+        S.sendThumpBroken({ ["zid"] = zid }, z)
+        print(LOG .. "thump broken sent zid=" .. tostring(zid))
+    end
 end
 
 -- ── 보고 처리 ────────────────────────────────────────────────────────────────
@@ -512,6 +518,10 @@ S.serverHandler = function(command, player, args, zombieObj)
     local who = player and player:getUsername() or "nil"
     if not st then
         print(LOG .. command .. " ignored: unknown slammer zid=" .. tostring(args["zid"]) .. " from=" .. who)
+        return
+    end
+    if command == "ThumpHit" then   -- 돌진 seq 와 무관 (돌진이 아닐 때의 해머링)
+        thumpHit(z, st, player, args, who)
         return
     end
     if tonumber(args["seq"]) ~= st.seq then
@@ -681,7 +691,6 @@ Events.OnTick.Add(function()
             _st[z] = nil
         else
             step(z, st, tnow)
-            thumpStep(z, st, tnow)
         end
     end
 end)

@@ -10,7 +10,9 @@
      m_ConditionPriority 500: 바닐라 ThumpType 노드보다 높고, 돌진 중 thump 를 덮는 Sprint/Recovery(1000)보다 낮다.
      ThumpFrame 57%: 양 주먹이 문에 닿는 프레임 41/72. ThumpState 가 이 이벤트마다
      바닐라 Thump()·타격음을 낸다(ThumpAnimations 는 ThumpFrame 이벤트가 있는 노드면 무엇이든 찾는다).
-     1/3 확률 즉시 파괴는 서버(server/PongDuSlammerServer.lua)가 같은 주기(2.40초 / 0.80 = 3.00초)로 굴린다.
+     1/3 확률 즉시 파괴: 소유 클라가 thump 진입 + 1.71초, 그 뒤 3.00초(2.40초 / 0.80)마다 서버에 ThumpHit 를 보내고
+     서버가 받는 즉시 굴린다(client/features/slammer.lua, server/PongDuSlammerServer.lua).
+     부서지면 남은 동작은 꼬리 노드(PongDuSlammer_ThumpTail.xml, 프레임 41~72)가 이어서 튼다.
      클립 길이·속도·이벤트 위치를 바꾸면 shared/PongDuSlammer.lua 의 THUMP_* 상수도 같이 바꿀 것. -->
 <animNode>
 	<m_Name>PongDuSlammer_Thump</m_Name>

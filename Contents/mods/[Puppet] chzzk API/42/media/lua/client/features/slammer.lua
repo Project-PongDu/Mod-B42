@@ -21,7 +21,9 @@
 --     (원본 PZM_ActionPresentation PZM_applyPhaseVocal/PZM_suppressVanillaVocal).
 --     예고 클립 재생 위치는 S.VAR_PROGRESS 로 넘긴다(원본 ActionProgress).
 --   * 소유 클라: 돌진 단계가 아닐 때 낮은 울타리는 넘지 않고 해머링으로 치고, 막혀 멈추면 대상 쪽 면을 친다
---     (아래 '낮은 울타리·막힘 해머링' 절).
+--     (아래 '낮은 울타리·막힘 해머링' 절). 해머링 중엔 주먹이 닿는 시각마다 서버에 ThumpHit 를 보낸다.
+--   * 모든 클라: 서버가 ThumpBroken(해머링으로 대상 파괴)을 보내면 꼬리 클립을 끝까지 튼다.
+--     소유 클라는 그동안 제자리에 고정한다(아래 '해머링 타격 보고·꼬리 클립' 절).
 --   * 소유 클라: sprint 중 자기 쪽 위치로 S.CHARGE_DISTANCE 칸을 가면 서버에 Arrive 를 보내고
 --     바로 recovery 로 넘어간다(서버 위치는 늦게 따라와 서버만 재면 한참 더 간다).
 
@@ -496,6 +498,8 @@ Events.OnServerCommand.Add(function(module, command, args)
     if module ~= S.NET then return end
     if command == "Phase" then
         S.clientHandler(args, nil)
+    elseif command == "ThumpBroken" then
+        if S.clientThumpBroken then S.clientThumpBroken(args, nil) end
     elseif command == "Fall" then
         -- 다른 플레이어가 맞음: 이 클라에 보이는 그 플레이어도 같은 클립으로 넘어지게 변수를 켠다
         local pid = tonumber(args and args["pid"])
@@ -665,7 +669,7 @@ end)
 --     thump 대상으로 세워도 ThumpState.isThumpTargetValid 에서 바로 빠진다.
 --   그래서 부딪히기 전에(LOOK_DIST 안) 이 클라의 울타리 사본에 setMovedThumpable(true) 를 켜서
 --   getThumpableFor 가 자기 자신을 주게 하고 setThumpTarget 한다. bthump 가 참이 되어 thump 상태로 가고
---   해머링 클립이 돈다. 즉시 파괴(1/3)는 서버 thump 판정(server/PongDuSlammerServer.lua)이 하고,
+--   해머링 클립이 돈다. 즉시 파괴(1/3)는 소유 클라 ThumpHit 보고를 받은 서버(server/PongDuSlammerServer.lua)가 하고,
 --   서버 topTarget 은 BrokenFences/BentFences 울타리를 getThumpableFor 와 무관하게 고르므로 서버 쪽 변경은 없다.
 --   대상: BrokenFences·BentFences 에 등록된 맵 울타리만. 그 밖의 낮은 담(벽돌 등)은 바닐라대로 넘는다.
 --     플레이어가 지은 낮은 울타리(IsoThumpable)는 getThumpableFor 가 걷는 좀비에게 무조건 nil 이고
@@ -688,6 +692,8 @@ local FACES = {
 }
 local _flag  = {}   -- [IsoObject] = { z, zid, t }  이 클라가 movedThumpable 을 켠 울타리
 local _stuck = {}   -- [IsoZombie] = { x, y, t }
+local _thumpClock = {}  -- [IsoZombie] = { t0, nextMs, n }  소유 클라 해머링 타격 시계
+local _tail  = {}   -- [IsoZombie] = { zid, t0, untilMs, held, fx, fy }  꼬리 클립 재생 중
 
 local function spriteName(o)
     local spr = o and o:getSprite()
@@ -737,6 +743,116 @@ local function startThump(z, t, kind, why, face, tnow)
     return true
 end
 
+-- ── 해머링 타격 보고·꼬리 클립 ───────────────────────────────────────────────────
+-- 타격 보고 (소유 클라): thump 상태에 들어간 순간 해머링 노드(PongDuSlammer_Thump.xml)가 클립을 0프레임부터 튼다.
+--   그 시각 + S.THUMP_HIT_MS 에 첫 ThumpHit, 그 뒤 S.THUMP_PERIOD_MS 마다 보낸다. 서버가 받는 즉시 1/3 을 굴린다.
+--   ThumpFrame 이벤트는 Lua 로 받을 수 없어(ThumpState 안에서만 센다) 같은 시각을 이 클라 시계로 잰다.
+--   돌진 단계 중 thump(Sprint/Recovery 노드가 덮음)는 해머링이 아니므로 보내지 않는다.
+-- 꼬리 클립 (모든 클라): 서버 ThumpBroken 을 받으면 S.VAR_THUMP_TAIL 을 S.THUMP_TAIL_MS 동안 세운다.
+--   노드는 thump 를 떠난 뒤 갈 수 있는 상태 폴더(idle·walktoward·pathfind·lunge·face-target·attack 와 -network)에 있다.
+--   클립은 ZAttack 프레임 41(타격)~72 라 해머링이 끊긴 자리에서 이어진다.
+--   소유 클라는 그동안 제자리 고정(S.HOLD_STATE, 경로 취소, 방향 유지)하고 끝나면 resumeVanilla 로 다시 쫓는다.
+--   맞아서 비틀거림·넘어짐 등 다른 상태로 가면 꼬리를 바로 끝낸다.
+local TAIL_STATES = { idle = true, walktoward = true, pathfind = true, lunge = true, ["face-target"] = true,
+                      attack = true, thump = true }
+
+local function thumpClockStop(z, why)
+    local c = _thumpClock[z]
+    if not c then return end
+    _thumpClock[z] = nil
+    print(LOG .. "thump clock end zid=" .. tostring(z:getOnlineID()) .. " hits=" .. tostring(c.n)
+        .. " ms=" .. tostring(getTimestampMs() - c.t0) .. " why=" .. tostring(why))
+end
+
+local function thumpClockTick(z, tnow, charging)
+    if charging then thumpClockStop(z, "charging") return end
+    local c = _thumpClock[z]
+    if not c then
+        c = { t0 = tnow, nextMs = tnow + S.THUMP_HIT_MS, n = 0 }
+        _thumpClock[z] = c
+        local tt = z:getThumpTarget()
+        print(LOG .. "thump clock start zid=" .. tostring(z:getOnlineID()) .. " target=" .. tostring(tt and spriteName(tt))
+            .. string.format(" at %.2f,%.2f", z:getX(), z:getY()))
+        return
+    end
+    if tnow < c.nextMs then return end
+    c.n = c.n + 1
+    local late = tnow - c.nextMs
+    c.nextMs = c.nextMs + S.THUMP_PERIOD_MS
+    if c.nextMs <= tnow then c.nextMs = tnow + S.THUMP_PERIOD_MS end   -- 긴 멈춤 뒤 몰아 보내지 않는다
+    print(LOG .. "thump hit zid=" .. tostring(z:getOnlineID()) .. " n=" .. c.n .. " at=" .. tostring(tnow - c.t0)
+        .. "ms late=" .. tostring(late) .. "ms")
+    local reporter = getSpecificPlayer(0) or getPlayer()
+    S.sendClaim(reporter, "ThumpHit", { ["zid"] = z:getOnlineID(), ["n"] = c.n }, z)
+end
+
+local function endTail(z, tl, why)
+    _tail[z] = nil
+    z:setVariable(S.VAR_THUMP_TAIL, false)
+    local how = "-"
+    if tl.held and isOwner(z) and not z:isDead() and not z:isOnFloor() and not z:isKnockedDown() then
+        local raw
+        raw, how = resumeVanilla(z)
+        how = tostring(raw) .. " -> " .. tostring(how)
+    end
+    print(LOG .. "thump tail end zid=" .. tostring(tl.zid) .. " why=" .. tostring(why)
+        .. " ms=" .. tostring(getTimestampMs() - tl.t0) .. " resume=" .. tostring(how))
+end
+
+S.clientThumpBroken = function(args, zobj)
+    args = args or {}
+    local zid = tonumber(args["zid"])
+    local z = zobj or (zid and findZombie(zid))
+    if not z or z:isDead() then
+        print(LOG .. "thump broken for zid=" .. tostring(zid) .. " but zombie not on this client")
+        return
+    end
+    local tnow = getTimestampMs()
+    local f = z:getForwardDirection()
+    _tail[z] = { zid = zid or z:getOnlineID(), t0 = tnow, untilMs = tnow + S.THUMP_TAIL_MS,
+                 held = false, fx = f:getX(), fy = f:getY() }
+    z:setVariable(S.VAR_THUMP_TAIL, true)
+    thumpClockStop(z, "broken")
+    print(LOG .. "thump tail start zid=" .. tostring(zid) .. " owner=" .. tostring(isOwner(z))
+        .. " state=" .. tostring(z:getCurrentActionContextStateName()) .. " ai=" .. tostring(z:getCurrentStateName()))
+end
+
+local function tailTick()
+    local tnow = getTimestampMs()
+    for z, tl in pairs(_tail) do
+        if not z or z:isDead() then
+            _tail[z] = nil
+        elseif tnow >= tl.untilMs then
+            endTail(z, tl, "done")
+        else
+            local state = S.normState(z:getCurrentActionContextStateName())
+            if not TAIL_STATES[state or ""] or z:isOnFloor() or z:isKnockedDown() then
+                tl.held = false   -- 넘어짐·비틀거림은 바닐라에 맡긴다
+                endTail(z, tl, "interrupted state=" .. tostring(state))
+            else
+                if not z:getVariableBoolean(S.VAR_THUMP_TAIL) then z:setVariable(S.VAR_THUMP_TAIL, true) end
+                if isOwner(z) then
+                    local hs = z:tryGetAIState(S.HOLD_STATE)
+                    if hs then
+                        if not tl.held then
+                            local pfb = z:getPathFindBehavior2()
+                            if pfb then pfb:cancel() end
+                            z:setPath2(nil)
+                            tl.held = true
+                        end
+                        if z:getCurrentState() ~= hs then z:changeState(hs) end
+                        faceDir(z, tl.fx, tl.fy)
+                    end
+                elseif tl.held then
+                    tl.held = false   -- 소유권이 넘어감
+                end
+            end
+        end
+    end
+end
+
+Events.OnTick.Add(tailTick)
+
 local function unflagFor(z, tnow, force)
     for o, f in pairs(_flag) do
         if f.z == z and (force or tnow - f.t >= UNFLAG_MS) then
@@ -752,15 +868,19 @@ end
 function S.clientBlockThumpUpdate(z)
     if not isOwner(z) or z:isDead() or z:isCrawling() then return end
     local tnow = getTimestampMs()
+    if _tail[z] then _stuck[z] = nil return end   -- 꼬리 클립 중: 제자리 고정 (tailTick)
     local state = S.stateOf(z)
+    local ph = z:getVariableString(S.VAR_PHASE)
+    local charging = ph ~= nil and ph ~= "" and ph ~= PH.NONE
     if state == "thump" then
         for _, f in pairs(_flag) do if f.z == z then f.t = tnow end end
         _stuck[z] = nil
+        thumpClockTick(z, tnow, charging)
         return
     end
+    thumpClockStop(z, "state " .. tostring(state))
     unflagFor(z, tnow, false)
-    local ph = z:getVariableString(S.VAR_PHASE)
-    if ph ~= nil and ph ~= "" and ph ~= PH.NONE then _stuck[z] = nil return end
+    if charging then _stuck[z] = nil return end
     if z:getThumpTarget() ~= nil or z:getThumpTimer() > 0 then return end
     local sq = z:getCurrentSquare()
     if not sq then return end
@@ -827,6 +947,8 @@ Events.OnCharacterCollide.Add(onCollide)
 Events.OnZombieDead.Add(function(zombie)
     unflagFor(zombie, getTimestampMs(), true)
     _stuck[zombie] = nil
+    _thumpClock[zombie] = nil
+    _tail[zombie] = nil
     for k, e in pairs(_act) do
         if e.z == zombie then _act[k] = nil end
     end
