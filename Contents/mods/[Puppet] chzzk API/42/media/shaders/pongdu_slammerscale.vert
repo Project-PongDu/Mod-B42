@@ -2,25 +2,23 @@
 
 // PongDu slammer: basicEffect copy that scales only the upper body (Bip01_Spine1 and its children).
 // Pivot is the posed Spine1 joint, so it follows the animation (also for corpses lying down).
-// Per vertex the scale is blended by the weight on upper bones; the waist band stays at 1.0
-// so it matches vanilla jeans and legs. Used by m_Shader on slammer clothing items only.
-// Bone indices follow the Human skeleton (Skinned/MaleBody.x frame order): 4=Spine1 .. 19=BackPack.
+// No bone index is hard-coded: palette indices follow the Human body mesh file, and body mods
+// (e.g. Tomb's Player Body ships MaleBody.fbx) change that order.
+//  - Spine1 index: every slammer mesh lists the Bip01_Spine1 SkinWeights block FIRST and gives
+//    every vertex a Spine1 weight (0.0001 where it had none), so weight slot x is always Spine1.
+//  - Upper-body factor: taken from the bind position (height band at the waist, arms by |x|),
+//    so the waist stays at 1.0 and matches vanilla jeans and legs.
+// Used by m_Shader on slammer clothing items only. Meshes exported without the Spine1-first rule break this.
 const float PONGDU_SCALE = 1.1;
-const int PONGDU_SPINE1 = 4;
-const int PONGDU_UPPER_FIRST = 4;
-const int PONGDU_UPPER_LAST = 19;
 const vec4 PONGDU_SPINE1_BIND = vec4(0.0, 0.663, 0.0174, 1.0); // bind position from MaleBody.x offset matrix
-const float PONGDU_BLEND_LO = 0.3;  // upper weight at the waist band (stays 1.0 below this)
-const float PONGDU_BLEND_HI = 0.9;  // upper weight where the full scale is reached
+const float PONGDU_Y_LO = 0.62;   // bind height where scaling starts (belt top, stays 1.0 below)
+const float PONGDU_Y_HI = 0.70;   // bind height where the full scale is reached
+const float PONGDU_ARM_LO = 0.20; // |x| beyond the torso = arm, always full scale (hands hang into the waist band)
+const float PONGDU_ARM_HI = 0.25;
 
-float pongduUpperWeight(vec4 w, vec4 idx)
+float pongduUpperWeight(vec3 bindPos)
 {
-	float f = 0.0;
-	if (int(idx.x) >= PONGDU_UPPER_FIRST && int(idx.x) <= PONGDU_UPPER_LAST) f += w.x;
-	if (int(idx.y) >= PONGDU_UPPER_FIRST && int(idx.y) <= PONGDU_UPPER_LAST) f += w.y;
-	if (int(idx.z) >= PONGDU_UPPER_FIRST && int(idx.z) <= PONGDU_UPPER_LAST) f += w.z;
-	if (int(idx.w) >= PONGDU_UPPER_FIRST && int(idx.w) <= PONGDU_UPPER_LAST) f += w.w;
-	return smoothstep(PONGDU_BLEND_LO, PONGDU_BLEND_HI, f);
+	return max(smoothstep(PONGDU_Y_LO, PONGDU_Y_HI, bindPos.y), smoothstep(PONGDU_ARM_LO, PONGDU_ARM_HI, abs(bindPos.x)));
 }
 
 layout (location = 0) in vec4 vertex;
@@ -79,8 +77,8 @@ void main()
 #endif
 
 	vec4 positionScaled = boneEffect * position;
-	vec3 pongduPivot = (MatrixPalette[PONGDU_SPINE1] * PONGDU_SPINE1_BIND).xyz;
-	float pongduK = 1.0 + (PONGDU_SCALE - 1.0) * pongduUpperWeight(boneWeights, boneIndices);
+	vec3 pongduPivot = (MatrixPalette[int(boneIndices.x)] * PONGDU_SPINE1_BIND).xyz;
+	float pongduK = 1.0 + (PONGDU_SCALE - 1.0) * pongduUpperWeight(vertex.xyz);
 	positionScaled.xyz = pongduPivot + (positionScaled.xyz - pongduPivot) * pongduK;
 	positionScaled.xyz *= FinalScale;
 	vec4 o = ModelViewProjection * positionScaled;
