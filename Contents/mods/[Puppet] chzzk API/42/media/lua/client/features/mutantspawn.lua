@@ -2476,6 +2476,226 @@ Events.OnTick.Add(function()
     end
 end)
 
+-- ── 트레이서: 가구 옆으로 빠져서 넘거나 돌아가기 (12-06) ────────────────────
+-- 엔진 길찾기는 좀비에게 "부수고 지나갈 수 있음"이 고정이라(PathFindRequest: canThump = true)
+-- 옮기거나 지은 가구 칸을 지나갈 수 있는 길로 계산한다. 그래서 두드리기를 풀고 경로 탐색에 맡겨도
+-- 다시 그 가구로 직진한다. Lua 에서 주변 칸을 직접 훑어
+--   1) 가까이에 넘을 수 있는 자리가 있으면 거기로 달려가 HoodSlide 로 넘고
+--   2) 없으면 빈 칸으로 표적까지 이어지는 길을 찾아 그 길로 달리고
+--   3) 둘 다 없을 때만 두드리게 둔다.
+-- 이동은 엔진에 맡길 수 없다(WalkTowardState 가 매 틱 표적 쪽으로 목표를 되돌린다). 그래서 짧은 구간을
+-- 매 틱 좌표로 직접 옮긴다(달리기 모션은 그대로 재생된다).
+local trSide = { state = {}, SPEED = 4.5, MAX_MS = 2500, RADIUS = 6, SLIDE_STEPS = 3, WALK_PTS = 6 }
+
+-- (x,y) 칸에서 (dx,dy) 방향으로 HoodSlide 가 되는지. trPassTry 의 낮은 물체 판정과 같은 조건.
+local function trSideSlideAt(cell, x, y, z, dx, dy, target)
+    local sq = cell:getGridSquare(x, y, z)
+    local T = cell:getGridSquare(x + dx, y + dy, z)
+    if not sq or not T then return nil end
+    if T:isSolid() or not T:isSolidTrans() then return nil end
+    local low, top = trPassLowObject(T)
+    if not low then return nil end
+    if trPassEdgeClosed(sq, T, dx, dy) then return nil end
+    local depth, prev = 0, sq
+    for n = 1, 3 do
+        local S = cell:getGridSquare(x + dx * n, y + dy * n, z)
+        if not S then return nil end
+        if n > 1 and trPassEdgeClosed(prev, S, dx, dy) then return nil end
+        if not S:isSolid() and S:isSolidTrans() then
+            if n > 2 or not trPassLowObject(S) then return nil end
+            depth = n
+        else
+            break
+        end
+        prev = S
+    end
+    local line, tpos
+    if dx ~= 0 then
+        if dx > 0 then line = x + 1 else line = x end
+        tpos = target:getX()
+    else
+        if dy > 0 then line = y + 1 else line = y end
+        tpos = target:getY()
+    end
+    if (tpos - line) * (dx + dy) <= depth then return nil end
+    local maxS
+    for n = depth + 1, depth + 3 do
+        local S = cell:getGridSquare(x + dx * n, y + dy * n, z)
+        local Pq = cell:getGridSquare(x + dx * (n - 1), y + dy * (n - 1), z)
+        local bad = not trPassFreeSquare(S) or S:getVehicleContainer() ~= nil
+        if not bad and n > depth + 1 and trPassEdgeClosed(Pq, S, dx, dy) then bad = true end
+        if bad then
+            if n <= depth + 2 then return nil end
+            maxS = (n - 1) - 0.35
+            break
+        end
+    end
+    return { x = x, y = y, dx = dx, dy = dy, depth = depth, top = top, maxS = maxS, line = line }
+end
+
+local trSideDirs = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }
+
+-- 좀비 칸에서 빈 칸만 밟아 번져 나가며(반경 RADIUS) 넘을 자리와 표적까지의 길을 찾는다.
+-- 반환: { pts = { {x,y}, ... }, slide = 넘을 자리 정보 또는 nil } 또는 nil
+local function trSidePlan(zombie, target, slideOnly)
+    local sq = zombie:getCurrentSquare()
+    if not sq then return nil end
+    local cell = getCell()
+    local ox, oy, z = sq:getX(), sq:getY(), sq:getZ()
+    if math.floor(target:getZ()) ~= z then return nil end
+    local gx, gy = math.floor(target:getX()), math.floor(target:getY())
+    local R = trSide.RADIUS
+    local W = R * 2 + 1
+    local function id(x, y) return (x - ox + R) * W + (y - oy + R) end
+    local qx, qy, qs, parent = { ox }, { oy }, { 0 }, {}
+    local seen = { [id(ox, oy)] = true }
+    local head, slide, slideIdx, goalIdx = 1, nil, nil, nil
+    while head <= #qx do
+        local x, y, steps = qx[head], qy[head], qs[head]
+        if not slide and steps <= trSide.SLIDE_STEPS then
+            for d = 1, 4 do
+                local f = trSideSlideAt(cell, x, y, z, trSideDirs[d][1], trSideDirs[d][2], target)
+                if f then slide = f slideIdx = head break end
+            end
+        end
+        if slide then break end
+        if x == gx and y == gy then goalIdx = head break end
+        local a = cell:getGridSquare(x, y, z)
+        for d = 1, 4 do
+            local dx, dy = trSideDirs[d][1], trSideDirs[d][2]
+            local nx, ny = x + dx, y + dy
+            if math.abs(nx - ox) <= R and math.abs(ny - oy) <= R and not seen[id(nx, ny)] then
+                local b = cell:getGridSquare(nx, ny, z)
+                if trPassFreeSquare(b) and not trPassEdgeClosed(a, b, dx, dy) then
+                    seen[id(nx, ny)] = true
+                    local n = #qx + 1
+                    qx[n], qy[n], qs[n], parent[n] = nx, ny, steps + 1, head
+                end
+            end
+        end
+        head = head + 1
+    end
+    local last = slideIdx or (not slideOnly and goalIdx) or nil
+    if not last then return nil end
+    local rev, i = {}, last
+    while i and i > 1 do
+        rev[#rev + 1] = { qx[i] + 0.5, qy[i] + 0.5 }
+        i = parent[i]
+    end
+    local pts = {}
+    for j = #rev, 1, -1 do pts[#pts + 1] = rev[j] end
+    if slide then
+        -- 마지막 점: 넘을 자리 칸 한가운데(물체 앞면에서 0.5칸, 클립 시작 거리와 거의 같다)
+        if #pts == 0 then pts[1] = { ox + 0.5, oy + 0.5 } end
+    else
+        if #pts == 0 then return nil end
+        while #pts > trSide.WALK_PTS do pts[#pts] = nil end
+    end
+    return { pts = pts, slide = slide }
+end
+
+local function trSideStart(zombie, k, plan, now, why)
+    trSide.state[k] = { zombie = zombie, pts = plan.pts, i = 1, slide = plan.slide, t0 = now, t = now }
+    zombie:setThumpTarget(nil)
+    local p = plan.pts[#plan.pts]
+    print("[Tracer] side move start zid=" .. tostring(zombie:getOnlineID()) .. " why=" .. why
+        .. " kind=" .. (plan.slide and "slide" or "walk") .. " pts=" .. tostring(#plan.pts)
+        .. " from=(" .. string.format("%.2f,%.2f", zombie:getX(), zombie:getY()) .. ")"
+        .. " to=(" .. string.format("%.2f,%.2f", p[1], p[2]) .. ")"
+        .. (plan.slide and (" dir=(" .. tostring(plan.slide.dx) .. "," .. tostring(plan.slide.dy) .. ")") or ""))
+end
+
+local function trSideEnd(zombie, k, st, why)
+    trSide.state[k] = nil
+    print("[Tracer] side move end (" .. why .. ") zid=" .. tostring(zombie:getOnlineID())
+        .. " at=(" .. string.format("%.2f,%.2f", zombie:getX(), zombie:getY()) .. ")"
+        .. " ms=" .. tostring(getTimestampMs() - st.t0))
+end
+
+-- 진행 중이면 true
+local function trSideUpdate(zombie)
+    local k = zkey(zombie)
+    local st = trSide.state[k]
+    if st and st.zombie ~= zombie then
+        trSide.state[k] = nil
+        st = nil
+    end
+    if not st then return false end
+    local now = getTimestampMs()
+    local target = zombie:getTarget()
+    if not target or not instanceof(target, "IsoGameCharacter") then trSideEnd(zombie, k, st, "no target") return false end
+    if zombie:isOnFloor() or zombie:isStaggerBack() or zombie:isKnockedDown() or zombie:isbFalling() then
+        trSideEnd(zombie, k, st, "interrupted")
+        return false
+    end
+    if now - st.t0 > trSide.MAX_MS then trSideEnd(zombie, k, st, "timeout") return false end
+    local dt = now - st.t
+    if dt > 100 then dt = 100 end
+    st.t = now
+    local step = trSide.SPEED * dt / 1000
+    local x, y = zombie:getX(), zombie:getY()
+    local fx, fy = 0, 0
+    while step > 0 and st.i <= #st.pts do
+        local p = st.pts[st.i]
+        local dx, dy = p[1] - x, p[2] - y
+        local d = math.sqrt(dx * dx + dy * dy)
+        if d <= step then
+            x, y = p[1], p[2]
+            step = step - d
+            st.i = st.i + 1
+            if d > 0.001 then fx, fy = dx / d, dy / d end
+        else
+            fx, fy = dx / d, dy / d
+            x, y = x + fx * step, y + fy * step
+            step = 0
+        end
+    end
+    zombie:setThumpTarget(nil)
+    zombie:setX(x)
+    zombie:setY(y)
+    zombie:setLastX(x)
+    zombie:setLastY(y)
+    if fx ~= 0 or fy ~= 0 then zombie:setForwardDirection(fx, fy) end
+    zombie:setVariable("bPathfind", false)
+    zombie:setVariable("bMoving", true)
+    if st.i <= #st.pts then return true end
+
+    -- 도착
+    local f = st.slide
+    if not f then
+        trSideEnd(zombie, k, st, "walk done")
+        return false
+    end
+    local sq = zombie:getCurrentSquare()
+    local z = sq and sq:getZ() or math.floor(zombie:getZ())
+    local g = trSideSlideAt(getCell(), f.x, f.y, z, f.dx, f.dy, target)
+    if not g then
+        trSideEnd(zombie, k, st, "slide spot no longer valid")
+        return false
+    end
+    local nearX, nearY, dist
+    if f.dx ~= 0 then
+        nearX, nearY = g.line, f.y + 0.5
+        dist = (g.line - x) * f.dx
+    else
+        nearX, nearY = f.x + 0.5, g.line
+        dist = (g.line - y) * f.dy
+    end
+    if dist < 0 then dist = 0 end
+    trSideEnd(zombie, k, st, "slide")
+    trPassStart(zombie, "HoodSlide", { nearX = nearX, nearY = nearY, dx = f.dx, dy = f.dy, dist = dist,
+        maxS = g.maxS, width = g.depth, top = g.top })
+    return true
+end
+
+Events.OnTick.Add(function()
+    for k, st in pairs(trSide.state) do
+        if not st.zombie or st.zombie:isDead() or getTimestampMs() - st.t0 > 5000 then
+            trSide.state[k] = nil
+        end
+    end
+end)
+
 -- ── 트레이서: 옮겨 놓은 가구는 두드리지 않고 돌아간다 (12-06) ────────────────
 -- 플레이어가 옮겨 놓은 가구는 엔진이 두드릴 대상으로 본다(IsoObject.getThumpableFor: isMovedThumpable 이면 자신).
 -- 직선으로 달리다 부딪히면 IsoZombie.collideWith 가 thumpTarget 으로 잡고 경로를 지워(setPath2(nil)) 그 자리에서 두드린다.
@@ -2484,7 +2704,7 @@ end)
 -- 두드리기를 풀고 경로 탐색으로 돌린다. 반환값 true = HoodSlide 가 시작됐다.
 -- 가구로 완전히 막힌 곳에서 영영 못 들어가는 일이 없도록, 같은 가구로 DETOUR_MAX 번 돌려도
 -- 다시 그 가구에 붙으면 DETOUR_GIVEUP_MS 동안은 바닐라대로 두드리게 둔다.
-local trDetour = { state = {}, DETOUR_MAX = 2, DETOUR_GIVEUP_MS = 8000, skipLog = {} }
+local trDetour = { state = {}, DETOUR_MAX = 3, DETOUR_GIVEUP_MS = 8000, skipLog = {} }
 
 -- ── 트레이서: 경로 탐색 강제 유지 / 제자리 달리기 감지 (12-06) ──────────────
 -- 엔진은 표적이 보일 때마다 pathToCharacter 를 다시 불러 "직선이 비었다"고 판단하면 bPathfind 를 끈다
@@ -2568,6 +2788,13 @@ local function trRepathUpdate(zombie)
         return
     end
     if now - st.t0 < trRepath.STUCK_MS then return end
+    -- 가까이에 넘을 자리가 있으면 그쪽으로(맵 가구 모서리에 걸린 경우). 없으면 엔진 경로 탐색에 맡긴다.
+    local plan = trSidePlan(zombie, target, true)
+    if plan then
+        st.t0, st.x0, st.y0 = now, zx, zy
+        trSideStart(zombie, k, plan, now, "stuck")
+        return
+    end
     trRepathHold(zombie, k, target, now, "stuck " .. tostring(now - st.t0) .. "ms")
 end
 
@@ -2637,12 +2864,17 @@ local function trDetourUpdate(zombie, thumpTarget)
             .. " obj=" .. at .. " tries=" .. tostring(st.count))
         return
     end
+    -- 옆으로 빠져 넘을 자리나, 빈 칸으로 표적까지 이어지는 길을 직접 찾는다
+    local plan = trSidePlan(zombie, target, false)
+    if not plan then
+        st.giveUpAt = now
+        print("[Tracer] detour found no way around, thumping furniture zid=" .. tostring(zombie:getOnlineID())
+            .. " obj=" .. at)
+        return
+    end
     st.count = st.count + 1
-    zombie:setThumpTarget(nil)
-    trRepathHold(zombie, k, target, now, "furniture")
-    print("[Tracer] detour around furniture zid=" .. tostring(zombie:getOnlineID())
-        .. " obj=" .. at .. " try=" .. tostring(st.count)
-        .. " state=" .. tostring(zombie:getCurrentActionContextStateName()))
+    trSideStart(zombie, k, plan, now, "furniture obj=" .. at .. " try=" .. tostring(st.count))
+    return true
 end
 
 -- 안전망: 좀비가 사라지거나 한동안 가구에 안 붙으면 표를 비운다
@@ -2677,6 +2909,8 @@ local function updateTracer(zombie)
         zombie:setStaggerBack(false)
         return
     end
+    -- 가구 옆으로 빠지는 중(12-06): 0.5초 안팎. 밀치기를 맞으면 그 틱에 풀린다.
+    if trSideUpdate(zombie) then return end
 
     -- 밀치기/약한 피격 넉다운 면역 (브루트 keepstand와 동일 기법).
     -- 맨손 밀치기 크리티컬은 이 매 틱 해제만으론 프레임 순서에 따라 뚫리므로
