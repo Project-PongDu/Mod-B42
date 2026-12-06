@@ -90,7 +90,7 @@ S.FRACTURE_CHANCE = 30    -- 부상 부위마다 골절 확률 (%), 나머지는
 -- 재생도 원본과 같이 좀비 목소리 채널(getEmitter():playVocals)로 내고, 예고 동안 바닐라 좀비 울음은 끈다.
 S.WARN_SOUND = "PongDuSlammer_ChargeWarn"
 
--- 문 두드리기(thump) 전용 해머링 (AnimSets/zombie/thump/PongDuSlammer_Thump.xml, anims_X/Zombie/Zombie_PongDuSlammer_DoorSlam.x).
+-- 문 두드리기(thump) 전용 해머링 (AnimSets/zombie/thump/PongDuSlammer_Thump.xml, anims_X/Zombie/Zombie_PongDuSlammer_ZAttack.x).
 --   문·바리케이드·창문·건축물에 막혀 thump 상태가 되면 바닐라 두드리기 대신 해머링 클립을 튼다.
 --   VAR_THUMP 는 모든 클라가 슬래머에 true 로 세운다(client/features/mutantspawn.lua initMutant). 노드 조건이다.
 --   한 번 칠 때마다 1/THUMP_BREAK_ONE_IN 확률로 대상을 즉시 부순다(사용자 지시, 서버 server/PongDuSlammerServer.lua).
@@ -100,8 +100,8 @@ S.WARN_SOUND = "PongDuSlammer_ChargeWarn"
 --   타격음: 바닐라는 ThumpType 이 DoorClaw 고 대상이 나무문·판자면 손톱 긁는 소리(ZombieClawWood)를 낸다
 --   (ZombieThumpManager.getThumpSound). 주먹질에 안 맞아 슬래머는 ThumpType 을 THUMP_TYPE 으로 고정한다(클라).
 S.VAR_THUMP         = "PongDuSlammerThump"
-S.THUMP_PERIOD_MS   = 2375     -- 클립 1.90초 / 노드 m_SpeedScale 0.80
-S.THUMP_HIT_PC      = 0.74     -- 노드 ThumpFrame (오른손 최전방 프레임 42/57)
+S.THUMP_PERIOD_MS   = 3000     -- 클립 2.40초 / 노드 m_SpeedScale 0.80
+S.THUMP_HIT_PC      = 0.57     -- 노드 ThumpFrame (양 주먹이 문에 닿는 프레임 41/72)
 S.THUMP_BREAK_ONE_IN = 3       -- 타격마다 1/3 확률 즉시 파괴 (코드 고정, 사용자 지시)
 S.THUMP_TYPE        = "DoorBang"
 
