@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 트레이서 비틀거림 뒤·강 (B42, 12-06). 바닐라 staggerback/fromBehind.xml 을 상속 풀어 그대로 옮기고
+     조건 PuppetTracer=true 와 재생 배속 x1.8(0.80 -> 1.44)만 더했다. 뒤로 밀리는 거리(루트모션)는 같고 시간만 준다.
+     비틀거림 종료는 엔진 타이머가 정하므로 Lua(mutantspawn.lua trStaggerUpdate)가 타이머도 1/1.8 로 줄인다. -->
+<animNode>
+	<m_Name>TRstagger_Behind</m_Name>
+	<m_AnimName>Zombie_PushedFwd_FromBehind</m_AnimName>
+	<m_ConditionPriority>1</m_ConditionPriority>
+	<m_Looped>false</m_Looped>
+	<m_BlendTime>0.40</m_BlendTime>
+	<m_SpeedScale>1.44</m_SpeedScale>
+	<m_Conditions>
+		<m_Name>PuppetTracer</m_Name>
+		<m_Type>BOOL</m_Type>
+		<m_Value>true</m_Value>
+	</m_Conditions>
+	<m_Conditions>
+		<m_Name>playerattackposition</m_Name>
+		<m_Type>STRING</m_Type>
+		<m_Value>BEHIND</m_Value>
+	</m_Conditions>
+	<m_Conditions>
+		<m_Name>hitforce</m_Name>
+		<m_Type>GTR</m_Type>
+		<m_Value>0.4</m_Value>
+	</m_Conditions>
+	<m_Events>
+		<m_EventName>SetState</m_EventName>
+		<m_Time>Start</m_Time>
+		<m_ParameterValue></m_ParameterValue>
+	</m_Events>
+	<m_Transitions>
+		<m_Target>defaultIdle</m_Target>
+		<m_blendInTime>0.5</m_blendInTime>
+	</m_Transitions>
+	<m_Transitions>
+		<m_Target>lunge1</m_Target>
+		<m_blendInTime>0.5</m_blendInTime>
+	</m_Transitions>
+	<m_Transitions>
+		<m_Target>lunge2</m_Target>
+		<m_blendInTime>0.5</m_blendInTime>
+	</m_Transitions>
+</animNode>

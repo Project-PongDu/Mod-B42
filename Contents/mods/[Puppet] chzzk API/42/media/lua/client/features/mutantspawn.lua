@@ -672,16 +672,26 @@ Events.OnWeaponHitCharacter.Add(function(attacker, target, _weapon, _damage)
     if not attacker:isDoShove() then return end
     local kind = PongDuMutantId.kindOf(target)
     if kind ~= "brute" and kind ~= "tracer" then return end
-    if attacker:isCriticalHit() then
+    -- 엔진의 밀치기 넘어짐 판정 = 공격자 크리티컬(IsoZombie.hitConsequences: knockedDown = isCriticalHit ...).
+    -- 밀치기 크리티컬 확률은 IsoPlayer.calculateCritChance: 기본 35% + 근력 레벨 x2 - 지침·과적·공포 무들, 뒤에서 치면 가산.
+    local crit = attacker:isCriticalHit()
+    if crit then
         attacker:setCriticalHit(false)
         print("[PuppetMutant] shove crit cancelled kind=" .. tostring(kind) .. " zid=" .. tostring(target:getOnlineID()))
     end
-    -- 트레이서: 엔진 넉다운(방향이 맞은 쪽에 따라 갈림)은 위에서 막고, 다음 틱에 직접 처리한다.
-    -- 정면/옆에서 밀치면 뒤로 넘어뜨리고, 뒤에서 밀치면 앞으로 굴린다(trShoveUpdate).
+    -- 트레이서(12-06 변경): 엔진이 넘어짐으로 판정한 밀치기(크리티컬)에서만 넘어짐/구르기를 건다.
+    -- 엔진 넉다운 자체는 위에서 막고(방향이 맞은 쪽에 따라 갈리므로) 다음 틱에 직접 처리한다:
+    -- 정면/옆이면 뒤로 넘어뜨리고, 뒤에서 밀쳤으면 앞으로 굴린다(trShoveUpdate).
+    -- 크리티컬이 아니면 바닐라 비틀거림 그대로(staggerback/TRstagger_*.xml 이 1.8배속으로 재생).
     if kind == "tracer" and not target:isOnFloor() and not trShove.state[zkey(target)] then
-        local fwd = target:getForwardDirection()
-        trShove.state[zkey(target)] = { zombie = target, t = getTimestampMs(), phase = 1,
-            behind = attacker:isBehind(target), fx = fwd:getX(), fy = fwd:getY() }
+        if crit then
+            local fwd = target:getForwardDirection()
+            trShove.state[zkey(target)] = { zombie = target, t = getTimestampMs(), phase = 1,
+                behind = attacker:isBehind(target), fx = fwd:getX(), fy = fwd:getY() }
+        else
+            print("[Tracer] shove stagger only (no knockdown roll) zid=" .. tostring(target:getOnlineID())
+                .. " behind=" .. tostring(attacker:isBehind(target)))
+        end
     end
 end)
 
@@ -713,6 +723,26 @@ local function trLog(zombie, msg)
     if trLogLast[key] and now - trLogLast[key] < 500 then return end
     trLogLast[key] = now
     print("[Tracer] zid=" .. tostring(zid) .. " " .. msg)
+end
+
+-- 비틀거림 빠른 회복(12-06): 비틀거림은 애님이 아니라 엔진 타이머(StaggerBackState.enter 가 20~30틱으로 잡는
+-- stateEventDelayTimer)가 끝나야 풀린다. 애님은 staggerback/TRstagger_*.xml 이 1.8배속으로 틀고,
+-- 타이머는 여기서 상태에 들어온 첫 틱에 한 번 1/1.8 로 줄인다(RATE, XML 배속과 같이 바꿀 것). 넘어짐/구르기 처리 중(trShove.state)에는 건드리지 않는다.
+local trStagger = { RATE = 1.8, seen = {} }
+local function trStaggerUpdate(zombie)
+    local k = zkey(zombie)
+    if tostring(zombie:getCurrentActionContextStateName()) ~= "staggerback" then
+        trStagger.seen[k] = nil
+        return
+    end
+    if trStagger.seen[k] or trShove.state[k] then return end
+    trStagger.seen[k] = true
+    local t = zombie:getStateEventDelayTimer()
+    if t > 0 then
+        zombie:setStateEventDelayTimer(t / trStagger.RATE)
+        print("[Tracer] stagger timer " .. string.format("%.1f->%.1f", t, t / trStagger.RATE)
+            .. " zid=" .. tostring(zombie:getOnlineID()))
+    end
 end
 
 local function isTracer(zombie)
@@ -2218,6 +2248,7 @@ local function updateTracer(zombie)
     if not trShoveUpdate(zombie) then
         zombie:setKnockedDown(false)
     end
+    trStaggerUpdate(zombie)
 
     -- 크롤러 전환 차단(12-05): 무기에 맞을 때마다 1/30 확률로 becomeCrawler 가 서고
     -- (IsoZombie.shouldBecomeCrawler), 바닥에 눕는 순간 엔진이 기어다니는 좀비로 바꾼다
