@@ -1670,6 +1670,16 @@ end)
 -- ZombieOnGroundState.enter 가 isFakeDead 이면 바로 die() 를 불러 "살아 있는 시체"가 된다.
 -- 착지 판정과 그 전이 사이에는 착지 애님 길이만큼 틈이 있고 OnZombieUpdate 가 그동안 매 틱 도므로,
 -- 낙하 중과 직후에 위 세 가지를 되돌린다. 무기 피해는 되돌리지 않는다(OnHitZombie 에서 기준 체력 갱신).
+--
+-- 죽은 척이 뽑힌 경우(12-06 영상 16번): 전이 falling/to_falldown-fakedead 는 조건이 bFakeDead 하나라
+-- 착지한 바로 그 update 안에서 넘어가고, 그 뒤엔 플래그를 지워도 소용없다
+-- (falldown-fakedead -> fakedead 는 ActiveAnimFinishing, FakeDeadZombieState.enter 가 setFakeDead(true)).
+-- 빠져나오는 길은 fakedead/to_onground(bFakeDead false + bOnFloor) -> onground/to_getup-* 뿐이므로:
+--   falldown-fakedead : ActiveAnimFinishing 을 보고해 쓰러지는 클립(Zombie_Death 0.8배속)을 건너뛴다
+--   fakedead          : 매 틱 죽은 척을 지운다 -> onground 로 넘어간다
+--   onground          : 기상 타이머(30~90틱)를 0 으로 눌러 바로 일어난다(밀치기 기상과 같은 방식)
+-- 체력 복구는 restoreHealth 로 한다. setHealth 를 직접 부르면 guardStats ③이 "타 모드가 체력을 올렸다"로
+-- 보고 되돌린 뒤 재초기화해서, 낙하 내내 복구와 되돌림이 매 틱 번갈아 돈다(영상 15번: 1.5초에 137회).
 local trFall = { state = {} }
 
 local function trFallRestore(zombie, st)
@@ -1682,11 +1692,13 @@ local function trFallRestore(zombie, st)
         st.dmg = (st.dmg or 0) + lost
         print("[Tracer] fall damage zid=" .. tostring(zombie:getOnlineID()) .. " dmg=" .. string.format("%.2f", lost)
             .. " hp " .. string.format("%.2f->%.2f", st.hp, zombie:getHealth()) .. " (undone, back to " .. string.format("%.2f", st.hp) .. ")")
-        zombie:setHealth(st.hp)
+        _a.restoreHealth(zombie, st.hp)
     end
     if zombie:isFakeDead() then
         zombie:setFakeDead(false)
         st.fake = true
+        -- setFakeDead(true) 가 절반 확률로 crawlerType 2 를 건다. 기는 좀비가 아니면 되돌린다
+        if zombie:getCrawlerType() == 2 and not zombie:isCrawling() then zombie:setCrawlerType(0) end
     end
     if zombie:isFallOnFront() then
         zombie:setFallOnFront(false)
@@ -1707,22 +1719,58 @@ local function trFallUpdate(zombie)
         trFall.state[k] = nil
         st = nil
     end
-    local inFall = zombie:isbFalling() or tostring(zombie:getCurrentActionContextStateName()) == "falling"
-    if inFall then
+    local name = tostring(zombie:getCurrentActionContextStateName())
+    local inFall = zombie:isbFalling() or name == "falling"
+    local fakeFall = name == "falldown-fakedead" or name == "falldown-fakedead-ragdoll"
+    local fakeLie = name == "fakedead"
+    if inFall or fakeFall or fakeLie then
         if not st then
             st = { zombie = zombie, hp = zombie:getHealth(), t0 = getTimestampMs(), z0 = zombie:getZ() }
             trFall.state[k] = st
             print("[Tracer] fall start zid=" .. tostring(zombie:getOnlineID()) .. " at=("
-                .. string.format("%.2f,%.2f,%.2f", zombie:getX(), zombie:getY(), zombie:getZ()) .. ") hp=" .. tostring(st.hp))
+                .. string.format("%.2f,%.2f,%.2f", zombie:getX(), zombie:getY(), zombie:getZ()) .. ") hp=" .. tostring(st.hp)
+                .. " state=" .. name)
+        end
+        if fakeFall then
+            if not st.fakeFall then
+                st.fakeFall = true
+                st.recover = true
+                print("[Tracer] fakedead fall intercepted zid=" .. tostring(zombie:getOnlineID())
+                    .. " state=" .. name .. " ms=" .. tostring(getTimestampMs() - st.t0))
+            end
+            -- 쓰러지는 클립을 끝까지 기다리지 않고 fakedead 로 넘긴다(전이 조건이 이 이벤트 하나)
+            zombie:reportEvent("ActiveAnimFinishing")
+        elseif fakeLie then
+            st.recover = true
+            -- FakeDeadZombieState.enter 가 끈 것을 되돌린다(exit 는 fakeDead 만 지운다)
+            zombie:setVisibleToNPCs(true)
+            if not st.fakeLie then
+                st.fakeLie = true
+                print("[Tracer] fakedead cleared, to onground zid=" .. tostring(zombie:getOnlineID())
+                    .. " ms=" .. tostring(getTimestampMs() - st.t0))
+            end
         end
         trFallRestore(zombie, st)
+    elseif st and st.recover and (name == "onground" or name == "getup"
+        or name == "getup-fromOnBack" or name == "getup-fromOnFront") then
+        -- 죽은 척에서 빠져나와 일어나는 중: 플래그가 다시 서지 않게 지키고 바로 일어나게 한다
+        trFallRestore(zombie, st)
+        if name == "onground" then
+            if zombie:getReanimateTimer() > 0 then zombie:setReanimateTimer(0) end
+            if not st.lie then
+                st.lie = true
+                print("[Tracer] fakedead quick getup zid=" .. tostring(zombie:getOnlineID())
+                    .. " ms=" .. tostring(getTimestampMs() - st.t0))
+            end
+        end
     elseif st then
         trFallRestore(zombie, st)
         trFall.state[k] = nil
         print("[Tracer] fall end zid=" .. tostring(zombie:getOnlineID()) .. " ms=" .. tostring(getTimestampMs() - st.t0)
             .. " drop=" .. string.format("%.2f", st.z0 - zombie:getZ()) .. " hp=" .. tostring(zombie:getHealth())
             .. " undone: damage=" .. string.format("%.2f", st.dmg or 0) .. " fakeDead=" .. tostring(st.fake == true)
-            .. " fallOnFront=" .. tostring(st.front == true) .. " canWalk=" .. tostring(st.walk == true))
+            .. " fallOnFront=" .. tostring(st.front == true) .. " canWalk=" .. tostring(st.walk == true)
+            .. " fakeState=" .. tostring(st.recover == true) .. " state=" .. name)
     end
 end
 
@@ -2216,6 +2264,77 @@ Events.OnTick.Add(function()
     end
 end)
 
+-- ── 트레이서: 옮겨 놓은 가구는 두드리지 않고 돌아간다 (12-06) ────────────────
+-- 플레이어가 옮겨 놓은 가구는 엔진이 두드릴 대상으로 본다(IsoObject.getThumpableFor: isMovedThumpable 이면 자신).
+-- 직선으로 달리다 부딪히면 IsoZombie.collideWith 가 thumpTarget 으로 잡고 경로를 지워(setPath2(nil)) 그 자리에서 두드린다.
+-- 두드릴 대상으로 잡힌 그 틱에 바로 처리한다: 먼저 HoodSlide 판정을 주기와 상관없이 한 번 더 돌려
+-- 넘을 수 있으면(낮고 깊이 2칸까지) 넘고, 못 넘으면(3칸 이상 깊음·너무 높음·뒤 공간 없음)
+-- 두드리기를 풀고 경로 탐색으로 돌린다. 반환값 true = HoodSlide 가 시작됐다.
+-- 가구로 완전히 막힌 곳에서 영영 못 들어가는 일이 없도록, 같은 가구로 DETOUR_MAX 번 돌려도
+-- 다시 그 가구에 붙으면 DETOUR_GIVEUP_MS 동안은 바닐라대로 두드리게 둔다.
+local trDetour = { state = {}, DETOUR_MAX = 2, DETOUR_GIVEUP_MS = 8000 }
+
+local function trDetourUpdate(zombie, thumpTarget)
+    local k = zkey(zombie)
+    local st = trDetour.state[k]
+    if st and st.zombie ~= zombie then
+        trDetour.state[k] = nil
+        st = nil
+    end
+    if not thumpTarget then return end
+    if isClient() and zombie:isRemoteZombie() then return end
+    -- 문·창문·건축물(IsoThumpable)·바리케이드·차량은 바닐라 그대로
+    if not instanceof(thumpTarget, "IsoObject") then return end
+    if instanceof(thumpTarget, "IsoDoor") or instanceof(thumpTarget, "IsoWindow")
+        or instanceof(thumpTarget, "IsoThumpable") or instanceof(thumpTarget, "IsoBarricade")
+        or instanceof(thumpTarget, "IsoWindowFrame") then return end
+    if not thumpTarget:isMovedThumpable() then return end
+    local target = zombie:getTarget()
+    if not target or not instanceof(target, "IsoGameCharacter") then return end
+
+    local now = getTimestampMs()
+    if not st or st.obj ~= thumpTarget then
+        st = { zombie = zombie, obj = thumpTarget, t0 = now, count = 0 }
+        trDetour.state[k] = st
+    end
+    if st.giveUpAt then
+        if now - st.giveUpAt < trDetour.DETOUR_GIVEUP_MS then return end
+        st.giveUpAt = nil
+        st.count = 0
+        st.t0 = now
+    end
+    -- 넘을 수 있는 가구면 넘는다(판정 주기 60ms 를 기다리지 않게 주기 기록을 지우고 바로 돌린다)
+    trPass.scan[k] = nil
+    if trPassTry(zombie) then return true end
+
+    local sq = thumpTarget:getSquare()
+    local at = sq and (tostring(sq:getX()) .. "," .. tostring(sq:getY()) .. "," .. tostring(sq:getZ())) or "?"
+    if st.count >= trDetour.DETOUR_MAX then
+        st.giveUpAt = now
+        print("[Tracer] detour gave up, thumping furniture zid=" .. tostring(zombie:getOnlineID())
+            .. " obj=" .. at .. " tries=" .. tostring(st.count))
+        return
+    end
+    st.count = st.count + 1
+    zombie:setThumpTarget(nil)
+    zombie:pathToCharacter(target)
+    zombie:setVariable("bPathfind", true)
+    zombie:setVariable("bMoving", false)
+    print("[Tracer] detour around furniture zid=" .. tostring(zombie:getOnlineID())
+        .. " obj=" .. at .. " try=" .. tostring(st.count)
+        .. " state=" .. tostring(zombie:getCurrentActionContextStateName()))
+end
+
+-- 안전망: 좀비가 사라지거나 한동안 가구에 안 붙으면 표를 비운다
+Events.OnTick.Add(function()
+    local now = getTimestampMs()
+    for k, st in pairs(trDetour.state) do
+        if not st.zombie or st.zombie:isDead() or now - st.t0 > 30000 then
+            trDetour.state[k] = nil
+        end
+    end
+end)
+
 -- ── 트레이서: 매 틱 적용기 ──────────────────────────────────────────────────
 local function updateTracer(zombie)
     -- climbfence/climbwindow TR* 애님 노드 게이팅용 (매 틱 세팅)
@@ -2308,6 +2427,8 @@ local function updateTracer(zombie)
     if trShove.state[zkey(zombie)] then return end
     -- 두드리기 전에: 잠기지 않은 문은 밀어 열고, 낮은 물체는 넘는다
     if trPassTry(zombie) then return end
+    -- 옮겨 놓은 가구를 두드리려는 순간: 넘을 수 있으면 넘고 아니면 바로 돌아간다
+    if trDetourUpdate(zombie, zombie:getThumpTarget()) then return end
     updateTracerWallClimb(zombie)
     updateTracerWallUp(zombie)
 end
