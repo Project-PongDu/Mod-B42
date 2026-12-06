@@ -2093,13 +2093,50 @@ end
 -- 넘을 수 있는 낮은 물체 칸인가. 통행만 막는 칸(solidtrans)이면서, 그 칸 물체의 윗면 높이(타일 속성
 -- Surface, 픽셀)가 SLIDE_SURF_MAX 이하여야 한다. 윗면 값이 없는 물체(냉장고·옷장·키 큰 선반 등)는
 -- 키 큰 물체로 보고 넘지 않는다. 두 번째 반환값 = 읽은 윗면 높이(로그용).
+-- 12-06: 높이 값은 "물건을 올려놓는 면"의 높이라, 그 위로 솟은 부분이 있는 가구(거울 달린 서랍장,
+-- 2층 침대, 화덕, 드릴 프레스, 등받이 높은 부스 좌석 등)는 값만 낮게 잡혀 뚫고 지나간다.
+-- 바닐라 42.22.2 에서 넘을 수 있던 405묶음을 스프라이트로 하나씩 보고 고른 제외 목록(64묶음).
+-- 열쇠: 이름 있는 가구는 "CustomName / GroupName", 이름 없는 타일은 스프라이트 이름.
+local trPassNoSlide = {
+    ["Bed / Gallery"] = true, ["Beds / Bunk"] = true, ["Beds / Twin"] = true, ["Cabinet / Grey File"] = true,
+    ["Cabinet / White File"] = true, ["Cooking Pit / Simple"] = true, ["Counter / Employee Bank"] = true,
+    ["Counter / Oak Employee Bank"] = true, ["Deluxe / Espresso"] = true, ["Double Stacked Hay / "] = true,
+    ["Drawers / Lit Mirror And"] = true, ["Drawers / Mirror And"] = true, ["Jukebox / Oldies"] = true,
+    ["Machine / PAWS Pinball"] = true, ["Oven / Antique"] = true, ["Piano / Western"] = true,
+    ["Popcorn Machine / "] = true, ["Seat / 50s"] = true, ["Seat / Blue"] = true, ["Seat / Spiffos Lounge"] = true,
+    ["Seat / Trailer Fixed"] = true, ["Seat / Whirled"] = true, ["Seating / Leather Bar"] = true,
+    ["Shelter / Hide"] = true, ["Shelter / Lean-To"] = true, ["Shelter / Tarp"] = true,
+    ["Shelves / Beige Rack Shop"] = true, ["Shelves / Comics Shop"] = true, ["Shelves / Fancy Wooden Shop"] = true,
+    ["Shelves / Long"] = true, ["Shelves / Trapzoid Shop"] = true, ["Shelves / Wooden Shop"] = true,
+    ["Sink / Large Industrial"] = true, ["Soda Machine / SlurpBurp"] = true, ["Workbench / "] = true,
+    ["crafted_02_24"] = true, ["crafted_02_25"] = true, ["crafted_02_26"] = true, ["crafted_02_27"] = true,
+    ["crafted_02_28"] = true, ["crafted_02_29"] = true, ["crafted_02_30"] = true, ["crafted_02_31"] = true,
+    ["crafted_02_64"] = true, ["crafted_02_66"] = true, ["crafted_02_67"] = true, ["crafted_02_69"] = true,
+    ["crafted_02_72"] = true, ["crafted_02_74"] = true, ["crafted_02_75"] = true, ["crafted_02_77"] = true,
+    ["industry_02_264"] = true, ["industry_02_265"] = true, ["industry_02_266"] = true, ["industry_02_267"] = true,
+    ["industry_02_268"] = true, ["industry_02_269"] = true, ["industry_02_270"] = true, ["industry_02_271"] = true,
+    ["industry_02_46"] = true, ["industry_02_47"] = true, ["industry_02_49"] = true, ["industry_02_50"] = true,
+    ["location_business_bank_01_71"] = true,
+}
+
+local function trPassNoSlideKey(obj, props)
+    local cn = props:get("CustomName") or ""
+    local gn = props:get("GroupName") or ""
+    if cn ~= "" or gn ~= "" then return cn .. " / " .. gn end
+    local sprite = obj:getSprite()
+    return sprite and sprite:getName() or nil
+end
+
 local function trPassLowObject(S)
     if not S or S:isSolid() or not S:isSolidTrans() then return false, -1 end
     local top = 0
     local list = S:getObjects()
     for i = 0, list:size() - 1 do
-        local props = list:get(i):getProperties()
+        local obj = list:get(i)
+        local props = obj:getProperties()
         if props then
+            local key = trPassNoSlideKey(obj, props)
+            if key and trPassNoSlide[key] then return false, props:getSurface(), "excluded furniture: " .. key end
             local h = props:getSurface()
             -- 12-06: 윗면 값이 없는 낮은 가구(피크닉 테이블·고정 좌석·낮은 진열대 등)는 ItemHeight 로 본다.
             -- 영상 22번에서 피크닉 테이블(Surface 없음, ItemHeight=34)을 못 넘고 제자리 달리기를 했다.
@@ -2379,9 +2416,9 @@ local function trPassTry(zombie)
     -- 2) 낮은 물체: 통행만 막는 칸(isSolidTrans), 깊이 2칸까지
     if dist > trPass.SLIDE_REACH then return false end
     if T:isSolid() or not T:isSolidTrans() then return false end
-    local low, top = trPassLowObject(T)
+    local low, top, excluded = trPassLowObject(T)
     if not low then
-        trPassSkip(zombie, k, "object too tall or no surface, surface=" .. tostring(top))
+        trPassSkip(zombie, k, excluded or ("object too tall or no surface, surface=" .. tostring(top)))
         return false
     end
     if trPassEdgeClosed(sq, T, dx, dy) then return false end
