@@ -365,6 +365,141 @@ local function breakObstacles(z, hx, hy, dirName)
     return broken
 end
 
+-- ── 문 두드리기 해머링: 1/3 확률 즉시 파괴 ──────────────────────────────────────
+-- 슬래머가 thump 상태(문·바리케이드·창문·건축물에 막혀 두드림)면 해머링 클립(AnimSets/zombie/thump/
+-- PongDuSlammer_Thump.xml)이 돈다. 서버는 애니메이션 이벤트를 못 받으므로 thump 진입 시각부터
+-- S.THUMP_PERIOD_MS 주기로(첫 판정은 S.THUMP_HIT_PC 시점) 1/S.THUMP_BREAK_ONE_IN 확률을 굴려 대상을 즉시 부순다.
+--   대상 찾기: 서버 좀비의 getThumpTarget 은 비어 있을 수 있다(ThumpPacket.processServer 는 중계만 하고
+--   서버 사본에 대상을 세우지 않는다). 그래서 슬래머가 선 칸의 네 면을 바라보는 방향 순으로 보고
+--   돌진 파괴와 같은 topTarget(바리케이드 먼저)으로 첫 대상을 고른다.
+--   부수기: 그 대상 하나만 끝까지 부순다(바리케이드는 판자를 전부, 그 뒤의 문은 남긴다).
+--   돌진 파괴와 같은 destroyOne 을 쓰고, 바리케이드처럼 체력이 줄며 남아 있으면 다시 친다.
+--   건축물(IsoThumpable)은 샌드박스 ThumpOnConstruction 이 꺼져 있으면 Thump 가 아무것도 안 하므로
+--   직접 destroy() 하고 부서지는 소리를 낸다(사용자 지시: 건축물도 즉시 파괴).
+local THUMP_FACES = { "N", "S", "E", "W" }
+
+local function hpOf(o)
+    local ok, v = pcall(function() return o:getHealth() end)
+    if ok then return v end
+    return nil
+end
+
+local function playBreakSound(t, sq)
+    local name = nil
+    pcall(function() name = t:getBreakSound() end)
+    if not name or name == "" or not sq then return end
+    if isServer() then
+        playServerSound(name, sq)
+    else
+        getSoundManager():PlayWorldSound(name, sq, 0.2, 20.0, 1.0, true)
+    end
+end
+
+-- 슬래머 칸의 네 면. 바라보는 방향과 가까운 면부터.
+local function thumpFaces(z)
+    local sq = z:getCurrentSquare()
+    if not sq then return {} end
+    local cell = getCell()
+    local fz = sq:getZ()
+    local fwd = z:getForwardDirection()
+    local fx, fy = fwd:getX(), fwd:getY()
+    local list = {}
+    for _, name in ipairs(THUMP_FACES) do
+        local dir = DIRS[name]
+        local op = cell:getGridSquare(sq:getX() + dir.dx, sq:getY() + dir.dy, fz)
+        if op then
+            list[#list + 1] = { sq = sq, op = op, bd = (name == "S" or name == "E") and op or sq, dir = dir,
+                                name = name, dot = fx * dir.dx + fy * dir.dy }
+        end
+    end
+    table.sort(list, function(a, b) return a.dot > b.dot end)
+    return list
+end
+
+-- 대상 하나를 끝까지 부순다. 반환: 결과 문자열
+local function breakThumpTarget(face, t0, z)
+    local t = t0
+    local done = {}
+    for _ = 1, MAX_DESTROY_PASSES do
+        local h0 = hpOf(t)
+        local ok, kind = pcall(destroyOne, t, z, face.dir)
+        if not ok then
+            done[#done + 1] = "error:" .. tostring(kind)
+            break
+        end
+        done[#done + 1] = tostring(kind)
+        if t:getObjectIndex() == -1 then break end            -- 칸에서 빠짐(문·바리케이드·건축물)
+        local nt = topTarget(face, z)
+        if nt ~= t then
+            if kind == "bend-fence" and nt then t = nt        -- 휘기만 했으면 이어서 무너뜨린다
+            else break end                                    -- 대상이 바뀜(창문 깨짐·다음 장애물) -> 끝
+        else
+            local h1 = hpOf(t)
+            if h0 and h1 and h1 < h0 then
+                -- 바리케이드: 판자 한 장씩 빠진다. 계속 친다
+            elseif instanceof(t, "IsoThumpable") then
+                local sq = t:getSquare()
+                t:destroy()
+                playBreakSound(t, sq)
+                done[#done + 1] = "thumpable-destroy"
+                break
+            else
+                done[#done + 1] = "no-progress"
+                break
+            end
+        end
+    end
+    return table.concat(done, ",")
+end
+
+-- 반환: 결과 문자열 (로그용)
+local function thumpBreak(z)
+    local faces = thumpFaces(z)
+    local tt = z:getThumpTarget()
+    for _, face in ipairs(faces) do
+        local t = topTarget(face, z)
+        if t then
+            local spr = spriteOf(t)
+            local res = breakThumpTarget(face, t, z)
+            return "face=" .. face.name .. string.format(" dot=%.2f", face.dot) .. " obj=" .. tostring(spr)
+                .. " result=" .. res .. " thumpTarget=" .. tostring(tt and spriteOf(tt))
+        end
+    end
+    return "no target faces=" .. #faces .. " thumpTarget=" .. tostring(tt and spriteOf(tt))
+        .. string.format(" at %.2f,%.2f", z:getX(), z:getY())
+end
+
+local function thumpStep(z, st, tnow)
+    local state = nil
+    if st.phase == PH.NONE then state = S.stateOf(z) end
+    if state ~= "thump" then
+        if st.thumpStart then
+            print(LOG .. "thump end zid=" .. tostring(zidOf(z)) .. " hits=" .. tostring(st.thumpHits)
+                .. " state=" .. tostring(state) .. " phase=" .. tostring(st.phase))
+            st.thumpStart = nil
+        end
+        return
+    end
+    if not st.thumpStart then
+        st.thumpStart = tnow
+        st.thumpNext = tnow + math.floor(S.THUMP_PERIOD_MS * S.THUMP_HIT_PC)
+        st.thumpHits = 0
+        print(LOG .. "thump start zid=" .. tostring(zidOf(z)) .. string.format(" at %.2f,%.2f", z:getX(), z:getY()))
+        return
+    end
+    if tnow < st.thumpNext then return end
+    st.thumpNext = st.thumpNext + S.THUMP_PERIOD_MS
+    st.thumpHits = st.thumpHits + 1
+    local roll = ZombRand(S.THUMP_BREAK_ONE_IN)
+    if roll ~= 0 then
+        print(LOG .. "thump roll zid=" .. tostring(zidOf(z)) .. " hit=" .. st.thumpHits .. " roll=" .. roll .. " -> keep")
+        return
+    end
+    local ok, res = pcall(thumpBreak, z)
+    print(LOG .. "thump roll zid=" .. tostring(zidOf(z)) .. " hit=" .. st.thumpHits .. " roll=0 -> break "
+        .. (ok and tostring(res) or ("error " .. tostring(res))))
+end
+
 -- ── 보고 처리 ────────────────────────────────────────────────────────────────
 S.serverHandler = function(command, player, args, zombieObj)
     args = args or {}
@@ -546,6 +681,7 @@ Events.OnTick.Add(function()
             _st[z] = nil
         else
             step(z, st, tnow)
+            thumpStep(z, st, tnow)
         end
     end
 end)

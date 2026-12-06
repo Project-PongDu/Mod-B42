@@ -240,8 +240,37 @@ local function logTripOnce(zombie, kind)
     end
 end
 
+-- 슬래머 문 두드리기 해머링 (shared/PongDuSlammer.lua THUMP_* 머리 주석 참고).
+--   VAR_THUMP: AnimSets/zombie/thump/PongDuSlammer_Thump.xml 의 BOOL 조건. 애니 변수는 네트워크로 안 가므로
+--   이 적용기(OnZombieUpdate, 소유권과 무관하게 모든 클라에서 돈다)가 각자 세운다.
+--   ThumpType 고정: 바닐라 ThumpState.enter 가 Rand(3)으로 고른 DoorClaw 면 나무문·판자에 손톱 긁는 소리가 나서
+--   주먹질 클립과 안 맞는다. 해머링 노드가 클립은 덮으므로 ThumpType 은 타격음 선택에만 쓰인다.
+--   enter 가 고른 값은 첫 ThumpFrame(진입 약 1.76초 뒤)보다 훨씬 먼저 여기서 바뀐다.
+require "PongDuSlammer"
+local SLAM = PongDuSlammer
+local _slamThumpLogged = {}
+local function updateSlammerThump(zombie)
+    if not zombie:getVariableBoolean(SLAM.VAR_THUMP) then
+        zombie:setVariable(SLAM.VAR_THUMP, true)
+        print("[PuppetMutant] slammer thump var re-set zid=" .. tostring(zombie:getOnlineID()))
+    end
+    local tt = zombie:getVariableString("ThumpType")
+    if tt and tt ~= "" and tt ~= SLAM.THUMP_TYPE then
+        zombie:setVariable("ThumpType", SLAM.THUMP_TYPE)
+        local k = zkey(zombie)
+        if not _slamThumpLogged[k] then
+            _slamThumpLogged[k] = true
+            print("[PuppetMutant] slammer thump sound type " .. tostring(tt) .. " -> " .. SLAM.THUMP_TYPE
+                .. " zid=" .. tostring(zombie:getOnlineID())
+                .. " state=" .. tostring(zombie:getCurrentActionContextStateName()))
+        end
+    end
+end
+
 local function initMutant(zombie, kind)
     zombie:setVariable("PuppetNoTrip", NO_TRIP_KIND[kind] == true)
+    -- 슬래머 해머링 노드 조건. 다른 종류는 false 로 둬서 재사용된 좀비 객체에 남지 않게 한다.
+    zombie:setVariable(SLAM.VAR_THUMP, kind == "slammer")
     if kind == "brute" then
         -- 괴력(ZombieLore.Strength=1 스왑 + DoZombieStats)은 뺐다: B42 DoZombieStats 는
         -- strength == -1(최초 생성·재사용 리셋 직후)일 때만 근력을 정해 이 시점엔 효과가 없고,
@@ -3116,6 +3145,8 @@ local function applyMutant(zombie)
         updateRoach(zombie)
     elseif kind == "tracer" then
         updateTracer(zombie)
+    elseif kind == "slammer" then
+        updateSlammerThump(zombie)
     end
 end
 Events.OnZombieUpdate.Add(applyMutant)
@@ -3127,7 +3158,11 @@ Events.OnZombieDead.Add(function(zombie)
     if zombie:getVariableBoolean("PuppetNoTrip") then
         zombie:setVariable("PuppetNoTrip", false)
     end
+    if zombie:getVariableBoolean(SLAM.VAR_THUMP) then
+        zombie:setVariable(SLAM.VAR_THUMP, false)
+    end
     local k = zkey(zombie)
+    _slamThumpLogged[k] = nil
     _nextScream[k] = nil
     _tripSeen[k] = nil
     _hpSnap[k] = nil                 -- 이름표(_showTags)는 renderTags 가 사망 시 스스로 지운다
