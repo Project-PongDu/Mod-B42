@@ -758,6 +758,87 @@ end
 --   TRClimbWallStarted=true만 영구 잔류하는 데드락에 빠진다 (담장 앞에서
 --   '아직 넘는 중'처럼 굳는 증상). 원본 ZombieClimbsWall처럼 진행 판정은
 --   Started 변수로만 하고, hitreaction은 매 틱 재주입해 자가복구시킨다.
+-- 12-06 보강 (영상 15·18번):
+--  1) 표적이 담장 건너편에 있을 때만 넘는다. 예전엔 전방 3타일 안에 높은 담장이 있기만 하면 직진을 강제해서,
+--     같은 편에 선 플레이어를 두고 담장을 넘어갔다 넘어오기를 반복했다.
+--  2) 두드리는 중에도 발동한다. 휘지 않은 담장은 표적이 있는 좀비에게 두드릴 대상이라
+--     (IsoObject.getThumpableFor 의 BentFences 분기) 부딪히는 순간 thump 상태로 들어가 멈추고,
+--     멈추면 충돌 프레임이 더 안 나와 예전 조건(isCollidedThisFrame)으로는 영영 발동하지 못했다.
+--  3) 발동·건너뜀·종료 로그.
+local trFence = { log = {}, active = {} }
+
+local function trFenceLog(zombie, k, what)
+    local now = getTimestampMs()
+    local key = tostring(k) .. what
+    local last = trFence.log[key]
+    if last and now - last < 2000 then return end
+    trFence.log[key] = now
+    print("[Tracer] highfence " .. what .. " zid=" .. tostring(zombie:getOnlineID()))
+end
+
+-- 담장 기준으로 좀비와 표적이 어느 편인지. "opposite" / "same" / "unknown"(담장 방향을 못 읽음)
+local function trFenceSide(zombie, target, object, properties)
+    if not target then return "same" end
+    if math.floor(target:getZ()) ~= math.floor(zombie:getZ()) then return "same" end
+    local sq = object:getSquare()
+    if not sq then return "unknown" end
+    local n = properties:has(IsoFlagType.TallHoppableN) or properties:has(IsoFlagType.WallN)
+        or properties:has(IsoFlagType.WallNTrans) or properties:has(IsoFlagType.collideN)
+    local w = properties:has(IsoFlagType.TallHoppableW) or properties:has(IsoFlagType.WallW)
+        or properties:has(IsoFlagType.WallWTrans) or properties:has(IsoFlagType.collideW)
+    if n == w then return "unknown" end
+    local zs, ts
+    if n then
+        zs, ts = zombie:getY() >= sq:getY(), target:getY() >= sq:getY()
+    else
+        zs, ts = zombie:getX() >= sq:getX(), target:getX() >= sq:getX()
+    end
+    if zs ~= ts then return "opposite" end
+    return "same"
+end
+
+-- 높은 담장 하나에 대한 처리. thumping = 지금 이 담장(또는 다른 높은 담장)을 두드리는 중
+local function trFenceHandle(zombie, object, properties, thumping)
+    local k = zkey(zombie)
+    local target = zombie:getTarget()
+    local side = trFenceSide(zombie, target, object, properties)
+    if side == "same" then
+        if thumping then
+            -- 같은 편인데 담장을 두드리고 있다: 풀고 표적에게 가는 경로를 다시 잡는다
+            zombie:setThumpTarget(nil)
+            if target and instanceof(target, "IsoGameCharacter") then
+                zombie:pathToCharacter(target)
+                zombie:setVariable("bPathfind", true)
+                zombie:setVariable("bMoving", false)
+            end
+            trFenceLog(zombie, k, "thump released (target on same side)")
+        else
+            trFenceLog(zombie, k, "skipped (target on same side)")
+        end
+        return
+    end
+    -- 경로탐색이 담장을 우회하지 않도록 직진 상태로 고정
+    if zombie:getVariableBoolean("bPathfind")
+        or not zombie:getVariableBoolean("bMoving") then
+        zombie:setVariable("bPathfind", false)
+        zombie:setVariable("bMoving", true)
+    end
+    if not zombie:isFacingObject(object, 0.5) then
+        zombie:faceThisObject(object)
+    end
+    if (thumping or zombie:isCollidedThisFrame())
+        and zombie:isFacingObject(object, 0.5) then
+        if thumping then zombie:setThumpTarget(nil) end
+        zombie:setVariable("hitreaction", "TRClimbWallReactionStart")
+        trFence.active[k] = getTimestampMs()
+        local sq = object:getSquare()
+        print("[Tracer] highfence start zid=" .. tostring(zombie:getOnlineID())
+            .. " via=" .. (thumping and "thump" or "collide") .. " side=" .. side
+            .. " at=(" .. string.format("%.2f,%.2f", zombie:getX(), zombie:getY()) .. ")"
+            .. " fence=" .. (sq and (tostring(sq:getX()) .. "," .. tostring(sq:getY())) or "?"))
+    end
+end
+
 local function updateTracerWallClimb(zombie)
     -- 담장 볼트/창문 통과 스테이트 중에는 벽클라임 로직 전체 배제
     -- (해당 스테이트도 collidable을 만지므로 아래 정리 분기와 간섭 금지)
@@ -792,6 +873,13 @@ local function updateTracerWallClimb(zombie)
         if zombie:isVariable("hitreaction", "TRClimbWallReactionSuccess") then
             zombie:setVariable("hitreaction", nil)
         end
+        local fk = zkey(zombie)
+        if trFence.active[fk] then
+            print("[Tracer] highfence end zid=" .. tostring(zombie:getOnlineID())
+                .. " ms=" .. tostring(getTimestampMs() - trFence.active[fk])
+                .. " at=(" .. string.format("%.2f,%.2f", zombie:getX(), zombie:getY()) .. ")")
+            trFence.active[fk] = nil
+        end
         return
     end
 
@@ -802,6 +890,16 @@ local function updateTracerWallClimb(zombie)
     if not zombie:getTarget() then return end
     local baseSq = zombie:getCurrentSquare()
     if not baseSq then return end
+
+    -- 이미 높은 담장을 두드리고 있으면 스캔 없이 그 담장으로 판정한다
+    local thumped = zombie:getThumpTarget()
+    if thumped and instanceof(thumped, "IsoObject") then
+        local tprops = thumped:getProperties()
+        if tprops and tprops:has("FenceTypeHigh") then
+            trFenceHandle(zombie, thumped, tprops, true)
+            return
+        end
+    end
 
     local fdx, fdy, countX, countY
     if zombie:getForwardDirection():getX() >= 0 then
@@ -825,19 +923,7 @@ local function updateTracerWallClimb(zombie)
                     local object = objects:get(i)
                     local properties = object:getProperties()
                     if properties and properties:has("FenceTypeHigh") then
-                        -- 경로탐색이 담장을 우회하지 않도록 직진 상태로 고정
-                        if zombie:getVariableBoolean("bPathfind")
-                            or not zombie:getVariableBoolean("bMoving") then
-                            zombie:setVariable("bPathfind", false)
-                            zombie:setVariable("bMoving", true)
-                        end
-                        if not zombie:isFacingObject(object, 0.5) then
-                            zombie:faceThisObject(object)
-                        end
-                        if zombie:isCollidedThisFrame()
-                            and zombie:isFacingObject(object, 0.5) then
-                            zombie:setVariable("hitreaction", "TRClimbWallReactionStart")
-                        end
+                        trFenceHandle(zombie, object, properties, false)
                         return
                     end
                 end
@@ -1011,7 +1097,14 @@ local function updateTracerWallUp(zombie)
     local wallTarget = zombie:getTarget()
     if not wallTarget then return end
     -- 12-06: 표적이 위층에 있을 때만 벽을 오른다. 같은 층·아래층이면 돌아가거나 문·창문으로 간다.
-    if math.floor(wallTarget:getZ()) <= math.floor(zombie:getZ()) then return end
+    -- 예외(영상 15번): 표적이 사다리·밧줄을 타고 올라가는 중이면(ClimbState 가 isClimbing 을 켠다)
+    -- 위층에 닿을 때까지 기다리지 않고 바로 오른다. 그동안 벽에 붙어 제자리 달리기만 하던 문제.
+    local onLadder = false
+    if math.floor(wallTarget:getZ()) <= math.floor(zombie:getZ()) then
+        if not (instanceof(wallTarget, "IsoGameCharacter") and wallTarget:isClimbing()
+            and wallTarget:getZ() >= zombie:getZ()) then return end
+        onLadder = true
+    end
     if not zombie:isCollidedThisFrame() then return end
     local baseSq = zombie:getCurrentSquare()
     if not baseSq then return end
@@ -1107,7 +1200,8 @@ local function updateTracerWallUp(zombie)
     trWallUpQueue[zkey(zombie)] = zombie
     print("[Tracer] wallup trigger zid=" .. tostring(zombie:getOnlineID())
         .. " from=(" .. tostring(zombie:getX()) .. "," .. tostring(zombie:getY()) .. "," .. tostring(baseSq:getZ())
-        .. ") land=(" .. tostring(landX) .. "," .. tostring(landY) .. "," .. tostring(baseSq:getZ() + 1) .. ")")
+        .. ") land=(" .. tostring(landX) .. "," .. tostring(landY) .. "," .. tostring(baseSq:getZ() + 1) .. ")"
+        .. " ladder=" .. tostring(onLadder))
 end
 
 -- ── 트레이서: 창문 다이빙 (12-05) ───────────────────────────────────────────
