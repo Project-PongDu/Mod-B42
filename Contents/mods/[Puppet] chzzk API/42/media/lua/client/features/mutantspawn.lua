@@ -964,7 +964,9 @@ local trWallUpQueue = {}
 -- 선이동(슬라이드) 상태. 키 = zkey, 값 = { t0 = 시작 시각(ms), x0, y0 = 시작 좌표 }.
 -- MS: 벽 클립 54%~72% 구간의 게임 시간 = 1.667초 x 0.18 / 1.75배속 = 약 171ms.
 -- MARGIN: 착지점을 위층 칸 가장자리에서 얼마나 안쪽에 둘지(타일).
-local trWallUpSlide = { MS = 171, MARGIN = 0.05, state = {} }
+-- 12-06: 0.05 -> 0.3. 착지 칸 가장자리에 표적이 서 있으면 몸끼리 밀려 0.07칸만 물러나도
+-- 다시 아래층으로 떨어져 오르기를 되풀이했다(영상 21번, 사다리 위 플레이어).
+local trWallUpSlide = { MS = 171, MARGIN = 0.3, state = {} }
 
 -- 피격/흐름 끊김으로 중단될 때: 밀던 좌표를 시작 지점으로 되돌린다
 -- (안 되돌리면 좀비가 1층 벽 안쪽에 남는다).
@@ -1110,6 +1112,9 @@ local function updateTracerWallUp(zombie)
     local baseSq = zombie:getCurrentSquare()
     if not baseSq then return end
     if baseSq:HasStairs() then return end -- 원본: 계단 위 발동 금지
+    -- 12-06: 떨어지는 중에는 발동하지 않는다. 위층 가장자리에서 떨어지며 벽에 스치면
+    -- 공중에서 다시 발동해, 착지 구르기로 멀어진 뒤 벽으로 순간이동해 올라갔다.
+    if zombie:isbFalling() or zombie:getZ() - baseSq:getZ() > 0.1 then return end
     if baseSq:getZ() >= 31 then return end -- B42 최상층 한계 (IsoCell.maxHeight=32 -> z 0..31)
 
     -- 원본과 동일: float 전방 0.5 지점으로 목표칸 산출 (4방향 스냅 없음)
@@ -2439,7 +2444,100 @@ end)
 -- 두드리기를 풀고 경로 탐색으로 돌린다. 반환값 true = HoodSlide 가 시작됐다.
 -- 가구로 완전히 막힌 곳에서 영영 못 들어가는 일이 없도록, 같은 가구로 DETOUR_MAX 번 돌려도
 -- 다시 그 가구에 붙으면 DETOUR_GIVEUP_MS 동안은 바닐라대로 두드리게 둔다.
-local trDetour = { state = {}, DETOUR_MAX = 2, DETOUR_GIVEUP_MS = 8000 }
+local trDetour = { state = {}, DETOUR_MAX = 2, DETOUR_GIVEUP_MS = 8000, skipLog = {} }
+
+-- ── 트레이서: 경로 탐색 강제 유지 / 제자리 달리기 감지 (12-06) ──────────────
+-- 엔진은 표적이 보일 때마다 pathToCharacter 를 다시 불러 "직선이 비었다"고 판단하면 bPathfind 를 끈다
+-- (IsoGameCharacter.pathToAux). 직선 판정은 선 하나만 보므로 몸 폭으로는 걸리는 가구 모서리에서
+-- 제자리 달리기가 된다(영상 22번 피크닉 테이블, 20번 철제 책상). 그래서
+--   1) 우회를 걸면 HOLD_MS 동안 매 틱 bPathfind 를 다시 세워 경로 탐색 상태를 유지하고
+--   2) 표적이 같은 층에 있는데 STUCK_MS 동안 STUCK_DIST 칸도 못 움직이면 우회를 건다.
+local trRepath = { state = {}, STUCK_MS = 600, STUCK_DIST = 0.12, HOLD_MS = 1500, MIN_TARGET = 1.3 }
+
+local function trRepathHold(zombie, k, target, now, why)
+    local st = trRepath.state[k]
+    if not st or st.zombie ~= zombie then
+        st = { zombie = zombie }
+        trRepath.state[k] = st
+    end
+    st.holdUntil = now + trRepath.HOLD_MS
+    st.hx, st.hy = zombie:getX(), zombie:getY()
+    st.t0, st.x0, st.y0 = now, st.hx, st.hy
+    print("[Tracer] repath hold start zid=" .. tostring(zombie:getOnlineID()) .. " why=" .. why
+        .. " state=" .. tostring(zombie:getCurrentActionContextStateName())
+        .. " at=(" .. string.format("%.2f,%.2f", st.hx, st.hy) .. ")")
+    zombie:pathToCharacter(target)
+    zombie:setVariable("bPathfind", true)
+    zombie:setVariable("bMoving", false)
+end
+
+local function trRepathUpdate(zombie)
+    local k = zkey(zombie)
+    local st = trRepath.state[k]
+    if st and st.zombie ~= zombie then
+        trRepath.state[k] = nil
+        st = nil
+    end
+    if isClient() and zombie:isRemoteZombie() then return end
+    local target = zombie:getTarget()
+    if not target or not instanceof(target, "IsoGameCharacter") then
+        trRepath.state[k] = nil
+        return
+    end
+    local now = getTimestampMs()
+    local zx, zy = zombie:getX(), zombie:getY()
+    if st and st.holdUntil then
+        if now < st.holdUntil then
+            if not zombie:getVariableBoolean("bPathfind") then
+                zombie:setVariable("bPathfind", true)
+                zombie:setVariable("bMoving", false)
+            end
+            return
+        end
+        local mx, my = zx - st.hx, zy - st.hy
+        print("[Tracer] repath hold end zid=" .. tostring(zombie:getOnlineID())
+            .. " moved=" .. string.format("%.2f", math.sqrt(mx * mx + my * my))
+            .. " state=" .. tostring(zombie:getCurrentActionContextStateName()))
+        st.holdUntil = nil
+        st.t0, st.x0, st.y0 = now, zx, zy
+        return
+    end
+    -- 감지: 같은 층의 표적을 쫓아 걷거나 달리는 상태에서만 본다.
+    -- 위층 표적은 벽에 부딪혀야 벽 오르기가 걸리므로 건드리지 않는다.
+    local name = zombie:getCurrentActionContextStateName()
+    local tx, ty = target:getX() - zx, target:getY() - zy
+    local watch = (name == "walktoward" or name == "lunge" or name == "pathfind" or name == "idle")
+        and not zombie:isOnFloor() and not zombie:isbFalling()
+        and zombie:getThumpTarget() == nil
+        and math.floor(target:getZ()) == math.floor(zombie:getZ())
+        and not target:isClimbing()
+        and not zombie:getVariableBoolean("TRWallUpActive")
+        and not zombie:getVariableBoolean("TRClimbWallStarted")
+        and tx * tx + ty * ty > trRepath.MIN_TARGET * trRepath.MIN_TARGET
+    if not watch then
+        trRepath.state[k] = nil
+        return
+    end
+    if not st then
+        trRepath.state[k] = { zombie = zombie, t0 = now, x0 = zx, y0 = zy }
+        return
+    end
+    local dx, dy = zx - st.x0, zy - st.y0
+    if dx * dx + dy * dy > trRepath.STUCK_DIST * trRepath.STUCK_DIST then
+        st.t0, st.x0, st.y0 = now, zx, zy
+        return
+    end
+    if now - st.t0 < trRepath.STUCK_MS then return end
+    trRepathHold(zombie, k, target, now, "stuck " .. tostring(now - st.t0) .. "ms")
+end
+
+Events.OnTick.Add(function()
+    for k, st in pairs(trRepath.state) do
+        if not st.zombie or st.zombie:isDead() or getTimestampMs() - st.t0 > 30000 then
+            trRepath.state[k] = nil
+        end
+    end
+end)
 
 local function trDetourUpdate(zombie, thumpTarget)
     local k = zkey(zombie)
@@ -2450,12 +2548,29 @@ local function trDetourUpdate(zombie, thumpTarget)
     end
     if not thumpTarget then return end
     if isClient() and zombie:isRemoteZombie() then return end
-    -- 문·창문·건축물(IsoThumpable)·바리케이드·차량은 바닐라 그대로
+    -- 문·창문·벽·담장·바리케이드·차량은 바닐라 그대로
     if not instanceof(thumpTarget, "IsoObject") then return end
     if instanceof(thumpTarget, "IsoDoor") or instanceof(thumpTarget, "IsoWindow")
-        or instanceof(thumpTarget, "IsoThumpable") or instanceof(thumpTarget, "IsoBarricade")
-        or instanceof(thumpTarget, "IsoWindowFrame") then return end
-    if not thumpTarget:isMovedThumpable() then return end
+        or instanceof(thumpTarget, "IsoBarricade") or instanceof(thumpTarget, "IsoWindowFrame") then return end
+    -- 12-06: 플레이어가 지은 가구(IsoThumpable)도 돌아간다. 영상 21번에서 지은 테이블을 17초 두드렸다.
+    -- 지은 문·창문·벽·담장은 길을 막으려고 세운 것이므로 그대로 두드린다.
+    local why
+    if instanceof(thumpTarget, "IsoThumpable") then
+        if thumpTarget:isDoor() or thumpTarget:isWindow() or thumpTarget:isWall()
+            or thumpTarget:isHoppable() or thumpTarget:isTallHoppable() then why = "built door/window/wall/fence" end
+    elseif not thumpTarget:isMovedThumpable() then
+        why = "not moved furniture"
+    end
+    if why then
+        if trDetour.skipLog[k] ~= thumpTarget then
+            trDetour.skipLog[k] = thumpTarget
+            local osq = thumpTarget:getSquare()
+            print("[Tracer] detour not applied zid=" .. tostring(zombie:getOnlineID()) .. " reason=" .. why
+                .. " thumpable=" .. tostring(instanceof(thumpTarget, "IsoThumpable"))
+                .. " obj=" .. (osq and (tostring(osq:getX()) .. "," .. tostring(osq:getY()) .. "," .. tostring(osq:getZ())) or "?"))
+        end
+        return
+    end
     local target = zombie:getTarget()
     if not target or not instanceof(target, "IsoGameCharacter") then return end
 
@@ -2484,9 +2599,7 @@ local function trDetourUpdate(zombie, thumpTarget)
     end
     st.count = st.count + 1
     zombie:setThumpTarget(nil)
-    zombie:pathToCharacter(target)
-    zombie:setVariable("bPathfind", true)
-    zombie:setVariable("bMoving", false)
+    trRepathHold(zombie, k, target, now, "furniture")
     print("[Tracer] detour around furniture zid=" .. tostring(zombie:getOnlineID())
         .. " obj=" .. at .. " try=" .. tostring(st.count)
         .. " state=" .. tostring(zombie:getCurrentActionContextStateName()))
@@ -2596,6 +2709,8 @@ local function updateTracer(zombie)
     if trPassTry(zombie) then return end
     -- 옮겨 놓은 가구를 두드리려는 순간: 넘을 수 있으면 넘고 아니면 바로 돌아간다
     if trDetourUpdate(zombie, zombie:getThumpTarget()) then return end
+    -- 제자리 달리기 감지와 우회 유지. 높은 담장 처리(아래)가 직진을 다시 세우면 그쪽이 이긴다.
+    trRepathUpdate(zombie)
     updateTracerWallClimb(zombie)
     updateTracerWallUp(zombie)
 end
