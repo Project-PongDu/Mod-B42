@@ -548,7 +548,8 @@ local function trShoveRollEnd(zombie, k, st, why)
     if why ~= "done" and zombie:isVariable("hitreaction", "TRShoveRoll") then
         zombie:setVariable("hitreaction", "")
     end
-    print("[Tracer] shove roll end (" .. why .. ") zid=" .. tostring(zombie:getOnlineID())
+    -- st.land = 자연 낙하 착지 구르기(trFall 이 건다). 같은 노드·같은 처리, 로그 이름만 다르다
+    print("[Tracer] " .. (st.land and "land" or "shove") .. " roll end (" .. why .. ") zid=" .. tostring(zombie:getOnlineID())
         .. " ms=" .. tostring(getTimestampMs() - st.r0)
         .. " played=" .. tostring(st.played == true)
         .. " at " .. string.format("%.2f,%.2f", zombie:getX(), zombie:getY()))
@@ -606,7 +607,7 @@ local function trShoveUpdate(zombie)
         end
         if not st.played and sn == "hitreaction" then
             st.played = true
-            print("[Tracer] shove roll playing zid=" .. tostring(zombie:getOnlineID())
+            print("[Tracer] " .. (st.land and "land" or "shove") .. " roll playing zid=" .. tostring(zombie:getOnlineID())
                 .. " delay_ms=" .. tostring(el))
         end
         -- 밀린 순간의 정면으로 계속 구른다(엔진이 공격자 쪽으로 돌리지 못하게).
@@ -1621,9 +1622,11 @@ local function trLeapTry(zombie)
     if edge == "rail" then prefix = "RailLeap" end
     local maxN = 2
     if z < 2 then maxN = 1 end
+    local inReach = false
     for n = 1, maxN do
         local kind = prefix .. n
         local C = trLeap.CLIPS[kind]
+        if dist <= C.start + trLeap.SLACK then inReach = true end
         if dist <= C.start + trLeap.SLACK and trLeapLane(cell, ex, ey, z, dx, dy, n, C.last) then
             local P = trLeapPaths[kind]
             local g = z - n
@@ -1650,7 +1653,11 @@ local function trLeapTry(zombie)
             return true
         end
     end
-    trLeapSkip(zombie, "no landing lane or too far", "edge=" .. edge .. " dist=" .. string.format("%.2f", dist) .. " maxDrop=" .. tostring(maxN))
+    -- 건너뛴 이유를 나눈다: 아직 가장자리에서 멀다(다가가는 중이면 정상) / 거리는 됐는데 착지 자리가 막혔다
+    local why = "too far from edge"
+    if inReach then why = "landing lane blocked" end
+    trLeapSkip(zombie, why, "edge=" .. edge .. " dist=" .. string.format("%.2f", dist) .. " maxDrop=" .. tostring(maxN)
+        .. " dir=" .. tostring(dx) .. "," .. tostring(dy))
     return false
 end
 
@@ -1774,7 +1781,30 @@ end)
 --   onground          : 기상 타이머(30~90틱)를 0 으로 눌러 바로 일어난다(밀치기 기상과 같은 방식)
 -- 체력 복구는 restoreHealth 로 한다. setHealth 를 직접 부르면 guardStats ③이 "타 모드가 체력을 올렸다"로
 -- 보고 되돌린 뒤 재초기화해서, 낙하 내내 복구와 되돌림이 매 틱 번갈아 돈다(영상 15번: 1.5초에 137회).
-local trFall = { state = {} }
+-- 착지 클립 끊기(12-06 영상 15번): 죽은 척이 안 뽑혀도 착지 클립(land_heavy = Zombie_FallLanding_HeavyFall 등)이
+-- 끝까지 재생돼 2초쯤 엎어져 있었다. falling/to_idle 조건은 bFalling false + fallOnFront false + bLandAnimFinished 인데
+-- bLandAnimFinished 는 클립 끝의 이벤트가 세운다. 착지 뒤 LAND_MS 가 지나면 이 변수를 직접 세워 바로 idle 로 보낸다.
+-- (updateTracer 의 bHardFall 억제는 듣지 않는다: FallDamage.registerVariableCallbacks 가 bHardFall 을
+--  엔진 계산값을 돌려주는 콜백 변수로 등록한다.)
+--
+-- 착지 구르기(12-06 오후, t3 요청 "그냥 낙하는 맛없다"): ROLL_DROP 층 이상 떨어졌으면 착지하는 틱에
+-- bLandAnimFinished 를 세워 idle 로 빼고, 뒤 밀치기 구르기와 같은 노드(hitreaction=TRShoveRoll,
+-- 클립 TR_WallRun_Roll = Parkour_FallRollLanding)를 건다. 재주입·종료 처리는 trShove 의 phase 3 을 그대로 쓴다.
+-- 죽은 척이 뽑힌 착지는 엔진이 같은 틱에 falldown-fakedead 로 넘겨 버려서 구르기를 못 건다(눕고 바로 기상).
+local trFall = { state = {}, LAND_MS = 200, ROLL_DROP = 0.5 }
+
+local function trFallRollStart(zombie, k, now, drop)
+    if trShove.state[k] then return false end
+    local fwd = zombie:getForwardDirection()
+    local fx, fy = fwd:getX(), fwd:getY()
+    trShove.state[k] = { zombie = zombie, t = now, phase = 3, r0 = now, behind = true, land = true, fx = fx, fy = fy }
+    zombie:setVariable("TRShoveRoll", true)
+    print("[Tracer] land roll start zid=" .. tostring(zombie:getOnlineID())
+        .. " drop=" .. string.format("%.2f", drop)
+        .. " at " .. string.format("%.2f,%.2f", zombie:getX(), zombie:getY())
+        .. " dir=" .. string.format("%.2f,%.2f", fx, fy))
+    return true
+end
 
 local function trFallRestore(zombie, st)
     if st.hit then
@@ -1834,6 +1864,24 @@ local function trFallUpdate(zombie)
             end
             -- 쓰러지는 클립을 끝까지 기다리지 않고 fakedead 로 넘긴다(전이 조건이 이 이벤트 하나)
             zombie:reportEvent("ActiveAnimFinishing")
+        elseif name == "falling" and not zombie:isbFalling() and not zombie:isDead() then
+            -- 땅에 닿았는데 아직 falling 상태 = 착지 클립 재생 중
+            local now = getTimestampMs()
+            if not st.landAt then
+                st.landAt = now
+                local drop = st.z0 - zombie:getZ()
+                if drop >= trFall.ROLL_DROP then
+                    st.roll = trFallRollStart(zombie, k, now, drop)
+                end
+            end
+            if st.roll or now - st.landAt >= trFall.LAND_MS then
+                zombie:setVariable("bLandAnimFinished", true)
+                if not st.landCut then
+                    st.landCut = true
+                    print("[Tracer] fall landing cut zid=" .. tostring(zombie:getOnlineID())
+                        .. " ms=" .. tostring(now - st.t0) .. " landed_ms=" .. tostring(now - st.landAt))
+                end
+            end
         elseif fakeLie then
             st.recover = true
             -- FakeDeadZombieState.enter 가 끈 것을 되돌린다(exit 는 fakeDead 만 지운다)
@@ -1864,7 +1912,9 @@ local function trFallUpdate(zombie)
             .. " drop=" .. string.format("%.2f", st.z0 - zombie:getZ()) .. " hp=" .. tostring(zombie:getHealth())
             .. " undone: damage=" .. string.format("%.2f", st.dmg or 0) .. " fakeDead=" .. tostring(st.fake == true)
             .. " fallOnFront=" .. tostring(st.front == true) .. " canWalk=" .. tostring(st.walk == true)
-            .. " fakeState=" .. tostring(st.recover == true) .. " state=" .. name)
+            .. " fakeState=" .. tostring(st.recover == true) .. " landCut=" .. tostring(st.landCut == true)
+            .. " roll=" .. tostring(st.roll == true)
+            .. " state=" .. name)
     end
 end
 
