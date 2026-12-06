@@ -1791,7 +1791,18 @@ end)
 -- bLandAnimFinished 를 세워 idle 로 빼고, 뒤 밀치기 구르기와 같은 노드(hitreaction=TRShoveRoll,
 -- 클립 TR_WallRun_Roll = Parkour_FallRollLanding)를 건다. 재주입·종료 처리는 trShove 의 phase 3 을 그대로 쓴다.
 -- 죽은 척이 뽑힌 착지는 엔진이 같은 틱에 falldown-fakedead 로 넘겨 버려서 구르기를 못 건다(눕고 바로 기상).
-local trFall = { state = {}, LAND_MS = 200, ROLL_DROP = 0.5 }
+--
+-- 낙하 속도 상한(12-06 오후, t3 요청 "죽은 척 케이스도 굴려"): 그래서 죽은 척이 아예 안 뽑히게 한다.
+-- 엔진은 착지 속도로 낙하 등급을 매긴다(FallingConstants, 높이 환산): 0.35층 이상 = 낙하, 0.5층 이상 = 피해,
+-- 1.5층 이상 = 죽은 척·엎어짐 후보. IsoZombie.handleLandingImpact 는 피해 등급(isDamagingFall)이 아니면
+-- 통째로 건너뛴다. 낙하 속도는 IsoGameCharacter.updateFalling 이 lastFallSpeed 에 매 틱 쌓고,
+-- setLastFallSpeed 가 공개돼 있다. 매 틱 FALL_VMAX 로 눌러 두면 착지 속도가 피해 문턱(약 2.24) 아래라
+-- 피해·죽은 척·크롤러·착지 클립이 전부 안 생기고, 착지 구르기가 항상 걸린다.
+-- FALL_VMAX 는 낙하 문턱(약 1.87)보다 커야 떨어지는 동안 falling 상태가 유지된다. 한 틱 가속분(30fps 에서 약 0.17)을
+-- 더해도 2.24 를 넘지 않게 1.9. 부작용: 낙하 후반이 등속이라 높은 곳일수록 천천히 내려온다
+-- (1.65층 기준 0.81초 -> 약 0.97초, 5층이면 약 1.4초 -> 2.7초).
+-- 아래 피해 복구·죽은 척 탈출은 상한을 뚫는 경우(프레임 급락 등)의 안전망으로 남긴다.
+local trFall = { state = {}, LAND_MS = 200, ROLL_DROP = 0.5, FALL_VMAX = 1.9 }
 
 local function trFallRollStart(zombie, k, now, drop)
     if trShove.state[k] then return false end
@@ -1844,6 +1855,11 @@ local function trFallUpdate(zombie)
         st = nil
     end
     local name = tostring(zombie:getCurrentActionContextStateName())
+    -- 낙하 속도 상한: 착지 등급을 "피해 없음"으로 묶는다(위 주석)
+    if zombie:getLastFallSpeed() > trFall.FALL_VMAX then
+        zombie:setLastFallSpeed(trFall.FALL_VMAX)
+        if st then st.vcap = true end
+    end
     local inFall = zombie:isbFalling() or name == "falling"
     local fakeFall = name == "falldown-fakedead" or name == "falldown-fakedead-ragdoll"
     local fakeLie = name == "fakedead"
@@ -1908,12 +1924,19 @@ local function trFallUpdate(zombie)
     elseif st then
         trFallRestore(zombie, st)
         trFall.state[k] = nil
+        -- 착지 클립이 없으면 falling 상태가 착지한 틱에 바로 끝나 위 착지 분기를 못 거친다: 여기서 구르기를 건다
+        if not st.roll and not st.recover and not st.landAt and not zombie:isOnFloor() and not zombie:isDead() then
+            local drop = st.z0 - zombie:getZ()
+            if drop >= trFall.ROLL_DROP then
+                st.roll = trFallRollStart(zombie, k, getTimestampMs(), drop)
+            end
+        end
         print("[Tracer] fall end zid=" .. tostring(zombie:getOnlineID()) .. " ms=" .. tostring(getTimestampMs() - st.t0)
             .. " drop=" .. string.format("%.2f", st.z0 - zombie:getZ()) .. " hp=" .. tostring(zombie:getHealth())
             .. " undone: damage=" .. string.format("%.2f", st.dmg or 0) .. " fakeDead=" .. tostring(st.fake == true)
             .. " fallOnFront=" .. tostring(st.front == true) .. " canWalk=" .. tostring(st.walk == true)
             .. " fakeState=" .. tostring(st.recover == true) .. " landCut=" .. tostring(st.landCut == true)
-            .. " roll=" .. tostring(st.roll == true)
+            .. " roll=" .. tostring(st.roll == true) .. " vcap=" .. tostring(st.vcap == true)
             .. " state=" .. name)
     end
 end
