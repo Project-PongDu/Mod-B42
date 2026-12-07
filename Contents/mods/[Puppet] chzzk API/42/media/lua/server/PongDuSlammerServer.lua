@@ -207,7 +207,10 @@ end
 --   PZ 는 북·서 면 오브젝트를 자기 칸에, 남·동 면 오브젝트를 이웃 칸에 둔다 -> boundary 칸.
 --   후보: 문·창문·창문 바리케이드·넘을 수 있는 울타리·면 위의 모든 오브젝트·건너편 칸의 고체 오브젝트.
 --   휘는 울타리(BentFences, 바닐라 server/Items/BentFences.lua 에 등록된 철망·철제·나무 울타리 등)는
---   안 휜 것은 휘고(bendFence), 휜 것은 무너뜨린다(smashFence). 한 번 충돌에 한 단계만.
+--   같은 방향으로 bendFence 를 거듭 불러 단계를 올리고, 마지막 단계에서 바닐라 swapTiles 가 무너뜨린다(collapse).
+--   한 번 충돌에 한 단계만. [12-07] smashFence(obj, dir) 는 쓰지 않는다: index -1 로 부르면 휜 스프라이트가
+--   기본 단계 목록에 없어 getTileIndex 가 -1 -> resetFence 로 울타리를 원상복구하고 엉뚱한 칸을 본다(BentFences.java:459).
+--   반대편에서 휜 울타리는 그쪽 방향으로 마저 휜다(같은 방향 엔트리가 없으면 bendFence 가 아무것도 안 한다).
 --   그 밖에는 getThumpableFor 가 고른 것(바리케이드가 있으면 바리케이드 먼저)을 부수고 다음 것을 다시 고른다.
 --   문은 setHealth(0) + Thump, 나머지는 Thump(30000).
 --   부서지는 울타리(BrokenFences, 바닐라 server/Items/BrokenFences.lua: 낮은 검은 철제·흰 나무·철망·
@@ -217,10 +220,10 @@ end
 --   부서진 스프라이트·잔해·옆 칸 손상·소리·전송까지 바닐라가 처리한다(BrokenFences.java:169).
 -- BentFences 의 휘기·무너뜨리기는 자체적으로 transmitUpdatedSprite/transmitRemoveItemFromSquare 한다.
 local DIRS = {
-    N = { dx = 0,  dy = -1, north = true,  iso = IsoDirections.N, edge = GridSquareEdgeFacingDirection.NORTH_SOUTH },
-    S = { dx = 0,  dy = 1,  north = true,  iso = IsoDirections.S, edge = GridSquareEdgeFacingDirection.NORTH_SOUTH },
-    E = { dx = 1,  dy = 0,  north = false, iso = IsoDirections.E, edge = GridSquareEdgeFacingDirection.EAST_WEST },
-    W = { dx = -1, dy = 0,  north = false, iso = IsoDirections.W, edge = GridSquareEdgeFacingDirection.EAST_WEST },
+    N = { name = "N", dx = 0,  dy = -1, north = true,  iso = IsoDirections.N, edge = GridSquareEdgeFacingDirection.NORTH_SOUTH },
+    S = { name = "S", dx = 0,  dy = 1,  north = true,  iso = IsoDirections.S, edge = GridSquareEdgeFacingDirection.NORTH_SOUTH },
+    E = { name = "E", dx = 1,  dy = 0,  north = false, iso = IsoDirections.E, edge = GridSquareEdgeFacingDirection.EAST_WEST },
+    W = { name = "W", dx = -1, dy = 0,  north = false, iso = IsoDirections.W, edge = GridSquareEdgeFacingDirection.EAST_WEST },
 }
 
 local function spriteOf(o)
@@ -279,7 +282,7 @@ local function topTarget(face, z)
     local cands = collect(face)
     for _, c in ipairs(cands) do
         if c:getObjectIndex() ~= -1 then
-            if bf:isBentObject(c) or bf:isUnbentObject(c, face.dir.edge) then
+            if bf:isUnbentObject(c, face.dir.edge) then   -- 기본~마지막 직전 단계. 다 무너진 것은 대상 아님
                 return c, cands
             end
             local t = c:getThumpableFor(z)
@@ -290,14 +293,22 @@ local function topTarget(face, z)
     return nil, cands
 end
 
+local OPPOSITE = { N = "S", S = "N", E = "W", W = "E" }
+
 local function destroyOne(t, z, dir)
     local bf = BentFences.getInstance()
-    if bf:isBentObject(t) then          -- 반쯤 휜 것은 두 조건 모두 참이라 먼저 본다
-        bf:smashFence(t, dir.iso)
-        return "smash-fence"
-    end
     if bf:isUnbentObject(t, dir.edge) then
+        local before = spriteOf(t)
         bf:bendFence(t, dir.iso)
+        if t:getObjectIndex() ~= -1 and spriteOf(t) == before then
+            -- 반대편에서 휜 울타리: 같은 방향 엔트리가 없어 그대로다. 휜 방향으로 마저 휜다
+            local back = DIRS[OPPOSITE[dir.name]]
+            bf:bendFence(t, back.iso)
+            if t:getObjectIndex() ~= -1 and spriteOf(t) == before then
+                return "bend-fence-stuck"
+            end
+            return "bend-fence-back"
+        end
         return "bend-fence"
     end
     if instanceof(t, "IsoDoor") then
@@ -350,7 +361,7 @@ local function breakObstacles(z, hx, hy, dirName)
         end
         broken = broken + 1
         done[#done + 1] = tostring(kind) .. ":" .. tostring(spr)
-        if kind == "bend-fence" or kind == "smash-fence" or kind == "break-fence" then break end   -- 울타리는 충돌 1번에 1단계
+        if string.sub(tostring(kind), 1, 10) == "bend-fence" or kind == "break-fence" then break end   -- 울타리는 충돌 1번에 1단계
         local nt = topTarget(face, z)
         if nt == t then
             print(LOG .. "break no progress obj=" .. tostring(spr) .. " kind=" .. tostring(kind))
@@ -380,9 +391,13 @@ end
 --   직접 destroy() 하고 부서지는 소리를 낸다(사용자 지시: 건축물도 즉시 파괴).
 local THUMP_FACES = { "N", "S", "E", "W" }
 
+-- getHealth 는 아래 타입에만 있다(B42 디컴파일 확인). 울타리 같은 일반 IsoObject 에 부르면 예외가 나고,
+-- pcall 로 잡아도 Kahlua 가 스택 트레이스를 로그에 덤프하므로 타입을 먼저 본다.
 local function hpOf(o)
-    local ok, v = pcall(function() return o:getHealth() end)
-    if ok then return v end
+    if instanceof(o, "IsoBarricade") or instanceof(o, "IsoDoor") or instanceof(o, "IsoThumpable")
+        or instanceof(o, "IsoWindow") then
+        return o:getHealth()
+    end
     return nil
 end
 
@@ -430,11 +445,14 @@ local function breakThumpTarget(face, t0, z)
             break
         end
         done[#done + 1] = tostring(kind)
+        if kind == "bend-fence-stuck" then break end          -- 휘기 진전 없음
         if t:getObjectIndex() == -1 then break end            -- 칸에서 빠짐(문·바리케이드·건축물)
         local nt = topTarget(face, z)
-        if nt ~= t then
-            if kind == "bend-fence" and nt then t = nt        -- 휘기만 했으면 이어서 무너뜨린다
-            else break end                                    -- 대상이 바뀜(창문 깨짐·다음 장애물) -> 끝
+        if string.sub(tostring(kind), 1, 10) == "bend-fence" then
+            -- 휜 울타리는 같은 오브젝트가 스프라이트만 바뀐다. 아직 대상이면 다음 단계, 아니면 다 무너진 것
+            if nt ~= t then break end
+        elseif nt ~= t then
+            break                                             -- 대상이 바뀜(창문 깨짐·다음 장애물) -> 끝
         else
             local h1 = hpOf(t)
             if h0 and h1 and h1 < h0 then
