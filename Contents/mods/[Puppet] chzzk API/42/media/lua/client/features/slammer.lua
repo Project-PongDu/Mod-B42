@@ -162,6 +162,22 @@ local function resumeVanilla(z)
     return raw, how
 end
 
+-- 밴시 포효(client/features/banshee.lua)가 같은 고정·해제를 쓴다.
+--   holdAI(z): 경로를 끊고 바닐라 무동작 상태(S.HOLD_STATE)로 바꾼다. 상태를 못 얻으면 false.
+--   resumeVanilla(z): 위 resumeVanilla 그대로 (해제 후 다시 쫓기 _pendingChase 는 아래 OnTick 이 처리).
+function S.holdAI(z)
+    local hs = z:tryGetAIState(S.HOLD_STATE)
+    if not hs then return false end
+    if z:getCurrentState() ~= hs then
+        local pfb = z:getPathFindBehavior2()
+        if pfb then pfb:cancel() end
+        z:setPath2(nil)
+        z:changeState(hs)
+    end
+    return true
+end
+S.resumeVanilla = resumeVanilla
+
 local function release(e, why)
     if not e.held then return end
     e.held = false

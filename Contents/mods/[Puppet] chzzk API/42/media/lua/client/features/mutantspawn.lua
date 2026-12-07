@@ -3,6 +3,7 @@ local _a = {}
 local zone   = require("utils/zone")
 local global = require("global")
 local aggro  = require("features/aggro")
+local banshee = require("features/banshee")
 
 -- 좀비별 로컬 상태(체력 스냅샷·비명 쿨다운·이름표·벽등반 큐)의 테이블 키.
 -- MP 는 onlineID 가 좀비마다 다르지만 싱글은 전부 -1 이다(서버에서만 발급:
@@ -28,9 +29,8 @@ end
 --  modData["PuppetMutant"/"PuppetMutantSender"/"PuppetMutantZid"] 는 적용기가 매 틱 아웃핏에서
 --  다시 채우는 클라 로컬 캐시일 뿐이다 (isTracer·이름표가 읽는다).
 --
---    밴시     : 스프린터. 타깃이 생기면 주기적으로 비명
---               (mutant_scream1/2 재생 + 표적 플레이어 위치에 반경 50 월드사운드).
---               플레이어를 표적으로 잡은 채 비명을 지르면 들은 좀비도 그 플레이어를 인지.
+--    밴시     : 느린 스프린터(전용 달리기 노드). 첫 발견·놓칠 때·죽을 때 비명 + 포효 모션,
+--               들은 좀비에게 표적 위치 전달. client/features/banshee.lua, shared/PongDuBanshee.lua.
 --               CDDA_ZombieFunction.Scream 이식.
 --    브루트   : 스프린터, 넉다운 면역(keepstand),
 --               공격 중 플레이어를 밀쳐냄(attackFromWindowsLunge).
@@ -103,11 +103,6 @@ local ENDMENT_KEYS = {
     "IGUI_mutant_endment_4", "IGUI_mutant_endment_5", "IGUI_mutant_endment_6",
     "IGUI_mutant_endment_7",
 }
-
--- 비명 쿨다운(ms, 실시간). CDDA는 인게임 5분(기본 낮길이 기준 실시간 ~12.5초)
--- 주기였는데, 인게임 분 카운터 동기화 기계장치 대신 실시간 쿨다운으로 단순화.
-local SCREAM_COOLDOWN_MS = 15000
-local _nextScream = {}   -- [onlineID] = 다음 비명 허용 시각(ms). 클라 로컬.
 
 -- 도네 발동 진입점 (rewardManager가 안전지대 대기까지 끝낸 뒤 호출).
 -- 종류를 클라에서 굴리고, 좌표와 함께 서버에 스폰 요청. [public name: .a]
@@ -275,6 +270,8 @@ local function initMutant(zombie, kind)
     zombie:setVariable("PuppetNoTrip", NO_TRIP_KIND[kind] == true)
     -- 슬래머 해머링 노드 조건. 다른 종류는 false 로 둬서 재사용된 좀비 객체에 남지 않게 한다.
     zombie:setVariable(SLAM.VAR_THUMP, kind == "slammer")
+    -- 밴시 느린 달리기·포효 노드 조건도 같은 이유로 다른 종류면 지운다
+    if kind ~= "banshee" then banshee.clearVars(zombie) end
     if kind == "brute" then
         -- 괴력(ZombieLore.Strength=1 스왑 + DoZombieStats)은 뺐다: B42 DoZombieStats 는
         -- strength == -1(최초 생성·재사용 리셋 직후)일 때만 근력을 정해 이 시점엔 효과가 없고,
@@ -423,138 +420,8 @@ function _a.restoreHealth(zombie, hp)
     _hpSnap[zkey(zombie)] = hp
 end
 
--- ── 밴시: 비명 (CDDA_ZombieFunction.Scream 이식) ─────────────────────────
--- playSound는 클라 로컬 렌더링이라 각 클라가 각자 재생 = 전원이 들림.
---
--- 월드사운드는 밴시가 아니라 표적 플레이어 좌표에 낸다 (2026-12-07 사용자 결정).
--- 밴시 자리에 내면 nudgeOnce 로 플레이어 쪽에 보낸 좀비가 곧바로 밴시 쪽으로 경로를
--- 다시 틀 수 있고, nudgeOnce 가 닿지 않는 가상 좀비(청크 밖)·이미 표적이 있는 좀비는
--- 밴시에게만 모였다. 표적 좌표에 내면 이들도 플레이어 쪽으로 간다. 대신 반경 50 의
--- 중심이 플레이어라서 밴시에게서 먼 좀비도 끌려온다(밴시 비명이 플레이어 주변에서
--- 울린 셈). 표적이 플레이어가 아니면 예전처럼 밴시 자리에 낸다.
---
--- 월드사운드(주변 좀비 유인)는 소스를 nil 로 낸다. 소스가 좀비면 WorldSound.init 이
--- sourceIsZombie=true 를 세우고(WorldSoundManager.java:615), 좀비는 그런 소리를 전부 무시한다:
---   실좀비 getSoundAttract -> 0 (:356), getBiggestSoundZomb(ignoreBySameType=true) 제외 (:317),
---   가상 좀비 ZombiePopulationManager.addWorldSound 제외 (:493).
--- 예전엔 addSound(zombie, ...) 라 비명이 아무 좀비도 끌지 못했다 (B41 도 init 이 같다).
---
--- 월드사운드는 소유 클라 한 곳에서만 낸다. MP 클라 addSound 는 서버로 올라가고
--- (GameClient.sendWorldSound) 서버가 가상 좀비에 적용한 뒤 범위 안 다른 클라에 중계한다
--- (WorldSoundPacket.processServer) -> 한 번이면 전원의 좀비가 듣는다. 모든 클라가 내면
--- 접속자 수만큼 중복 중계된다. 반경 50 이상이어야 가상 좀비(청크 밖 인구)도 끈다.
---
--- 표적 위치 전달: 밴시가 플레이어를 표적으로 잡은 채 비명을 지르면, 비명을
--- 들은 좀비에게 "그 순간의" 플레이어 위치를 한 번 알린다 (aggro.nudgeOnce):
---   모두      = pathToSound 로 비명 시점의 플레이어 좌표로 유인
---   18타일 이내 = 추가로 spotted(target,false) 비강제 스팟 → 성공하면 엔진 추격 인계
--- 비명마다 1회뿐이다. 예전엔 어그로 창(16초)이 2초마다 플레이어 현재 좌표로 다시
--- 유인해 좀비 무리가 2초 주기로 돌아보며 경로를 갈아탔다 (2026-10-29 실측 로그
--- "pulse lured=100" 2초 간격).
--- 좀비는 소유 클라 권한이라 각 클라가 자기 소유 좀비만 고른다. 원격 밴시의
--- 표적도 ZombiePacket.target 으로 동기화되므로 비소유 클라도 표적을 안다 →
--- 전달은 월드사운드와 달리 모든 클라에서 돈다(서버 패킷 추가 없음).
-local SCREAM_RADIUS = 50
-local SCREAM_VOLUME = 50
-
--- 비명 청각 판정: WorldSoundManager.getSoundAttract(B42.21 :347) 재현.
--- 3D 거리(z 는 3배 가중) <= 반경 x 좀비별 청각 배율(착용 장비·날씨 포함),
--- 방이 다르면 x1.2, 한쪽이 실외면 추가 x1.4 감쇠 후 1 미만이면 들은 것.
-local function heardScream(z, sx, sy, sz, sq0, wsm)
-    local mult = 1.0
-    pcall(function() mult = wsm:getHearingMultiplier(z) end)
-    local r = SCREAM_RADIUS * mult
-    local dx = z:getX() - sx
-    local dy = z:getY() - sy
-    local dz = (z:getZ() - sz) * 3.0
-    local f = (dx * dx + dy * dy + dz * dz) / (r * r)
-    if f > 1 then return false end
-    local sq1 = z:getCurrentSquare()
-    if sq0 and sq1 then
-        local r0 = sq0:getRoom()
-        local r1 = sq1:getRoom()
-        if r0 ~= r1 then
-            f = f * 1.2
-            if r0 == nil or r1 == nil then f = f * 1.4 end
-        end
-    end
-    return f < 1
-end
-
--- 비명을 들은 자기 소유 좀비 목록.
--- 제외: 밴시 본인, 이미 표적이 있는 좀비(다른 대상을 쫓는 중), 원격 좀비,
--- 죽은척(fakeDead)/무력화(useless) 좀비.
-local function collectScreamListeners(banshee)
-    local list = {}
-    local cell = getCell()
-    local zlist = cell and cell:getZombieList()
-    if not zlist then return list end
-    local wsm = getWorldSoundManager()
-    local sx = math.floor(banshee:getX())
-    local sy = math.floor(banshee:getY())
-    local sz = math.floor(banshee:getZ())
-    local sq0 = banshee:getCurrentSquare()
-    for i = 0, zlist:size() - 1 do
-        local z = zlist:get(i)
-        if z and z ~= banshee and not z:isDead() and z:getTarget() == nil
-            and not z:isFakeDead() and not z:isUseless() then
-            local remote = false
-            pcall(function() remote = PongDuZombieId.IsRemote(z) end)
-            if not remote and heardScream(z, sx, sy, sz, sq0, wsm) then
-                list[#list + 1] = z
-            end
-        end
-    end
-    return list
-end
-
--- 표적 위치 전달 본체 (MP·SP 공통, 비명마다 1회).
-local function propagateScreamTarget(banshee, target)
-    local szid = banshee:getOnlineID()
-    if not instanceof(target, "IsoPlayer") or target:isDead() then
-        print("[PuppetMutant] scream zid=" .. tostring(szid) .. " target=non-player, no propagation")
-        return
-    end
-    local ok, list = pcall(collectScreamListeners, banshee)
-    if not ok then
-        print("[PuppetMutant] scream listener scan error: " .. tostring(list))
-        return
-    end
-    local nS, nL = 0, 0
-    for i = 1, #list do
-        local r = aggro.nudgeOnce(list[i], target)
-        if r == "spotted" then nS = nS + 1 elseif r == "lure" then nL = nL + 1 end
-    end
-    print("[PuppetMutant] scream propagate zid=" .. tostring(szid)
-        .. " targetPid=" .. tostring(target:getOnlineID())
-        .. " heard=" .. tostring(#list) .. " spotted=" .. tostring(nS) .. " lureOnly=" .. tostring(nL))
-end
-
-local function updateBanshee(zombie)
-    local target = zombie:getTarget()
-    if not target then return end
-    local zid = zkey(zombie)
-    local now = getTimestampMs()
-    if _nextScream[zid] and now < _nextScream[zid] then return end
-    _nextScream[zid] = now + SCREAM_COOLDOWN_MS
-    local player = getPlayer()
-    if player and not player:hasTrait(CharacterTrait.DEAF) then
-        zombie:playSound("mutant_scream" .. tostring(ZombRand(2) + 1))
-    end
-    propagateScreamTarget(zombie, target)
-    if isClient() and zombie:isRemoteZombie() then return end
-    local soundAt = "banshee"
-    local src = zombie
-    if instanceof(target, "IsoPlayer") and not target:isDead() then
-        soundAt = "target"
-        src = target
-    end
-    addSound(nil, src:getX(), src:getY(), src:getZ(), SCREAM_RADIUS, SCREAM_VOLUME)
-    print("[PuppetMutant] scream zid=" .. tostring(zombie:getOnlineID())
-        .. " soundAt=" .. soundAt
-        .. " at " .. tostring(math.floor(src:getX())) .. "," .. tostring(math.floor(src:getY()))
-        .. " radius=" .. tostring(SCREAM_RADIUS))
-end
+-- ── 밴시: 비명·포효·느린 달리기 ─────────────────────────────────────────────
+-- client/features/banshee.lua 로 옮겼다 (2026-12-07). 규칙은 shared/PongDuBanshee.lua 머리 주석.
 
 -- ── 브루트: 넉다운 면역 + 밀치기 (keepstand + Push 이식) ─────────────────────
 -- attackFromWindowsLunge는 플레이어 객체를 직접 밀쳐내므로 로컬 플레이어에게만
@@ -3157,7 +3024,7 @@ local function applyMutant(zombie)
     applyFixedSkin(zombie, kind, md)
     if NO_TRIP_KIND[kind] then logTripOnce(zombie, kind) end
     if kind == "banshee" then
-        updateBanshee(zombie)
+        banshee.update(zombie)
     elseif kind == "brute" then
         updateBrute(zombie)
     elseif kind == "roach" then
@@ -3182,7 +3049,6 @@ Events.OnZombieDead.Add(function(zombie)
     end
     local k = zkey(zombie)
     _slamThumpLogged[k] = nil
-    _nextScream[k] = nil
     _tripSeen[k] = nil
     _hpSnap[k] = nil                 -- 이름표(_showTags)는 renderTags 가 사망 시 스스로 지운다
 end)
