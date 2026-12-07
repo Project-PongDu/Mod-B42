@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 밴시 포효 근접 귀막기 (client/features/banshee.lua roarHit). 목 아래(머리·양팔)와 소품 뼈를 덮는다.
+<!-- 밴시 포효 근접 귀막기 (client/features/banshee.lua roarHit). 허리 위(Bip01_Spine1 아래: 가슴·목·머리·양팔)와 소품 뼈를 덮는다.
+     (2026-12-08) 대기·걷기 모두 믹사모 원본처럼 몸통째 숙이고 흔들리게 Neck → Spine1 로 넓혔다. 원본 클립의 숙임은 대부분
+     Bip01_Spine 에 있지만 PZ 뼈대는 허벅지가 Spine 의 자식이라 Spine 을 덮으면 다리가 같이 돈다. 그래서 클립에서
+     Spine 굽힘을 Spine1 로 옮겨 굳혔다(Spine 채널은 대기·걷기 평균 Spine 값으로 고정, 전신 재생 시 가슴 자세는 원본과 같음).
+     측정(클립 1.6초 자세, 앞숙임): 대기 몸통 22°·머리 71°, 걷기 24°·71° / 믹사모 원본 21°·69°.
      조건: RightHandMask = PongDuEarCover. 바닐라는 손에 든 물건(가방·손전등·우산)의 상체 마스크로 이 변수를 쓰고,
      maskingleft/right 는 idle·movement·run·strafe 에서 부분 상태로 얹히므로 하체는 걷기·달리기를 그대로 한다.
      2초 뒤 Lua 가 변수를 비우고 resetModelNextFrame 으로 들고 있던 물건의 원래 마스크를 되살린다.
@@ -24,7 +28,7 @@
 		<includeDescendants>false</includeDescendants>
 	</m_SubStateBoneWeights>
 	<m_SubStateBoneWeights>
-		<boneName>Bip01_Neck</boneName>
+		<boneName>Bip01_Spine1</boneName>
 	</m_SubStateBoneWeights>
 	<m_SubStateBoneWeights>
 		<boneName>Bip01_Prop1</boneName>

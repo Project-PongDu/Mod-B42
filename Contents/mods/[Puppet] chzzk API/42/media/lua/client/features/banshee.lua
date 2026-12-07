@@ -190,7 +190,8 @@ local function hitPlayer(p, z, why, d)
     end
     print(LOG .. "roar hit zid=" .. tostring(z:getOnlineID()) .. " why=" .. tostring(why)
         .. " player=" .. tostring(p:getUsername()) .. " local=" .. tostring(e.localP)
-        .. string.format(" dist=%.1f", d) .. " fresh=" .. tostring(fresh))
+        .. string.format(" dist=%.1f", d) .. " fresh=" .. tostring(fresh)
+        .. " moving=" .. tostring(p:getVariableBoolean("ismoving")))
 end
 
 -- 이 클라가 아는 플레이어 (MP 클라: 접속자 목록, SP: 자기 자신)
