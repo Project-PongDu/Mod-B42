@@ -9,7 +9,8 @@
 --             거리를 일정하게 유지하며 도망치면 flee 가 안 걸리던 구멍 메우기). 어떤 비명이든 지르면 기준점을 다시 잡는다
 --     death : 죽을 때 (하스스톤 죽음의 메아리처럼, 쿨다운 무시)
 --   근접(공격 중이거나 NEAR_DIST 칸 이내)·쓰러짐 중에는 spot/flee/chase 를 지르지 않는다.
---   비명 = 소리(mutant_scream1/2) + 들은 좀비에게 표적 위치 전달(aggro.nudgeOnce) + 표적 좌표에 월드사운드.
+--   비명 = 소리(mutant_scream1/2) + 들은 좀비에게 표적 위치 전달(aggro.nudgeOnce) + 표적 좌표에 월드사운드
+--          + 근처 플레이어 포효 피해(전력질주 불가·통증·귀막기, 아래 HIT_* 상수).
 --   포효 모션(전용 클립 Zombie_PongDuBanshee_Roar, AnimSets/zombie/*/PongDuBanshee_Roar.xml)은 고정 가능한
 --   애니메이션 상태(HOLD_STATES)일 때만 하고, 그동안 소유 클라가 제자리에 고정한다. 경로탐색(pathfind) 등
 --   다른 상태면 모션 없이 소리·전달만 한다(움직이면서 제자리 클립을 틀면 미끄러진다).
@@ -68,6 +69,20 @@ B.HOLD_STATES = { walktoward = true, lunge = true, idle = true, ["face-target"] 
 
 -- 서버 중계 최소 간격 (같은 좀비, 지연 흔들림 허용)
 B.RELAY_MIN_GAP_MS = 4000
+
+-- 포효 근접 피해 (2026-12-07 사용자 결정): 비명(단말마 포함)을 지른 순간 밴시에서 HIT_RADIUS 칸 안·같은 층의 플레이어는
+--   HIT_MS 동안 전력질주 불가(setAllowSprint(false) + 바닐라 CantSprint 무들), 통증을 HIT_PAIN 으로 올리고,
+--   상체만 귀를 막는다(AnimSets/player/maskingright|maskingleft/PongDuEarCover.xml). 걷기·달리기(조깅)는 된다.
+--   판정은 비명을 재생하는 각 클라가 자기 화면의 밴시 위치로 한다(소유 클라는 직접, 나머지는 서버 중계 Scream 수신 시).
+--   통증은 서버 권위라 맞은 클라가 RoarPain 을 보내고 서버가 다시 넣어 syncPlayerStats 로 내려준다.
+--   통증 유지: 바닐라 BodyDamage.Update 는 painEffect 가 0 이면 통증을 부상 합계로 바로 되돌리고(:2357~2368),
+--   0 보다 크면 30FPS 프레임당 0.0233 씩만 깎는다(:2353). HIT_PAIN_EFFECT(30FPS 프레임 수)만큼 100 근처로 버틴다.
+B.HIT_RADIUS      = 3
+B.HIT_MS          = 2000
+B.HIT_PAIN        = 100
+B.HIT_PAIN_EFFECT = 60      -- 30FPS 기준 2초
+B.HIT_ON_DEATH    = true    -- 단말마에도 적용
+B.EAR_MASK        = "PongDuEarCover"   -- RightHandMask/LeftHandMask 값 = 귀막기 노드 조건
 
 function B.log(msg)
     print("[PongDu][Banshee] " .. msg)

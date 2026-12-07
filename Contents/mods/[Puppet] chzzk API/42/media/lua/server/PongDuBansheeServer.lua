@@ -37,6 +37,31 @@ Events.OnClientCommand.Add(function(module, command, player, args)
         .. " motion=" .. tostring(args["motion"]) .. " from=" .. who .. " to=" .. tostring(sent))
 end)
 
+-- 포효 근접 통증: 맞은 클라 -> 서버 RoarPain {}. 판정은 클라(client/features/banshee.lua roarHit)가 했다.
+-- 통증은 서버 권위라 서버에서 다시 넣고 그 플레이어에게 내려준다. painEffect 를 같이 걸어야
+-- BodyDamage.Update 가 다음 틱에 부상 합계로 되돌리지 않는다(shared HIT_PAIN_EFFECT 주석).
+-- 보낸 사람 자신에게만 불리한 명령이라 따로 검증하지 않는다.
+local _painMask = nil
+local function painMask()
+    if _painMask == nil then
+        local ok, v = pcall(function() return SyncPlayerStatsPacket.getBitMaskForStat(CharacterStat.PAIN) end)
+        _painMask = (ok and v) or 0
+        if not ok then B.log("pain mask lookup failed: " .. tostring(v)) end
+    end
+    return _painMask
+end
+Events.OnClientCommand.Add(function(module, command, player, args)
+    if module ~= B.NET or command ~= "RoarPain" then return end
+    if not player or player:isDead() then return end
+    local before = player:getStats():get(CharacterStat.PAIN)
+    player:getStats():set(CharacterStat.PAIN, B.HIT_PAIN)
+    player:setPainEffect(B.HIT_PAIN_EFFECT)
+    local mask = painMask()
+    if mask ~= 0 then syncPlayerStats(player, mask) end
+    B.log("RoarPain player=" .. tostring(player:getUsername()) .. string.format(" pain %.1f -> %.1f", before, B.HIT_PAIN)
+        .. " mask=" .. tostring(mask))
+end)
+
 -- 단말마 월드사운드: 표적 플레이어가 있으면 그 좌표, 없으면 죽은 자리. 소리 재생은 각 클라(banshee.lua).
 Events.OnZombieDead.Add(function(z)
     if not B.isBanshee(z) then return end

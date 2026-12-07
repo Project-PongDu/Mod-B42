@@ -4,6 +4,7 @@
 --                 느린 달리기 변수 세우기, 포효 진행, (소유 클라만) 비명 트리거 판단.
 --   OnServerCommand Scream : 다른 클라가 소유한 밴시의 비명을 이 클라에서 재생(소리·모션·전달).
 --   OnZombieDead : 단말마 소리(모든 클라), SP 면 월드사운드까지.
+--   roarHit      : 비명마다 근처 플레이어에 전력질주 불가·통증·귀막기 (doScream·단말마에서, OnTick 으로 2초 뒤 해제).
 require "PongDuBanshee"
 require "PongDuSlammer"
 local B     = PongDuBanshee
@@ -145,6 +146,125 @@ local function worldSound(z, target, why)
         .. " at=" .. at .. " " .. tostring(x) .. "," .. tostring(y) .. " radius=" .. tostring(B.SCREAM_RADIUS))
 end
 
+-- ── 포효 근접 피해 (전력질주 불가·통증·귀막기) ─────────────────────────────────
+-- 규칙은 shared/PongDuBanshee.lua HIT_* 주석. 비명을 재생하는 클라마다 자기 화면의 밴시 위치로 판정한다.
+-- 귀막기 모션은 이 클라가 아는 플레이어 전부(로컬 + 원격)에 걸고(애니 변수는 클라마다 따로라서),
+-- 전력질주 불가·통증은 이 클라의 로컬 플레이어에게만 건다.
+-- 귀막기 = RightHandMask/LeftHandMask 에 EAR_MASK. 바닐라 손 물건 마스크 변수라 장비를 바꾸면 엔진이 지우므로
+-- 유지 중엔 매 틱 다시 세우고, 끝나면 비운 뒤 resetModelNextFrame 으로 들고 있던 물건 마스크를 엔진이 되살리게 한다.
+local _hit = {}   -- [IsoPlayer] = { untilMs, localP, restoreSprint }
+
+local function setEarMask(p, v)
+    p:setVariable("RightHandMask", v)
+    p:setVariable("LeftHandMask", v)
+end
+
+local function applyPain(p)
+    p:getStats():set(CharacterStat.PAIN, B.HIT_PAIN)
+    p:setPainEffect(B.HIT_PAIN_EFFECT)
+    if isClient() then
+        sendClientCommand(B.NET, "RoarPain", {})   -- 서버 권위 값도 올린다 (server/PongDuBansheeServer.lua)
+    end
+end
+
+local function hitPlayer(p, z, why, d)
+    local now = getTimestampMs()
+    local e = _hit[p]
+    local fresh = e == nil
+    if fresh then
+        e = { localP = p:isLocalPlayer() }
+        _hit[p] = e
+        -- 다른 코드(튜토리얼 등)가 이미 막아 둔 전력질주는 끝날 때 풀지 않는다
+        e.restoreSprint = e.localP and p:isAllowSprint()
+    end
+    e.untilMs = now + B.HIT_MS
+    setEarMask(p, B.EAR_MASK)
+    if e.localP then
+        p:setAllowSprint(false)
+        p:setMoodleCantSprint(true)
+        applyPain(p)
+    end
+    print(LOG .. "roar hit zid=" .. tostring(z:getOnlineID()) .. " why=" .. tostring(why)
+        .. " player=" .. tostring(p:getUsername()) .. " local=" .. tostring(e.localP)
+        .. string.format(" dist=%.1f", d) .. " fresh=" .. tostring(fresh))
+end
+
+-- 이 클라가 아는 플레이어 (MP 클라: 접속자 목록, SP: 자기 자신)
+local function knownPlayers()
+    local list, seen = {}, {}
+    local function add(p)
+        if p and not seen[p] and not p:isDead() then
+            seen[p] = true
+            list[#list + 1] = p
+        end
+    end
+    local op = getOnlinePlayers()
+    if op then
+        for i = 0, op:size() - 1 do add(op:get(i)) end
+    end
+    add(getPlayer())
+    return list
+end
+
+local function roarHit(z, why)
+    if why == "death" and not B.HIT_ON_DEATH then return end
+    local zx, zy, zz = z:getX(), z:getY(), math.floor(z:getZ())
+    local r2 = B.HIT_RADIUS * B.HIT_RADIUS
+    local players = knownPlayers()
+    for i = 1, #players do
+        local p = players[i]
+        if math.floor(p:getZ()) == zz then
+            local dx, dy = p:getX() - zx, p:getY() - zy
+            local d2 = dx * dx + dy * dy
+            if d2 <= r2 then
+                local ok, err = pcall(hitPlayer, p, z, why, math.sqrt(d2))
+                if not ok then print(LOG .. "roar hit error: " .. tostring(err)) end
+            end
+        end
+    end
+end
+
+local function hitEnd(p, e, why)
+    setEarMask(p, "")
+    p:resetModelNextFrame()
+    if e.localP then
+        if e.restoreSprint then p:setAllowSprint(true) end
+        p:setMoodleCantSprint(false)
+    end
+    print(LOG .. "roar hit end player=" .. tostring(p:getUsername()) .. " why=" .. why
+        .. " sprintRestored=" .. tostring(e.restoreSprint == true))
+end
+
+local function hitTick()
+    local now = getTimestampMs()
+    local done = nil
+    for p, e in pairs(_hit) do
+        if p:isDead() or now >= e.untilMs then
+            done = done or {}
+            done[#done + 1] = p
+        else
+            if p:getVariableString("RightHandMask") ~= B.EAR_MASK
+                or p:getVariableString("LeftHandMask") ~= B.EAR_MASK then
+                setEarMask(p, B.EAR_MASK)
+            end
+            if e.localP then
+                if p:isAllowSprint() then p:setAllowSprint(false) end
+                p:setMoodleCantSprint(true)   -- 바닐라 무들 타이머(300 업데이트)가 먼저 끄지 않게 계속 세운다
+            end
+        end
+    end
+    if done then
+        for i = 1, #done do
+            local p = done[i]
+            local e = _hit[p]
+            _hit[p] = nil
+            local ok, err = pcall(hitEnd, p, e, p:isDead() and "dead" or "timeout")
+            if not ok then print(LOG .. "roar hit end error: " .. tostring(err)) end
+        end
+    end
+end
+Events.OnTick.Add(hitTick)
+
 -- ── 포효 모션 ────────────────────────────────────────────────────────────────
 local function faceTo(z, t)
     local dx, dy = t:getX() - z:getX(), t:getY() - z:getY()
@@ -214,6 +334,7 @@ end
 local function doScream(z, why, target, motion, owner)
     playScream(z)
     if motion then startRoar(z, target) end
+    roarHit(z, why)
     propagate(z, target, why)
     if owner then worldSound(z, target, why) end
     print(LOG .. "scream zid=" .. tostring(z:getOnlineID()) .. " why=" .. tostring(why)
@@ -341,6 +462,7 @@ Events.OnZombieDead.Add(function(z)
     _roar[k] = nil
     local t = playerTarget(z)
     playScream(z)
+    roarHit(z, "death")
     propagate(z, t, "death")
     if not isClient() and not isServer() then
         worldSound(z, t, "death")   -- SP. MP 는 서버(PongDuBansheeServer.lua)가 낸다

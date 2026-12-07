@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 밴시 포효 근접 귀막기 (client/features/banshee.lua roarHit). 목 아래(머리·양팔)와 소품 뼈를 덮는다.
+     조건: RightHandMask = PongDuEarCover. 바닐라는 손에 든 물건(가방·손전등·우산)의 상체 마스크로 이 변수를 쓰고,
+     maskingleft/right 는 idle·movement·run·strafe 에서 부분 상태로 얹히므로 하체는 걷기·달리기를 그대로 한다.
+     2초 뒤 Lua 가 변수를 비우고 resetModelNextFrame 으로 들고 있던 물건의 원래 마스크를 되살린다.
+     클립 Bob_PongDuEarCover(2.8초): 믹사모 Running Tired 숨 고르기 부분을 PZ 뼈대로 옮기고 손바닥을 귀에 붙인 것.
+     1.3배속이라 약 0.6초에 손이 귀에 닿고 2.15초에 끝난다(비반복, 끝 자세 유지). 소품 뼈(Prop1/2)는 손을 따라간다. -->
+<animNode>
+	<m_Name>PongDuEarCoverR</m_Name>
+	<m_Priority>10</m_Priority>
+	<m_ConditionPriority>10</m_ConditionPriority>
+	<m_AnimName>Bob_PongDuEarCover</m_AnimName>
+	<m_Looped>false</m_Looped>
+	<m_BlendTime>0.20</m_BlendTime>
+	<m_SpeedScale>1.30</m_SpeedScale>
+	<m_Conditions>
+		<m_Name>RightHandMask</m_Name>
+		<m_Type>STRING</m_Type>
+		<m_Value>PongDuEarCover</m_Value>
+	</m_Conditions>
+	<m_SubStateBoneWeights>
+		<boneName>Bip01</boneName>
+		<weight>0.00</weight>
+		<includeDescendants>false</includeDescendants>
+	</m_SubStateBoneWeights>
+	<m_SubStateBoneWeights>
+		<boneName>Bip01_Neck</boneName>
+	</m_SubStateBoneWeights>
+	<m_SubStateBoneWeights>
+		<boneName>Bip01_Prop1</boneName>
+	</m_SubStateBoneWeights>
+	<m_SubStateBoneWeights>
+		<boneName>Bip01_Prop2</boneName>
+	</m_SubStateBoneWeights>
+</animNode>
