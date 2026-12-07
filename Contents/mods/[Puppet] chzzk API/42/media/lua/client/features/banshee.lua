@@ -4,7 +4,7 @@
 --                 느린 달리기 변수 세우기, 포효 진행, (소유 클라만) 비명 트리거 판단.
 --   OnServerCommand Scream : 다른 클라가 소유한 밴시의 비명을 이 클라에서 재생(소리·모션·전달).
 --   OnZombieDead : 단말마 소리(모든 클라), SP 면 월드사운드까지.
---   roarHit      : 비명마다 근처 플레이어에 전력질주 불가·통증·귀막기 (doScream·단말마에서, OnTick 으로 2초 뒤 해제).
+--   roarHit      : 비명마다 근처 플레이어에 달리기·전력질주 불가·통증·귀막기 (doScream·단말마에서, OnTick 으로 2초 뒤 해제).
 require "PongDuBanshee"
 require "PongDuSlammer"
 local B     = PongDuBanshee
@@ -146,13 +146,15 @@ local function worldSound(z, target, why)
         .. " at=" .. at .. " " .. tostring(x) .. "," .. tostring(y) .. " radius=" .. tostring(B.SCREAM_RADIUS))
 end
 
--- ── 포효 근접 피해 (전력질주 불가·통증·귀막기) ─────────────────────────────────
+-- ── 포효 근접 피해 (달리기·전력질주 불가·통증·귀막기) ─────────────────────────────────
 -- 규칙은 shared/PongDuBanshee.lua HIT_* 주석. 비명을 재생하는 클라마다 자기 화면의 밴시 위치로 판정한다.
 -- 귀막기 모션은 이 클라가 아는 플레이어 전부(로컬 + 원격)에 걸고(애니 변수는 클라마다 따로라서),
--- 전력질주 불가·통증은 이 클라의 로컬 플레이어에게만 건다.
+-- 달리기·전력질주 불가·통증은 이 클라의 로컬 플레이어에게만 건다.
+-- 달리기(allowRun)와 전력질주(allowSprint)는 엔진에서 따로 막힌다: 키보드 기본 설정의 Alt 전력질주는
+-- 달리기 키를 거치지 않으므로(IsoPlayer.UpdateInputState) 둘 다 끈다.
 -- 귀막기 = RightHandMask/LeftHandMask 에 EAR_MASK. 바닐라 손 물건 마스크 변수라 장비를 바꾸면 엔진이 지우므로
 -- 유지 중엔 매 틱 다시 세우고, 끝나면 비운 뒤 resetModelNextFrame 으로 들고 있던 물건 마스크를 엔진이 되살리게 한다.
-local _hit = {}   -- [IsoPlayer] = { untilMs, localP, restoreSprint }
+local _hit = {}   -- [IsoPlayer] = { untilMs, localP, restoreSprint, restoreRun }
 
 local function setEarMask(p, v)
     p:setVariable("RightHandMask", v)
@@ -174,13 +176,15 @@ local function hitPlayer(p, z, why, d)
     if fresh then
         e = { localP = p:isLocalPlayer() }
         _hit[p] = e
-        -- 다른 코드(튜토리얼 등)가 이미 막아 둔 전력질주는 끝날 때 풀지 않는다
+        -- 다른 코드(튜토리얼 등)가 이미 막아 둔 달리기·전력질주는 끝날 때 풀지 않는다
         e.restoreSprint = e.localP and p:isAllowSprint()
+        e.restoreRun = e.localP and p:isAllowRun()
     end
     e.untilMs = now + B.HIT_MS
     setEarMask(p, B.EAR_MASK)
     if e.localP then
         p:setAllowSprint(false)
+        p:setAllowRun(false)
         p:setMoodleCantSprint(true)
         applyPain(p)
     end
@@ -229,10 +233,12 @@ local function hitEnd(p, e, why)
     p:resetModelNextFrame()
     if e.localP then
         if e.restoreSprint then p:setAllowSprint(true) end
+        if e.restoreRun then p:setAllowRun(true) end
         p:setMoodleCantSprint(false)
     end
     print(LOG .. "roar hit end player=" .. tostring(p:getUsername()) .. " why=" .. why
-        .. " sprintRestored=" .. tostring(e.restoreSprint == true))
+        .. " sprintRestored=" .. tostring(e.restoreSprint == true)
+        .. " runRestored=" .. tostring(e.restoreRun == true))
 end
 
 local function hitTick()
@@ -249,6 +255,7 @@ local function hitTick()
             end
             if e.localP then
                 if p:isAllowSprint() then p:setAllowSprint(false) end
+                if p:isAllowRun() then p:setAllowRun(false) end
                 p:setMoodleCantSprint(true)   -- 바닐라 무들 타이머(300 업데이트)가 먼저 끄지 않게 계속 세운다
             end
         end
