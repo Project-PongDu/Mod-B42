@@ -47,4 +47,20 @@ module Base
         }
     }
 
+    /* Slammer hammering shout: vanilla male melee grunt (JL_MalePlayer_MeleeHeavySlow_06) cross-synthesized with the charge-warn roar, pitched down. 0.90 s, peak at 0.15 s, peak -6 dB */
+    sound PongDuSlammer_ThumpShout
+    {
+        category = Zombie,
+        is3D = true,
+        maxInstancesPerEmitter = 1,
+
+        clip
+        {
+            file = media/sound/PongDuSlammer_ThumpShout.ogg,
+            volume = 1.0,
+            distanceMin = 2,
+            distanceMax = 80,
+        }
+    }
+
 }

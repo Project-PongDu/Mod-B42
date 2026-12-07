@@ -669,7 +669,7 @@ end)
 --     thump 대상으로 세워도 ThumpState.isThumpTargetValid 에서 바로 빠진다.
 --   그래서 부딪히기 전에(LOOK_DIST 안) 이 클라의 울타리 사본에 setMovedThumpable(true) 를 켜서
 --   getThumpableFor 가 자기 자신을 주게 하고 setThumpTarget 한다. bthump 가 참이 되어 thump 상태로 가고
---   해머링 클립이 돈다. 즉시 파괴(1/3)는 소유 클라 ThumpHit 보고를 받은 서버(server/PongDuSlammerServer.lua)가 하고,
+--   해머링 클립이 돈다. 즉시 파괴(확정)는 소유 클라 ThumpHit 보고를 받은 서버(server/PongDuSlammerServer.lua)가 하고,
 --   서버 topTarget 은 BrokenFences/BentFences 울타리를 getThumpableFor 와 무관하게 고르므로 서버 쪽 변경은 없다.
 --   대상: BrokenFences·BentFences 에 등록된 맵 울타리만. 그 밖의 낮은 담(벽돌 등)은 바닐라대로 넘는다.
 --     플레이어가 지은 낮은 울타리(IsoThumpable)는 getThumpableFor 가 걷는 좀비에게 무조건 nil 이고
@@ -745,7 +745,7 @@ end
 
 -- ── 해머링 타격 보고·꼬리 클립 ───────────────────────────────────────────────────
 -- 타격 보고 (소유 클라): thump 상태에 들어간 순간 해머링 노드(PongDuSlammer_Thump.xml)가 클립을 0프레임부터 튼다.
---   그 시각 + S.THUMP_HIT_MS 에 첫 ThumpHit, 그 뒤 S.THUMP_PERIOD_MS 마다 보낸다. 서버가 받는 즉시 1/3 을 굴린다.
+--   그 시각 + S.THUMP_HIT_MS 에 첫 ThumpHit, 그 뒤 S.THUMP_PERIOD_MS 마다 보낸다. 서버가 받는 즉시 부순다.
 --   ThumpFrame 이벤트는 Lua 로 받을 수 없어(ThumpState 안에서만 센다) 같은 시각을 이 클라 시계로 잰다.
 --   돌진 단계 중 thump(Sprint/Recovery 노드가 덮음)는 해머링이 아니므로 보내지 않는다.
 -- 꼬리 클립 (모든 클라): 서버 ThumpBroken 을 받으면 S.VAR_THUMP_TAIL 을 S.THUMP_TAIL_MS 동안 세운다.
@@ -853,6 +853,34 @@ end
 
 Events.OnTick.Add(tailTick)
 
+-- 기합 (모든 클라): 해머링 클립은 thump 진입 순간 0프레임부터 돌므로, 같은 시계로 내려칠 때마다 기합을 낸다.
+--   첫 기합 = 진입 + S.THUMP_HIT_MS - S.THUMP_SHOUT_LEAD_MS (소리 최대가 주먹이 닿는 순간), 이후 S.THUMP_PERIOD_MS 마다.
+--   비소유 클라도 자기 화면의 thump 상태(소유 클라 상태를 따라감)에서 클립이 시작되므로 자기 시계로 맞춘다.
+--   돌진 단계 중 thump 는 해머링이 아니므로 내지 않는다. 바닐라 좀비 울음은 그 순간 끈다(warn 예고음과 같은 방식).
+local _shout = {}   -- [IsoZombie] = { t0, nextMs, n }
+
+function S.clientThumpShoutUpdate(z)
+    if z:isDead() then _shout[z] = nil return end
+    local tnow = getTimestampMs()
+    local state = S.normState(z:getCurrentActionContextStateName())
+    local ph = z:getVariableString(S.VAR_PHASE)
+    local charging = ph ~= nil and ph ~= "" and ph ~= PH.NONE
+    if state ~= "thump" or charging then _shout[z] = nil return end
+    local s = _shout[z]
+    if not s then
+        _shout[z] = { t0 = tnow, nextMs = tnow + S.THUMP_HIT_MS - S.THUMP_SHOUT_LEAD_MS, n = 0 }
+        return
+    end
+    if tnow < s.nextMs then return end
+    s.n = s.n + 1
+    s.nextMs = s.nextMs + S.THUMP_PERIOD_MS
+    if s.nextMs <= tnow then s.nextMs = tnow + S.THUMP_PERIOD_MS end
+    muteVanillaVocal(z)
+    local ok, h = pcall(function() return z:getEmitter():playVocals(S.THUMP_SHOUT_SOUND) end)
+    print(LOG .. "thump shout zid=" .. tostring(z:getOnlineID()) .. " n=" .. s.n .. " at=" .. tostring(tnow - s.t0)
+        .. "ms owner=" .. tostring(isOwner(z)) .. " ok=" .. tostring(ok) .. " h=" .. tostring(h))
+end
+
 local function unflagFor(z, tnow, force)
     for o, f in pairs(_flag) do
         if f.z == z and (force or tnow - f.t >= UNFLAG_MS) then
@@ -949,6 +977,7 @@ Events.OnZombieDead.Add(function(zombie)
     _stuck[zombie] = nil
     _thumpClock[zombie] = nil
     _tail[zombie] = nil
+    _shout[zombie] = nil
     for k, e in pairs(_act) do
         if e.z == zombie then _act[k] = nil end
     end

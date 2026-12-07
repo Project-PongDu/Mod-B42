@@ -93,11 +93,11 @@ S.WARN_SOUND = "PongDuSlammer_ChargeWarn"
 -- 문 두드리기(thump) 전용 해머링 (AnimSets/zombie/thump/PongDuSlammer_Thump.xml, anims_X/Zombie/Zombie_PongDuSlammer_ZAttack.x).
 --   문·바리케이드·창문·건축물에 막혀 thump 상태가 되면 바닐라 두드리기 대신 해머링 클립을 튼다.
 --   VAR_THUMP 는 모든 클라가 슬래머에 true 로 세운다(client/features/mutantspawn.lua initMutant). 노드 조건이다.
---   한 번 칠 때마다 1/THUMP_BREAK_ONE_IN 확률로 대상을 즉시 부순다(사용자 지시, 서버 server/PongDuSlammerServer.lua).
+--   주먹이 닿으면 대상을 확정으로 즉시 부순다(사용자 지시 12-07: 확률 없음, 서버 server/PongDuSlammerServer.lua).
 --     바닐라 IsoDoor.Thump 는 1.5칸 안 좀비가 2마리 이상일 때만 피해를 줘서 슬래머 혼자서는 문을 못 부순다.
 --   판정 시각은 애니메이션을 직접 돌리는 소유 클라가 정한다(client/features/slammer.lua clientBlockThumpUpdate).
 --     thump 상태에 들어간 순간 해머링 클립이 0프레임부터 돌므로, 그 시각 + THUMP_HIT_MS(주먹이 닿는 프레임 41/72),
---     그 뒤 THUMP_PERIOD_MS 마다 서버에 ThumpHit 를 보내고 서버가 받는 즉시 1/3 을 굴린다.
+--     그 뒤 THUMP_PERIOD_MS 마다 서버에 ThumpHit 를 보내고 서버가 받는 즉시 부순다(못 부순 경우에만 다음 타격이 온다).
 --     [이전] 서버가 자기 시계로 굴렸다. 서버는 소유 클라 패킷이 와야 thump 를 알아채(getRealState) 타격보다 늦게 부서졌다.
 --   부서지면 서버가 모든 클라에 ThumpBroken 을 보내고, 각 클라가 VAR_THUMP_TAIL 을 THUMP_TAIL_MS 동안 세워
 --     꼬리 클립(Zombie_PongDuSlammer_ZAttackTail = ZAttack 프레임 41~72, AnimSets/zombie/*/PongDuSlammer_ThumpTail.xml)을
@@ -109,7 +109,11 @@ S.WARN_SOUND = "PongDuSlammer_ChargeWarn"
 S.VAR_THUMP         = "PongDuSlammerThump"
 S.THUMP_PERIOD_MS   = 3000     -- 클립 2.40초 / 노드 m_SpeedScale 0.80
 S.THUMP_HIT_PC      = 0.57     -- 노드 ThumpFrame (양 주먹이 문에 닿는 프레임 41/72)
-S.THUMP_BREAK_ONE_IN = 3       -- 타격마다 1/3 확률 즉시 파괴 (코드 고정, 사용자 지시)
+-- 기합: 모든 클라가 내려칠 때마다 슬래머 목소리 채널로 낸다(client/features/slammer.lua clientThumpShoutUpdate).
+--   소리(sound/PongDuSlammer_ThumpShout.ogg, 0.90초)는 바닐라 남자 기합 JL_MalePlayer_MeleeHeavySlow_06 을
+--   warn 포효의 거친 성대로 교차 합성하고 낮춘 것. 최대 음량이 0.15초에 오므로 주먹이 닿기 THUMP_SHOUT_LEAD_MS 전에 시작한다.
+S.THUMP_SHOUT_SOUND   = "PongDuSlammer_ThumpShout"
+S.THUMP_SHOUT_LEAD_MS = 120    -- 첫 기합 = thump 진입 + THUMP_HIT_MS - 이 값 (소리 최대가 타격 순간에 오게)
 S.THUMP_HIT_MS      = 1710     -- thump 진입부터 첫 타격까지 = THUMP_PERIOD_MS * THUMP_HIT_PC
 S.THUMP_HIT_MIN_GAP_MS = 2000  -- 서버: 같은 슬래머의 ThumpHit 최소 간격 (주기 3.0초, 지연 흔들림 허용)
 S.VAR_THUMP_TAIL    = "PongDuSlammerThumpTail"

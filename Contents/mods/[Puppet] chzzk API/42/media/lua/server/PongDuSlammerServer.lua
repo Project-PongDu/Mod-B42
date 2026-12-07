@@ -365,10 +365,10 @@ local function breakObstacles(z, hx, hy, dirName)
     return broken
 end
 
--- ── 문 두드리기 해머링: 1/3 확률 즉시 파괴 ──────────────────────────────────────
+-- ── 문 두드리기 해머링: 확정 즉시 파괴 ──────────────────────────────────────────
 -- 슬래머가 thump 상태(문·바리케이드·창문·건축물에 막혀 두드림)면 해머링 클립(AnimSets/zombie/thump/
 -- PongDuSlammer_Thump.xml)이 돈다. 소유 클라가 주먹이 닿는 시각마다 ThumpHit 를 보내고(client/features/slammer.lua),
--- 서버는 받는 즉시 1/S.THUMP_BREAK_ONE_IN 확률을 굴려 대상을 즉시 부순다. 부서지면 모든 클라에 ThumpBroken(꼬리 클립).
+-- 서버는 받는 즉시 대상을 부순다(사용자 지시 12-07: 확률 없음). 부서지면 모든 클라에 ThumpBroken(꼬리 클립).
 --   검증: 돌진 단계가 아님, 보고자가 CLAIM_RANGE 안, 같은 슬래머 보고 간격 S.THUMP_HIT_MIN_GAP_MS 이상.
 --   서버의 thump 상태(getRealState)는 소유 클라 패킷보다 늦어서 조건으로 쓰지 않는다.
 --   대상 찾기: 서버 좀비의 getThumpTarget 은 비어 있을 수 있다(ThumpPacket.processServer 는 중계만 하고
@@ -492,13 +492,8 @@ local function thumpHit(z, st, player, args, who)
         return
     end
     st.thumpLastHit = tnow
-    local roll = ZombRand(S.THUMP_BREAK_ONE_IN)
-    if roll ~= 0 then
-        print(LOG .. "thump roll zid=" .. tostring(zid) .. " n=" .. n .. " roll=" .. roll .. " -> keep from=" .. who)
-        return
-    end
     local ok, res, gone = pcall(thumpBreak, z)
-    print(LOG .. "thump roll zid=" .. tostring(zid) .. " n=" .. n .. " roll=0 -> break "
+    print(LOG .. "thump hit zid=" .. tostring(zid) .. " n=" .. n .. " -> break "
         .. (ok and tostring(res) or ("error " .. tostring(res))) .. " from=" .. who)
     if ok and gone then
         S.sendThumpBroken({ ["zid"] = zid }, z)
