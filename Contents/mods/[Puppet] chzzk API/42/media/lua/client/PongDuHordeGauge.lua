@@ -123,6 +123,14 @@ local function loadCfg()
         .. " min=" .. tostring(cfg.minimized))
 end
 
+-- 최소화 무들 툴팁 제목 키. 진행 중에는 지금 쌓이는 값이 "다음" 호드나이트를
+-- 향한 위험도라(발동 시 서버가 0으로 되돌림) 제목을 바꿔 혼동을 막는다.
+-- HUD 패널 제목은 바꾸지 않는다.
+local function titleKey()
+    if hordenight.isActive() then return "IGUI_donation_horde_danger_next" end
+    return "IGUI_donation_horde_danger"
+end
+
 -- 배율 1 기준 패널 크기와 줄 높이.
 -- 반환: 폭, 높이, 제목 줄 높이, Medium 글꼴 높이, Large 글꼴 높이, Small 글꼴 높이
 local function baseSize()
@@ -282,14 +290,21 @@ function Gauge:render()
     if pct > 100 then pct = 100 end
     local col = bandColor(pct)
     local r, g, b = col[1], col[2], col[3]
+    -- 틀(테두리·제목 줄 바탕) 색. 평소엔 구간 색과 같고, 호드나이트 진행 중에는
+    -- 무들 4단계 배경처럼 빨강으로 고정한다. 아이콘·퍼센트·게이지는 계속
+    -- 지금 쌓이는 위험도의 구간 색을 따른다. 상태 문구 옆 경고 아이콘은
+    -- 진행 상태를 알리는 것이라 틀 색을 따른다.
+    local frame = col
+    if hordenight.isActive() then frame = COL_HIGH end
+    local fr, fg, fb = frame[1], frame[2], frame[3]
 
-    -- 바탕: 거의 검정. 테두리는 구간 색으로 바깥이 진하고 안쪽으로 옅어지게
+    -- 바탕: 거의 검정. 테두리는 틀 색으로 바깥이 진하고 안쪽으로 옅어지게
     -- 세 겹을 그려 은은하게 빛나는 느낌을 낸다.
     self:drawRect(0, 0, w, h, 0.88, 0.05, 0.04, 0.05)
-    self:drawRect(0, 0, w, (PAD + row1 + GAP / 2) * s, 0.10, r, g, b)
-    self:drawRectBorder(0, 0, w, h, 0.85, r, g, b)
-    self:drawRectBorder(1, 1, w - 2, h - 2, 0.35, r, g, b)
-    self:drawRectBorder(2, 2, w - 4, h - 4, 0.14, r, g, b)
+    self:drawRect(0, 0, w, (PAD + row1 + GAP / 2) * s, 0.10, fr, fg, fb)
+    self:drawRectBorder(0, 0, w, h, 0.85, fr, fg, fb)
+    self:drawRectBorder(1, 1, w - 2, h - 2, 0.35, fr, fg, fb)
+    self:drawRectBorder(2, 2, w - 4, h - 4, 0.14, fr, fg, fb)
 
     -- 1행: 아이콘 + 제목 + 초기화 버튼
     local iconSize = ICON * s
@@ -345,7 +360,7 @@ function Gauge:render()
     if fhS > row4 then row4 = fhS end
     if self.texWarn then
         self:drawTextureScaled(self.texWarn, pad, y4 + (row4 - WARN) * s / 2,
-            WARN * s, WARN * s, 1, r, g, b)
+            WARN * s, WARN * s, 1, fr, fg, fb)
     end
     self:drawTextZoomed(getText(statusKey(pct)),
         pad + (WARN + WARN_GAP) * s, y4 + (row4 - fhS) * s / 2, s,
@@ -515,12 +530,8 @@ function DangerMoodle:render()
             iw, ih, 1, col[1], col[2], col[3])
     end
     if self:isMouseOver() then
-        -- 진행 중에는 지금 쌓이는 값이 "다음" 호드나이트를 향한 위험도라
-        -- (발동 시 서버가 0으로 되돌림) 제목을 바꿔 혼동을 막는다.
-        local titleKey = "IGUI_donation_horde_danger"
-        if hordenight.isActive() then titleKey = "IGUI_donation_horde_danger_next" end
         moodleStack.drawTooltip(self,
-            getText(titleKey) .. " " .. tostring(math.floor(pct)) .. "%",
+            getText(titleKey()) .. " " .. tostring(math.floor(pct)) .. "%",
             getText(statusKey(pct)))
     end
 end
