@@ -240,6 +240,7 @@ local function decide(z, k)
     local why, detail = nil, nil
     if not s.hadPlayer then
         s.hadPlayer, s.sampleT, s.sampleD, s.saw = true, now, d, z:CanSee(t)
+        s.chaseT0, s.chaseD0 = now, d
         if near or busy then
             print(LOG .. "spot skipped zid=" .. tostring(z:getOnlineID()) .. " near=" .. tostring(near)
                 .. " busy=" .. tostring(busy) .. string.format(" dist=%.1f", d))
@@ -252,9 +253,16 @@ local function decide(z, k)
         local lost = s.saw == true and not saw
         local prevD = s.sampleD
         s.sampleT, s.sampleD, s.saw = now, d, saw
+        -- chase 기준점: 근접·다른 동작 중이거나 CHASE_CLOSE 칸 이상 좁혔으면 지금으로 다시 잡는다
+        if near or busy or s.chaseD0 == nil or d <= s.chaseD0 - B.CHASE_CLOSE then
+            s.chaseT0, s.chaseD0 = now, d
+        end
         if (away or lost) and not near and not busy and now >= (s.nextFlee or 0) then
             why = "flee"
             detail = (away and "away" or "lost sight") .. string.format(" dist=%.1f prev=%.1f", d, prevD or -1)
+        elseif now - s.chaseT0 >= B.CHASE_WINDOW_MS then
+            why = "chase"
+            detail = string.format("dist=%.1f from=%.1f over=%dms", d, s.chaseD0, now - s.chaseT0)
         end
     end
     if not why then return end
@@ -263,6 +271,7 @@ local function decide(z, k)
         return
     end
     s.lastScream = now
+    s.chaseT0, s.chaseD0 = now, d   -- 어떤 비명이든 지르면 chase 기준점을 다시 잡는다
     if why == "flee" then
         s.nextFlee = now + B.FLEE_COOLDOWN_MIN + ZombRand(B.FLEE_COOLDOWN_MAX - B.FLEE_COOLDOWN_MIN + 1)
     end

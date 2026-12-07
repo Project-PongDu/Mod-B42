@@ -5,8 +5,10 @@
 --   아래 순간에만 비명을 지른다.
 --     spot  : 표적이 없다가 플레이어를 잡은 순간 (첫 발견)
 --     flee  : 쫓는 중 표적이 멀어지는 중이거나(FLEE_DIST 칸 이상이고 직전 표본보다 멀어짐) 시야에서 사라진 순간
+--     chase : 쫓는 중 CHASE_WINDOW_MS 동안 거리가 CHASE_CLOSE 칸 이상 줄지 않았을 때 (2026-12-07 추가.
+--             거리를 일정하게 유지하며 도망치면 flee 가 안 걸리던 구멍 메우기). 어떤 비명이든 지르면 기준점을 다시 잡는다
 --     death : 죽을 때 (하스스톤 죽음의 메아리처럼, 쿨다운 무시)
---   근접(공격 중이거나 NEAR_DIST 칸 이내)·쓰러짐 중에는 spot/flee 를 지르지 않는다.
+--   근접(공격 중이거나 NEAR_DIST 칸 이내)·쓰러짐 중에는 spot/flee/chase 를 지르지 않는다.
 --   비명 = 소리(mutant_scream1/2) + 들은 좀비에게 표적 위치 전달(aggro.nudgeOnce) + 표적 좌표에 월드사운드.
 --   포효 모션(전용 클립 Zombie_PongDuBanshee_Roar, AnimSets/zombie/*/PongDuBanshee_Roar.xml)은 고정 가능한
 --   애니메이션 상태(HOLD_STATES)일 때만 하고, 그동안 소유 클라가 제자리에 고정한다. 경로탐색(pathfind) 등
@@ -57,7 +59,9 @@ B.FLEE_COOLDOWN_MAX = 25000
 B.FLEE_DIST         = 8       -- 이 거리(칸) 이상에서 멀어지는 중이면 flee
 B.FLEE_GROW         = 0.3     -- 표본 간격 동안 이만큼(칸) 넘게 멀어져야 "멀어지는 중"
 B.SAMPLE_MS         = 1000    -- 거리·시야 표본 간격
-B.NEAR_DIST         = 2       -- 이 거리(칸) 이내면 spot/flee 를 지르지 않는다
+B.NEAR_DIST         = 2       -- 이 거리(칸) 이내면 spot/flee/chase 를 지르지 않는다
+B.CHASE_WINDOW_MS   = 8000    -- chase: 이 시간 동안
+B.CHASE_CLOSE       = 3       -- chase: 이 거리(칸) 이상 좁히지 못하면 포효
 
 -- 포효 중 소유 클라가 이동을 고정해도 되는 애니메이션 상태 (정규화 이름, 슬래머 예고와 같다)
 B.HOLD_STATES = { walktoward = true, lunge = true, idle = true, ["face-target"] = true }
