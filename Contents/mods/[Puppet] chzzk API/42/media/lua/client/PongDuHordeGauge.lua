@@ -14,6 +14,10 @@
 --   * 패널을 끌면 이동(도킹 해제), 오른쪽 아래 모서리를 끌면 크기 조절,
 --     제목 줄 오른쪽 버튼을 누르면 위치·크기 초기화(다시 도킹).
 --     위치와 배율은 Zomboid/Lua/PongDuHordeGauge.ini 에 저장한다.
+--   * 초기화 버튼 왼쪽의 최소화 버튼을 누르면 패널을 숨기고, 호드나이트·
+--     블러드문 인디케이터처럼 무들 열에 아이콘 하나로 접어 넣는다. 아이콘에
+--     마우스를 올리면 "제목 + 퍼센트 / 상태 문구" 툴팁, 클릭하면 패널 복원.
+--     최소화 여부도 같은 ini 에 저장한다.
 --   * 글자는 drawTextZoomed 로 배율을 그대로 따라간다. 높이는 글꼴 높이에서
 --     계산한다 -- 게임 옵션의 글꼴 크기에 따라 달라지기 때문.
 
@@ -42,6 +46,15 @@ local SCALE_MAX  = 2.5
 local DOCK_MARGIN = 10     -- 도킹 시 화면 오른쪽·위쪽 여백 (시계가 없을 때)
 local DOCK_GAP    = 6      -- 시계와 게이지, 게이지와 무들 사이 간격
 local CHECK_TICKS = 60     -- 표시 여부(샌드박스) 재확인 주기
+local MINI       = 16      -- 최소화 버튼 한 변 (초기화 버튼과 같은 크기)
+local MINI_GAP   = 6       -- 최소화 버튼과 초기화 버튼 사이
+
+-- 최소화 무들 인디케이터. 슬롯 배치·툴팁 레이아웃은 utils/moodleStack 공용.
+-- 퐁듀 인디케이터 우선순위(작을수록 위): 5 = 위험도(최소화) 10 = 호드 나이트
+-- 20 = 블러드문 30 = 강령술. 게이지가 원래 무들 열 위에 있었으므로 맨 위로 둔다.
+local MOODLE_PRIORITY  = 5
+local MOODLE_FALLBACK  = 32     -- 배경 텍스처를 못 읽었을 때만 쓰는 크기
+local MOODLE_ICON_FILL = 0.69   -- 배경 대비 아이콘 비율 (블러드문 무들 22/32 와 동일)
 
 local COL_LOW  = { 0.35, 0.80, 0.38 }
 local COL_MID  = { 0.96, 0.80, 0.20 }
@@ -54,9 +67,10 @@ local STATUS_KEYS = {
     "IGUI_donation_horde_danger_status_active",
 }
 
--- x/y 가 nil 이면 도킹 상태(우측 상단 자동 배치).
-local cfg = { x = nil, y = nil, scale = 1.0 }
+-- x/y 가 nil 이면 도킹 상태(우측 상단 자동 배치). minimized 면 무들로 접힌 상태.
+local cfg = { x = nil, y = nil, scale = 1.0, minimized = false }
 local _panel = nil
+local _moodle = nil
 local _checkTicks = 0
 
 local function glog(msg)
@@ -74,13 +88,15 @@ local function saveCfg()
         return
     end
     w:write("scale=" .. tostring(cfg.scale) .. "\n")
+    if cfg.minimized then w:write("min=1\n") end
     if not isDocked() then
         w:write("x=" .. tostring(cfg.x) .. "\n")
         w:write("y=" .. tostring(cfg.y) .. "\n")
     end
     w:close()
     glog("saved docked=" .. tostring(isDocked()) .. " x=" .. tostring(cfg.x)
-        .. " y=" .. tostring(cfg.y) .. " scale=" .. tostring(cfg.scale))
+        .. " y=" .. tostring(cfg.y) .. " scale=" .. tostring(cfg.scale)
+        .. " min=" .. tostring(cfg.minimized))
 end
 
 local function loadCfg()
@@ -96,13 +112,15 @@ local function loadCfg()
         if k == "scale" then cfg.scale = tonumber(v) or 1.0 end
         if k == "x" then cfg.x = tonumber(v) end
         if k == "y" then cfg.y = tonumber(v) end
+        if k == "min" then cfg.minimized = (v == "1") end
         line = r:readLine()
     end
     r:close()
     if cfg.scale < SCALE_MIN then cfg.scale = SCALE_MIN end
     if cfg.scale > SCALE_MAX then cfg.scale = SCALE_MAX end
     glog("loaded docked=" .. tostring(isDocked()) .. " x=" .. tostring(cfg.x)
-        .. " y=" .. tostring(cfg.y) .. " scale=" .. tostring(cfg.scale))
+        .. " y=" .. tostring(cfg.y) .. " scale=" .. tostring(cfg.scale)
+        .. " min=" .. tostring(cfg.minimized))
 end
 
 -- 배율 1 기준 패널 크기와 줄 높이.
@@ -120,7 +138,7 @@ local function baseSize()
     local w = BASE_W
     local titleW = PAD + ICON + ICON_GAP
         + tm:MeasureStringX(UIFont.Medium, getText("IGUI_donation_horde_danger"))
-        + ICON_GAP + RESET + PAD
+        + ICON_GAP + MINI + MINI_GAP + RESET + PAD
     if titleW > w then w = titleW end
     for i = 1, #STATUS_KEYS do
         local tw = PAD + WARN + WARN_GAP
@@ -155,6 +173,9 @@ local function visibleClock()
     return nil
 end
 
+-- 패널 ↔ 무들 전환. 아래(표시/숨김 절)에서 정의한다.
+local setMinimized
+
 -- ── 패널 ─────────────────────────────────────────────────────────────────────
 local Gauge = ISPanel:derive("PongDuHordeGauge")
 
@@ -166,6 +187,7 @@ function Gauge:new()
     o.dragging   = false
     o.resizing   = false
     o.pressReset = false
+    o.pressMini  = false
     o.changed    = false   -- 이번 드래그에서 위치·배율이 실제로 바뀌었는가
     o.texBio   = getTexture(TEX_BIO)
     o.texWarn  = getTexture(TEX_WARN)
@@ -218,6 +240,17 @@ function Gauge:resetRect()
     local x = self.width - PAD * s - size
     local y = PAD * s + (row1 - RESET) * s / 2
     return x, y, size
+end
+
+-- 최소화 버튼: 초기화 버튼 바로 왼쪽, 같은 크기·같은 높이.
+function Gauge:miniRect()
+    local rx, ry, size = self:resetRect()
+    return rx - MINI_GAP * cfg.scale - size, ry, size
+end
+
+function Gauge:inMini(x, y)
+    local mx, my, size = self:miniRect()
+    return x >= mx and x <= mx + size and y >= my and y <= my + size
 end
 
 function Gauge:inReset(x, y)
@@ -274,6 +307,15 @@ function Gauge:render()
         if over then ra = 1 end
         self:drawTextureScaled(self.texReset, rx, ry, rsize, rsize, ra, 1, 1, 1)
     end
+    -- 최소화 버튼: 별도 PNG 없이 아래쪽 가로 막대 하나로 그린다(창 최소화 기호).
+    do
+        local mx, my, msize = self:miniRect()
+        local over = self:isMouseOver() and self:inMini(self:getMouseX(), self:getMouseY())
+        local ma = 0.45
+        if over then ma = 1 end
+        local th = math.max(2, math.floor(2 * s + 0.5))
+        self:drawRect(mx + msize * 0.15, my + msize * 0.75 - th, msize * 0.7, th, ma, 1, 1, 1)
+    end
 
     -- 2행: 큰 퍼센트
     local y2 = pad + (row1 + GAP) * s
@@ -329,7 +371,9 @@ end
 function Gauge:onMouseDown(x, y)
     if not self:getIsVisible() then return end
     self.changed = false
-    if self:inReset(x, y) then
+    if self:inMini(x, y) then
+        self.pressMini = true
+    elseif self:inReset(x, y) then
         self.pressReset = true
     elseif self:inGrip(x, y) then
         -- 도킹 중에는 오른쪽 끝이 고정이라 모서리를 끌어도 크기가 따라오지 못한다.
@@ -373,6 +417,11 @@ end
 Gauge.onMouseMoveOutside = Gauge.onMouseMove
 
 function Gauge:onMouseUp(x, y)
+    if self.pressMini then
+        self.pressMini = false
+        if self:inMini(x, y) then setMinimized(true) end
+        return
+    end
     if self.pressReset then
         self.pressReset = false
         if self:inReset(x, y) then self:resetLayout() end
@@ -392,31 +441,158 @@ end
 
 function Gauge:onMouseUpOutside(x, y)
     self.pressReset = false
+    self.pressMini  = false
     if self.dragging or self.resizing then
         self:onMouseUp(x, y)
     end
 end
 
+-- ── 최소화 무들 ──────────────────────────────────────────────────────────────
+-- 호드나이트(features/hordenight.lua) 인디케이터와 같은 방식: 바닐라 Bad 배경
+-- 위에 아이콘을 겹쳐 그리고, 위치·크기·표시 여부는 moodleStack.sync() 가 맞춘다.
+local _osc = moodleStack.newOscillator()
+
+-- 배경 심각도: 초록 구간 1, 노랑 2, 빨강 3, 호드나이트 진행 중 4.
+local function moodleLevel(pct)
+    if hordenight.isActive() then return 4 end
+    if pct >= hordenight.CRITICAL_PCT then return 3 end
+    if pct >= hordenight.WARN_PCT then return 2 end
+    return 1
+end
+
+local function clampedDanger()
+    local pct = hordenight.getDanger()
+    if pct < 0 then pct = 0 end
+    if pct > 100 then pct = 100 end
+    return pct
+end
+
+local DangerMoodle = ISPanel:derive("PongDuHordeDangerMoodle")
+
+function DangerMoodle:new()
+    local o = ISPanel:new(0, 0, MOODLE_FALLBACK, MOODLE_FALLBACK)
+    setmetatable(o, self)
+    self.__index = self
+    o:noBackground()
+    o.pressed = false
+    o.texBio = getTexture(TEX_BIO)
+    o.bkg = {}
+    for i = 1, #moodleStack.BKG_BAD do
+        o.bkg[i] = getTexture(moodleStack.BKG_BAD[i])
+    end
+    if not o.texBio or not o.bkg[1] then
+        glog("moodle texture missing bio=" .. tostring(o.texBio ~= nil)
+            .. " bkg=" .. tostring(o.bkg[1] ~= nil))
+    end
+    return o
+end
+
+function DangerMoodle:iconSize()
+    local t = self.bkg[moodleLevel(clampedDanger())]
+    if t then
+        local w, h = t:getWidth(), t:getHeight()
+        if w and h and w > 0 and h > 0 then return w, h end
+    end
+    return MOODLE_FALLBACK, MOODLE_FALLBACK
+end
+
+function DangerMoodle:render()
+    local ox = _osc:offset()
+    local w, h = self:iconSize()
+    local pct = clampedDanger()
+    local bkg = self.bkg[moodleLevel(pct)]
+    if bkg then
+        self:drawTexture(bkg, ox, 0, 1)
+    end
+    -- 생물재해 PNG 는 128px 흰색이라 배경 크기에 맞춰 줄이고 구간 색으로 물들인다
+    -- (게이지 패널 좌상단 아이콘과 같은 색).
+    if self.texBio then
+        local col = bandColor(pct)
+        local iw = w * MOODLE_ICON_FILL
+        local ih = h * MOODLE_ICON_FILL
+        self:drawTextureScaled(self.texBio, ox + (w - iw) / 2, (h - ih) / 2,
+            iw, ih, 1, col[1], col[2], col[3])
+    end
+    if self:isMouseOver() then
+        moodleStack.drawTooltip(self,
+            getText("IGUI_donation_horde_danger") .. " " .. tostring(math.floor(pct)) .. "%",
+            getText(statusKey(pct)))
+    end
+end
+
+-- 클릭(누른 자리에서 뗐을 때)하면 패널로 복원.
+function DangerMoodle:onMouseDown(x, y)
+    self.pressed = true
+    return true
+end
+
+function DangerMoodle:onMouseUp(x, y)
+    if not self.pressed then return end
+    self.pressed = false
+    setMinimized(false)
+    return true
+end
+
+function DangerMoodle:onMouseUpOutside(x, y)
+    self.pressed = false
+end
+
 -- ── 표시/숨김 ────────────────────────────────────────────────────────────────
 -- 기능이 꺼진 서버(Tier_horde_danger = 0)에서는 띄우지 않는다. 어드민이 게임 중
 -- 금액을 바꿀 수 있어 주기적으로 다시 본다.
+-- 기능이 켜져 있으면 최소화 여부에 따라 패널과 무들 중 하나만 띄운다.
 local function wantGauge()
     return SandboxVars.PongDu.Tier_horde_danger > 0
 end
 
+local function removePanel()
+    if not _panel then return end
+    _panel:setVisible(false)
+    _panel:removeFromUIManager()
+    _panel = nil
+end
+
+local function removeMoodle()
+    if not _moodle then return end
+    moodleStack.unregister(_moodle)
+    _moodle:setVisible(false)
+    _moodle:removeFromUIManager()
+    _moodle = nil
+end
+
 local function refresh()
     local want = wantGauge()
-    if want and not _panel then
-        _panel = Gauge:new()
-        _panel:addToUIManager()
-        _panel:applyLayout()
-        glog("shown docked=" .. tostring(isDocked()))
-    elseif not want and _panel then
-        _panel:setVisible(false)
-        _panel:removeFromUIManager()
-        _panel = nil
+    if want and not cfg.minimized then
+        removeMoodle()
+        if not _panel then
+            _panel = Gauge:new()
+            _panel:addToUIManager()
+            _panel:applyLayout()
+            glog("shown docked=" .. tostring(isDocked()))
+        end
+    elseif want then
+        removePanel()
+        if not _moodle then
+            _moodle = DangerMoodle:new()
+            _moodle:addToUIManager()
+            moodleStack.register(_moodle, MOODLE_PRIORITY)
+            glog("shown as moodle")
+        end
+    elseif _panel or _moodle then
+        removePanel()
+        removeMoodle()
         glog("hidden (feature off)")
     end
+    -- 무들 슬롯 수가 바뀌었을 수 있으니 밀림 목표를 바로 갱신한다.
+    moodleStack.sync()
+end
+
+setMinimized = function(on)
+    if cfg.minimized == on then return end
+    cfg.minimized = on
+    saveCfg()
+    glog("minimized=" .. tostring(on) .. " by click")
+    refresh()
 end
 
 Events.OnGameStart.Add(function()
@@ -427,6 +603,9 @@ end)
 Events.OnTick.Add(function()
     -- 도킹 중이면 무들 열을 패널 아래로 민다. 패널을 다른 곳으로 옮겼거나
     -- 숨겼으면 예약을 풀어 무들이 제자리로 돌아가게 한다.
+    if _moodle then
+        _osc:update(moodleLevel(clampedDanger()))
+    end
     if _panel and isDocked() then
         moodleStack.reserveTop(_panel:getY() + _panel:getHeight() + DOCK_GAP)
     else
