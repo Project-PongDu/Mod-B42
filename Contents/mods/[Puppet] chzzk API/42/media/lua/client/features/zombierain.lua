@@ -78,7 +78,7 @@ local function rainCfg()
     local kinds = {
         ["normal"]   = sv.Rain_Count_Normal,
         ["sprinter"] = sv.Rain_Count_Sprinter,
-        ["screamer"] = sv.Rain_Count_Screamer,
+        ["banshee"] = sv.Rain_Count_Banshee,
         ["brute"]    = sv.Rain_Count_Brute,
         ["roach"]    = sv.Rain_Count_Roach,
         ["tracer"]   = sv.Rain_Count_Tracer,
@@ -1016,7 +1016,7 @@ function _a.b(player, sender)
     })
     print("[PongDuRain] start request style=" .. tostring(style) .. " para=" .. tostring(paraEnabled()) .. " r=" .. tostring(r) .. " dur=" .. tostring(dur)
         .. " normal=" .. tostring(kinds["normal"]) .. " sprinter=" .. tostring(kinds["sprinter"])
-        .. " screamer=" .. tostring(kinds["screamer"]) .. " brute=" .. tostring(kinds["brute"])
+        .. " banshee=" .. tostring(kinds["banshee"]) .. " brute=" .. tostring(kinds["brute"])
         .. " roach=" .. tostring(kinds["roach"]) .. " tracer=" .. tostring(kinds["tracer"])
         .. " slammer=" .. tostring(kinds["slammer"]))
     -- 효과음/반경 표시: 본인은 즉시 로컬, 나머지 접속자는 서버 거리컷 브로드캐스트.

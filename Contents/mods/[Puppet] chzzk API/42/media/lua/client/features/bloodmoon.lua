@@ -90,7 +90,7 @@ local function setZombieSpeed(zed, target)
 end
 
 -- 변환 제외 대상 판정.
---   PongDuCompat.isSpecialZombie : 뮤턴트 4종(screamer/brute/roach/tracer) +
+--   PongDuCompat.isSpecialZombie : 뮤턴트 4종(banshee/brute/roach/tracer) +
 --     뮤턴트 스프린터(PuppetMutant="sprinter") + 일반 스프린터(isSprinter) +
 --     히트맨 NPC. server/PongDuCompatRandomZombies.lua 에 정의돼 있고
 --     media/lua/server/ 는 클라에서도 로드되므로 여기서 그대로 쓸 수 있다.

@@ -8,7 +8,7 @@
 --
 -- 새 특좀 장비를 이 방식으로 고정하려면 COSMETIC_LOOT 에 한 줄 추가 + 장식 의류(xml·스크립트·GUID)를 만든다.
 -- 장식 루팅 아이템은 그 장식을 실제로 입었을 때만 지급한다 (아웃핏 subItems 로 여럿 중 하나를 고르는 장비용).
--- REWARD_LOOT 는 장식과 무관한 처치 보상(트레이서 권총, 스크리머 의약품, 로치 공구)이다.
+-- REWARD_LOOT 는 장식과 무관한 처치 보상(트레이서 권총, 밴시 의약품, 로치 공구)이다.
 --
 -- [루팅은 특좀 한 마리당 한 번]
 -- 처치 보상: 처음 소환된 특좀(기본 아웃핏)이 죽을 때만 준다. 강령술로 일어난 특좀은 옷 ID 가 부활 아웃핏
@@ -96,8 +96,8 @@ end
 
 -- 표 방식 보상. 한 줄 = { item 또는 oneOf, n (개수) 또는 nMin~nMax (무작위 개수), chance (0~100, 없으면 100) }
 local REWARD_ITEMS = {
-    -- 스크리머(전신화상 환자): 응급 처치 묶음
-    screamer = {
+    -- 밴시(전신화상 환자): 응급 처치 묶음
+    banshee = {
         { item = "Base.BandageBox", n = 1 },                              -- 붕대 상자 (풀면 붕대 12개)
         { oneOf = { "Base.Pills", "Base.PillsBeta" }, n = 1 },            -- 진통제 / 베타 차단제(긴장완화제)
         { item = "Base.SutureNeedle", n = 3 },                            -- 봉합용 바늘
@@ -138,7 +138,7 @@ end
 
 local REWARD_LOOT = {
     tracer   = giveTracerPistol,
-    screamer = giveRewardItems,
+    banshee = giveRewardItems,
     roach    = giveRewardItems,
 }
 

@@ -356,7 +356,7 @@ local rewardHandlers = {
         immediate = false,
         fn = function(sender)
             fx.notifyNearby(global.player, "mutant_spawn", "IGUI_donation_nearby_mutant_spawn", 5)
-            mutantspawn.a(sender)            -- 스크리머/브루트/로치 중 1마리
+            mutantspawn.a(sender)            -- 밴시/브루트/로치 중 1마리
             global.processingEvent = false
         end,
     },

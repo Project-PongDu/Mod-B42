@@ -18,9 +18,9 @@ local function zkey(zombie)
 end
 
 -- ═══════════════════════════════════════════════════════════════════════════
---  뮤턴트 (mutant_spawn): 스크리머 / 브루트 / 로치 중 1마리 랜덤 소환.
+--  뮤턴트 (mutant_spawn): 밴시 / 브루트 / 로치 중 1마리 랜덤 소환.
 --
---  CDDA Zombies 모드에서 스크리머·브루트의 동작 로직만 떼어 자체 이식했다
+--  CDDA Zombies 모드에서 밴시·브루트의 동작 로직만 떼어 자체 이식했다
 --  (밴딧 -> 히트맨 이식과 동일 방식). CDDA 모드 의존성 없음.
 --  종류·후원자 = 좀비가 입은 전용 아웃핏 PongDuMutant_<슬롯> + 옷 ID 변형 번호
 --  (shared/PongDuMutantId.lua). 아웃핏은 청크 가상화·서버 재시작·시체·강령술 부활·MP 패킷을
@@ -28,8 +28,8 @@ end
 --  modData["PuppetMutant"/"PuppetMutantSender"/"PuppetMutantZid"] 는 적용기가 매 틱 아웃핏에서
 --  다시 채우는 클라 로컬 캐시일 뿐이다 (isTracer·이름표가 읽는다).
 --
---    스크리머 : HP 1, 일반 걸음. 타깃이 생기면 주기적으로 비명
---               (mutant_scream1/2 재생 + 반경 50 월드사운드로 주변 좀비 유인).
+--    밴시     : 스프린터. 타깃이 생기면 주기적으로 비명
+--               (mutant_scream1/2 재생 + 표적 플레이어 위치에 반경 50 월드사운드).
 --               플레이어를 표적으로 잡은 채 비명을 지르면 들은 좀비도 그 플레이어를 인지.
 --               CDDA_ZombieFunction.Scream 이식.
 --    브루트   : 스프린터, 넉다운 면역(keepstand),
@@ -55,14 +55,14 @@ end
 --  풀리면 PuppetMutantInit 가드가 리셋되므로 다음 틱에 자동 재적용된다.
 -- ═══════════════════════════════════════════════════════════════════════════
 
-local KINDS = { "screamer", "brute", "roach", "tracer", "slammer" }
+local KINDS = { "banshee", "brute", "roach", "tracer", "slammer" }
 
 -- 샌드박스 타입 필터: PongDu.Mutant_<종류> 체크된 것만 등장 풀에 포함.
 -- 5종 전부 해제면 스프린터 1마리로 폴백
 -- (서버 spawnSpecialZombie는 kind="sprinter"도 전용 아웃핏(슬롯 06)으로 소환,
 --  클라 initMutant가 walkType 적용).
 local KIND_OPTION = {
-    screamer = "Mutant_Screamer",
+    banshee = "Mutant_Banshee",
     brute    = "Mutant_Brute",
     roach    = "Mutant_Roach",
     tracer   = "Mutant_Tracer",
@@ -82,7 +82,7 @@ local function pickKind()
 end
 
 local haloKey = {
-    screamer = "IGUI_mutant_name_screamer",
+    banshee = "IGUI_mutant_name_banshee",
     brute    = "IGUI_mutant_name_brute",
     roach    = "IGUI_mutant_name_roach",
     tracer   = "IGUI_mutant_name_tracer",
@@ -136,11 +136,11 @@ end
 -- 종류별 체력 샌드박스 옵션. 값을 못 찾는 종류(sprinter)는 nil -> setHealth를
 -- 아예 하지 않고 바닐라 기본 체력(ZombieLore.Toughness 기준)을 그대로 쓴다.
 -- 참고: 바닐라 기본은 Normal=1.8~2.1 / Tough=3.5~3.8 / Fragile=0.5~0.8
--- (IsoZombie.DoZombieStats). 예전 하드코딩 값(브루트 3.0, 스크리머·로치 1.0)은
+-- (IsoZombie.DoZombieStats). 예전 하드코딩 값(브루트 3.0, 밴시·로치 1.0)은
 -- CDDA 원본 수치를 그대로 가져온 것이라 일반좀비보다 오히려 약했다.
 local HEALTH_OPT = {
     brute    = "PongDu.Mutant_Health_Brute",
-    screamer = "PongDu.Mutant_Health_Screamer",
+    banshee = "PongDu.Mutant_Health_Banshee",
     roach    = "PongDu.Mutant_Health_Roach",
     tracer   = "PongDu.Mutant_Health_Tracer",
     slammer  = "PongDu.Mutant_Health_Slammer",
@@ -281,8 +281,9 @@ local function initMutant(zombie, kind)
         -- 근력은 문·창문·바리케이드·차량 공격 피해에만 쓰인다. 대신 시각·청각·인지·기억력만
         -- 다시 굴리는 부작용이 있었다.
         zombie:doSprinter()
-    elseif kind == "screamer" then
-        -- 걸음은 기본값 유지
+    elseif kind == "banshee" then
+        -- 밴시: 뛰는 좀비 (2026-12-07 사용자 결정, 스크리머 시절엔 기본 걸음)
+        zombie:doSprinter()
     elseif kind == "roach" then
         zombie:setVariable("PuppetRoach", true)
     elseif kind == "sprinter" then
@@ -422,8 +423,15 @@ function _a.restoreHealth(zombie, hp)
     _hpSnap[zkey(zombie)] = hp
 end
 
--- ── 스크리머: 비명 (CDDA_ZombieFunction.Scream 이식) ─────────────────────────
+-- ── 밴시: 비명 (CDDA_ZombieFunction.Scream 이식) ─────────────────────────
 -- playSound는 클라 로컬 렌더링이라 각 클라가 각자 재생 = 전원이 들림.
+--
+-- 월드사운드는 밴시가 아니라 표적 플레이어 좌표에 낸다 (2026-12-07 사용자 결정).
+-- 밴시 자리에 내면 nudgeOnce 로 플레이어 쪽에 보낸 좀비가 곧바로 밴시 쪽으로 경로를
+-- 다시 틀 수 있고, nudgeOnce 가 닿지 않는 가상 좀비(청크 밖)·이미 표적이 있는 좀비는
+-- 밴시에게만 모였다. 표적 좌표에 내면 이들도 플레이어 쪽으로 간다. 대신 반경 50 의
+-- 중심이 플레이어라서 밴시에게서 먼 좀비도 끌려온다(밴시 비명이 플레이어 주변에서
+-- 울린 셈). 표적이 플레이어가 아니면 예전처럼 밴시 자리에 낸다.
 --
 -- 월드사운드(주변 좀비 유인)는 소스를 nil 로 낸다. 소스가 좀비면 WorldSound.init 이
 -- sourceIsZombie=true 를 세우고(WorldSoundManager.java:615), 좀비는 그런 소리를 전부 무시한다:
@@ -436,14 +444,14 @@ end
 -- (WorldSoundPacket.processServer) -> 한 번이면 전원의 좀비가 듣는다. 모든 클라가 내면
 -- 접속자 수만큼 중복 중계된다. 반경 50 이상이어야 가상 좀비(청크 밖 인구)도 끈다.
 --
--- 표적 위치 전달: 스크리머가 플레이어를 표적으로 잡은 채 비명을 지르면, 비명을
+-- 표적 위치 전달: 밴시가 플레이어를 표적으로 잡은 채 비명을 지르면, 비명을
 -- 들은 좀비에게 "그 순간의" 플레이어 위치를 한 번 알린다 (aggro.nudgeOnce):
 --   모두      = pathToSound 로 비명 시점의 플레이어 좌표로 유인
 --   18타일 이내 = 추가로 spotted(target,false) 비강제 스팟 → 성공하면 엔진 추격 인계
 -- 비명마다 1회뿐이다. 예전엔 어그로 창(16초)이 2초마다 플레이어 현재 좌표로 다시
 -- 유인해 좀비 무리가 2초 주기로 돌아보며 경로를 갈아탔다 (2026-10-29 실측 로그
 -- "pulse lured=100" 2초 간격).
--- 좀비는 소유 클라 권한이라 각 클라가 자기 소유 좀비만 고른다. 원격 스크리머의
+-- 좀비는 소유 클라 권한이라 각 클라가 자기 소유 좀비만 고른다. 원격 밴시의
 -- 표적도 ZombiePacket.target 으로 동기화되므로 비소유 클라도 표적을 안다 →
 -- 전달은 월드사운드와 달리 모든 클라에서 돈다(서버 패킷 추가 없음).
 local SCREAM_RADIUS = 50
@@ -474,21 +482,21 @@ local function heardScream(z, sx, sy, sz, sq0, wsm)
 end
 
 -- 비명을 들은 자기 소유 좀비 목록.
--- 제외: 스크리머 본인, 이미 표적이 있는 좀비(다른 대상을 쫓는 중), 원격 좀비,
+-- 제외: 밴시 본인, 이미 표적이 있는 좀비(다른 대상을 쫓는 중), 원격 좀비,
 -- 죽은척(fakeDead)/무력화(useless) 좀비.
-local function collectScreamListeners(screamer)
+local function collectScreamListeners(banshee)
     local list = {}
     local cell = getCell()
     local zlist = cell and cell:getZombieList()
     if not zlist then return list end
     local wsm = getWorldSoundManager()
-    local sx = math.floor(screamer:getX())
-    local sy = math.floor(screamer:getY())
-    local sz = math.floor(screamer:getZ())
-    local sq0 = screamer:getCurrentSquare()
+    local sx = math.floor(banshee:getX())
+    local sy = math.floor(banshee:getY())
+    local sz = math.floor(banshee:getZ())
+    local sq0 = banshee:getCurrentSquare()
     for i = 0, zlist:size() - 1 do
         local z = zlist:get(i)
-        if z and z ~= screamer and not z:isDead() and z:getTarget() == nil
+        if z and z ~= banshee and not z:isDead() and z:getTarget() == nil
             and not z:isFakeDead() and not z:isUseless() then
             local remote = false
             pcall(function() remote = PongDuZombieId.IsRemote(z) end)
@@ -501,13 +509,13 @@ local function collectScreamListeners(screamer)
 end
 
 -- 표적 위치 전달 본체 (MP·SP 공통, 비명마다 1회).
-local function propagateScreamTarget(screamer, target)
-    local szid = screamer:getOnlineID()
+local function propagateScreamTarget(banshee, target)
+    local szid = banshee:getOnlineID()
     if not instanceof(target, "IsoPlayer") or target:isDead() then
         print("[PuppetMutant] scream zid=" .. tostring(szid) .. " target=non-player, no propagation")
         return
     end
-    local ok, list = pcall(collectScreamListeners, screamer)
+    local ok, list = pcall(collectScreamListeners, banshee)
     if not ok then
         print("[PuppetMutant] scream listener scan error: " .. tostring(list))
         return
@@ -522,7 +530,7 @@ local function propagateScreamTarget(screamer, target)
         .. " heard=" .. tostring(#list) .. " spotted=" .. tostring(nS) .. " lureOnly=" .. tostring(nL))
 end
 
-local function updateScreamer(zombie)
+local function updateBanshee(zombie)
     local target = zombie:getTarget()
     if not target then return end
     local zid = zkey(zombie)
@@ -535,9 +543,16 @@ local function updateScreamer(zombie)
     end
     propagateScreamTarget(zombie, target)
     if isClient() and zombie:isRemoteZombie() then return end
-    addSound(nil, zombie:getX(), zombie:getY(), zombie:getZ(), SCREAM_RADIUS, SCREAM_VOLUME)
+    local soundAt = "banshee"
+    local src = zombie
+    if instanceof(target, "IsoPlayer") and not target:isDead() then
+        soundAt = "target"
+        src = target
+    end
+    addSound(nil, src:getX(), src:getY(), src:getZ(), SCREAM_RADIUS, SCREAM_VOLUME)
     print("[PuppetMutant] scream zid=" .. tostring(zombie:getOnlineID())
-        .. " at " .. tostring(math.floor(zombie:getX())) .. "," .. tostring(math.floor(zombie:getY()))
+        .. " soundAt=" .. soundAt
+        .. " at " .. tostring(math.floor(src:getX())) .. "," .. tostring(math.floor(src:getY()))
         .. " radius=" .. tostring(SCREAM_RADIUS))
 end
 
@@ -3141,8 +3156,8 @@ local function applyMutant(zombie)
     logDressOnce(zombie, kind, md)
     applyFixedSkin(zombie, kind, md)
     if NO_TRIP_KIND[kind] then logTripOnce(zombie, kind) end
-    if kind == "screamer" then
-        updateScreamer(zombie)
+    if kind == "banshee" then
+        updateBanshee(zombie)
     elseif kind == "brute" then
         updateBrute(zombie)
     elseif kind == "roach" then
@@ -3181,7 +3196,7 @@ end)
 local TAG_TTL = 300
 
 local NAME_KEY = {
-    screamer = "IGUI_mutant_name_screamer",
+    banshee = "IGUI_mutant_name_banshee",
     brute    = "IGUI_mutant_name_brute",
     roach    = "IGUI_mutant_name_roach",
     sprinter = "IGUI_mutant_name_sprinter",
@@ -3189,9 +3204,9 @@ local NAME_KEY = {
     slammer  = "IGUI_mutant_name_slammer",
 }
 
-local TAG_COLOR = {      -- 스크리머/브루트는 CDDA 원본 색, 로치는 바퀴 갈색
+local TAG_COLOR = {      -- 밴시/브루트는 CDDA 원본 색, 로치는 바퀴 갈색
     brute    = {255, 0, 0},
-    screamer = {139, 0, 81},
+    banshee = {139, 0, 81},
     roach    = {181, 101, 29},
     sprinter = {255, 165, 0},
     tracer   = {0, 200, 180},   -- 파쿠르 테마 청록

@@ -4,7 +4,7 @@
 -- ********************************
 -- ── [PongDu] 제거됨 ─────────────────────────────────────────────────────────
 -- 원본은 isDebugEnabled() or isAdmin() 조건으로 우클릭한 칸에 "spawn mutant
--- zombie" 서브메뉴(screamer / brute / roach / tracer / sprinter)를 붙이고
+-- zombie" 서브메뉴(banshee / brute / roach / tracer / sprinter)를 붙이고
 -- sendClientCommand("PongDuMutant", "MutantSpawn", ...) 로 즉시 소환했다.
 -- HitmanMenu 의 "Spawn Hitman Clan" 과 같은 이유로 뺐다 -- 방송 중 어드민이
 -- 우클릭 한 번 잘못하면 특수좀비가 그대로 나온다.

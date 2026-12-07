@@ -31,7 +31,7 @@
 PongDuCompat = PongDuCompat or {}
 
 -- 퐁듀가 스탯 소유권을 주장하는 좀비 판별.
---   전용 아웃핏  : 뮤턴트(screamer/brute/roach/tracer/slammer) + 스프린터
+--   전용 아웃핏  : 뮤턴트(banshee/brute/roach/tracer/slammer) + 스프린터
 --                   (PongDuMutant_<슬롯>, shared/PongDuMutantId.lua. 소환·좀비 레인·부활 공통)
 --   isSprinter    : 예전 makeSprinter 경로 마커 (남은 개체 호환)
 -- 영구 소유(개체 정체성 자체가 퐁듀 것). 블러드문처럼 "한시적으로 스탯만

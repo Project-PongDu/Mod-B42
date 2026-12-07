@@ -27,7 +27,7 @@ local M = PongDuMutantId
 
 M.OUTFIT_PREFIX = "PongDuMutant_"
 M.SLOT_KIND = {
-    ["01"] = "screamer",
+    ["01"] = "banshee",
     ["02"] = "brute",      -- 기본: [J&G] SWAT Uniform 진압복 (모드 필요)
     ["03"] = "roach",
     ["04"] = "tracer",
@@ -77,7 +77,7 @@ end
 --   · 부활 아웃핏이면 처치 보상은 없다. 장식 루팅은 장식을 입고 죽을 때만 1번(장식이 빠지면 다음 부활 때 그 비트가 0).
 -- 슬롯 이름이 바뀌거나 추가·삭제되면 아웃핏 번호가 밀린다 -> 새 월드에서만 바꾼다 (파일 머리 주석).
 M.RISEN_BASE = {
-    screamer = "R01",
+    banshee = "R01",
     brute    = "R02",   -- 기본 02·폴백 07 공용 (둘 다 장식 없음)
     roach    = "R03",
     tracer   = "R04",
@@ -138,7 +138,7 @@ end
 
 -- 성별 고정 (addZombiesInOutfit femaleChance, 0~100). 없으면 50.
 M.FEMALE_CHANCE = {
-    screamer = 100,   -- 전신화상 환자 (환자복 + 전신 붕대)
+    banshee = 100,   -- 전신화상 환자 (환자복 + 전신 붕대)
     slammer  = 0,     -- 근육 상체 + 청바지 (남성 몸 전용 외형)
     roach    = 0,     -- 공사장 인부 (피투성이 남성 피부 + 남성 몸통 크롤러 메시만 맞춤)
     tracer   = 0,     -- 탈옥수 (남성 몸 UV 전신 문신 피부)
@@ -378,7 +378,7 @@ registerAttachedWeapons()
 -- 정의 표는 Lua 파일을 읽을 때마다 다시 읽힌다(LuaManager: HairOutfitDefinitions.dirty = true).
 M.FIXED_HAIR = {
     slammer  = { maleHaircut = "Bald:100", beard = "null:100" },
-    screamer = { femaleHaircut = "Bald:100" },
+    banshee = { femaleHaircut = "Bald:100" },
     roach    = { maleHaircut = "CrewCut:100", beard = "null:100" },   -- 안전모(ChanceToFall 없음)에 거의 가려진다
     brute    = { maleHaircut = "Bald:100", femaleHaircut = "Bald:100" },   -- 성별 50%라 남녀 모두 대머리. 수염은 그대로
     tracer   = { maleHaircut = "Bald:100", beard = "null:100" },   -- 탈옥수: 빡빡이, 수염 없음(해골 얼굴 문신이 가려지지 않게)
@@ -420,7 +420,7 @@ registerFixedHair()
 -- 각자 다시 넣는다. 이름은 HumanVisual 직렬화·copyFrom 으로 시체에 따라간다.
 M.FIXED_SKIN = {
     slammer  = "PongDu_SlammerGrey_M",
-    screamer = "PongDu_ScreamerBurn_F",   -- 전신 화상 붕대 + 양눈 가림 + 입술 없는 이빨 (여성 UV, 바닐라 F_ZedBody 알파 유지)
+    banshee = "PongDu_BansheeBurn_F",   -- 전신 화상 붕대 + 양눈 가림 + 입술 없는 이빨 (여성 UV, 바닐라 F_ZedBody 알파 유지)
     roach    = "PongDu_RoachBlood_M",     -- 피투성이: 손·전완(반팔 밖) 끌린 피, 목 흘러내린 피, 몸통은 허리 쪽으로 흠뻑 (M_ZedBody02_level2 기반, 알파 유지)
     tracer   = "PongDu_TracerInk_M",      -- 탈옥수 전신 문신(치카노 블랙앤그레이, 바닐라 흰 눈을 살린 해골 얼굴). 1024px, M_ZedBody01_level1 기반, 알파 유지
 }

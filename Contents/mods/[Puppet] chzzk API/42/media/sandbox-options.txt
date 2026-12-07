@@ -696,9 +696,9 @@ option PongDu.Mutant_NameTag = {
     page = PongDu_Debuff, translation = PongDu_Mutant_NameTag,
 }
 
-option PongDu.Mutant_Screamer = {
+option PongDu.Mutant_Banshee = {
     type = boolean, default = true,
-    page = PongDu_Debuff, translation = PongDu_Mutant_Screamer,
+    page = PongDu_Debuff, translation = PongDu_Mutant_Banshee,
 }
 
 option PongDu.Mutant_Brute = {
@@ -721,9 +721,9 @@ option PongDu.Mutant_Slammer = {
     page = PongDu_Debuff, translation = PongDu_Mutant_Slammer,
 }
 
-option PongDu.Mutant_Health_Screamer = {
+option PongDu.Mutant_Health_Banshee = {
     type = double, min = 0.50, max = 30, default = 3.00,
-    page = PongDu_Debuff, translation = PongDu_Mutant_Health_Screamer,
+    page = PongDu_Debuff, translation = PongDu_Mutant_Health_Banshee,
 }
 
 option PongDu.Mutant_Health_Brute = {
@@ -842,9 +842,9 @@ option PongDu.Rain_Count_Sprinter = {
     page = PongDu_Debuff, translation = PongDu_Rain_Count_Sprinter,
 }
 
-option PongDu.Rain_Count_Screamer = {
+option PongDu.Rain_Count_Banshee = {
     type = integer, min = 0, max = 500, default = 0,
-    page = PongDu_Debuff, translation = PongDu_Rain_Count_Screamer,
+    page = PongDu_Debuff, translation = PongDu_Rain_Count_Banshee,
 }
 
 option PongDu.Rain_Count_Brute = {
