@@ -8,7 +8,7 @@
 --     death : 죽을 때 (하스스톤 죽음의 메아리처럼, 쿨다운 무시)
 --   근접(공격 중이거나 NEAR_DIST 칸 이내)·쓰러짐 중에는 spot/flee 를 지르지 않는다.
 --   비명 = 소리(mutant_scream1/2) + 들은 좀비에게 표적 위치 전달(aggro.nudgeOnce) + 표적 좌표에 월드사운드.
---   포효 모션(슬래머 예고 클립 앞 40프레임, AnimSets/zombie/*/PongDuBanshee_Roar.xml)은 고정 가능한
+--   포효 모션(전용 클립 Zombie_PongDuBanshee_Roar, AnimSets/zombie/*/PongDuBanshee_Roar.xml)은 고정 가능한
 --   애니메이션 상태(HOLD_STATES)일 때만 하고, 그동안 소유 클라가 제자리에 고정한다. 경로탐색(pathfind) 등
 --   다른 상태면 모션 없이 소리·전달만 한다(움직이면서 제자리 클립을 틀면 미끄러진다).
 --
@@ -39,9 +39,10 @@ B.VAR_PROGRESS = "PongDuBansheeProgress"  -- 포효 클립 재생 위치 (0~1, m
 B.SPEED       = 0.57
 B.LUNGE_SPEED = 0.57
 
--- 포효: 슬래머 예고 클립(Zombie_PongDuSlammer_Warn, 90프레임)의 앞 40프레임(뒤로 젖히기)을 1.5초에.
+-- 포효: 밴시 전용 클립 Zombie_PongDuBanshee_Roar(41프레임 1.33초)를 1.5초에 끝까지.
+--   슬래머 예고 클립 앞 40프레임을 고친 것(무릎 더 낮게, 허리 더 젖힘. AnimSets/zombie/*/PongDuBanshee_Roar.xml 주석)
 B.ROAR_MS       = 1500
-B.ROAR_CLIP_END = 40 / 90
+B.ROAR_CLIP_END = 1.0
 
 -- 비명 소리·월드사운드 (스크리머 시절 값 그대로)
 B.SOUNDS        = { "mutant_scream1", "mutant_scream2" }
