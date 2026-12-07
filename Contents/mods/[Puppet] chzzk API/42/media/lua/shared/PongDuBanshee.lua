@@ -44,8 +44,9 @@ B.LUNGE_SPEED = 0.57
 B.ROAR_MS       = 1500
 B.ROAR_CLIP_END = 1.0
 
--- 비명 소리·월드사운드 (스크리머 시절 값 그대로)
-B.SOUNDS        = { "mutant_scream1", "mutant_scream2" }
+-- 비명 소리: Inhuman_banshee_shri_1 (sound/mutant_scream1.wav, 2026-12-07 교체. 음량은 옛 스크리머 음원 평균에 맞춰 파일에 반영)
+-- 월드사운드 반경·세기는 스크리머 시절 값 그대로
+B.SOUNDS        = { "mutant_scream1" }
 B.SCREAM_RADIUS = 50
 B.SCREAM_VOLUME = 50
 
