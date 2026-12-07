@@ -452,9 +452,10 @@ end
 -- 위에 아이콘을 겹쳐 그리고, 위치·크기·표시 여부는 moodleStack.sync() 가 맞춘다.
 local _osc = moodleStack.newOscillator()
 
--- 배경 심각도: 초록 구간 1, 노랑 2, 빨강 3, 호드나이트 진행 중 4.
+-- 배경 심각도: 초록 구간 1, 노랑 2, 빨강 3.
+-- 호드나이트 진행 중에는 이 무들 대신 기존 호드나이트 인디케이터가 뜨므로
+-- (shouldShowMoodle 참조) 진행 상태용 단계는 따로 두지 않는다.
 local function moodleLevel(pct)
-    if hordenight.isActive() then return 4 end
     if pct >= hordenight.CRITICAL_PCT then return 3 end
     if pct >= hordenight.WARN_PCT then return 2 end
     return 1
@@ -560,6 +561,15 @@ local function removeMoodle()
     _moodle = nil
 end
 
+-- 최소화 상태에서 무들을 실제로 띄울지. 호드나이트가 진행 중이고 기존
+-- 호드나이트 인디케이터(features/hordenight.lua)가 켜져 있으면 그쪽이
+-- 진행 상황(남은 시간)을 보여주므로 이 무들은 잠시 빠진다. 인디케이터가
+-- 샌드박스로 꺼져 있으면 무들 열이 비지 않도록 이 무들을 그대로 둔다.
+local function shouldShowMoodle()
+    if not hordenight.isActive() then return true end
+    return not SandboxVars.PongDu.Horde_ShowIndicator
+end
+
 local function refresh()
     local want = wantGauge()
     if want and not cfg.minimized then
@@ -569,6 +579,12 @@ local function refresh()
             _panel:addToUIManager()
             _panel:applyLayout()
             glog("shown docked=" .. tostring(isDocked()))
+        end
+    elseif want and not shouldShowMoodle() then
+        removePanel()
+        if _moodle then
+            removeMoodle()
+            glog("moodle hidden (horde night active, using horde night indicator)")
         end
     elseif want then
         removePanel()
@@ -605,6 +621,10 @@ Events.OnTick.Add(function()
     -- 숨겼으면 예약을 풀어 무들이 제자리로 돌아가게 한다.
     if _moodle then
         _osc:update(moodleLevel(clampedDanger()))
+    end
+    -- 호드나이트 시작·종료에 맞춰 무들을 바로 빼고 넣는다(60틱 주기 대기 없이).
+    if cfg.minimized and wantGauge() and ((_moodle ~= nil) ~= shouldShowMoodle()) then
+        refresh()
     end
     if _panel and isDocked() then
         moodleStack.reserveTop(_panel:getY() + _panel:getHeight() + DOCK_GAP)
