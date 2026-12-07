@@ -515,8 +515,12 @@ function DangerMoodle:render()
             iw, ih, 1, col[1], col[2], col[3])
     end
     if self:isMouseOver() then
+        -- 진행 중에는 지금 쌓이는 값이 "다음" 호드나이트를 향한 위험도라
+        -- (발동 시 서버가 0으로 되돌림) 제목을 바꿔 혼동을 막는다.
+        local titleKey = "IGUI_donation_horde_danger"
+        if hordenight.isActive() then titleKey = "IGUI_donation_horde_danger_next" end
         moodleStack.drawTooltip(self,
-            getText("IGUI_donation_horde_danger") .. " " .. tostring(math.floor(pct)) .. "%",
+            getText(titleKey) .. " " .. tostring(math.floor(pct)) .. "%",
             getText(statusKey(pct)))
     end
 end
