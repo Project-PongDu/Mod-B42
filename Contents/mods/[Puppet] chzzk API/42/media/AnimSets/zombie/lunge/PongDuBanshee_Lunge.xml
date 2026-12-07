@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 밴시 느린 달리기 (B42). 트레이서 TR 노드(같은 폴더 TR*.xml)를 복사해 조건만 PuppetBanshee 로 바꾼 것.
+     m_SpeedScale 변수 BansheeSpeed / BansheeLungeSpeed 는 client/features/banshee.lua 가 매 틱 세운다.
+     값은 Slower Sprinters(-43%) 와 같은 0.57 (바닐라 뛰좀 달리기 0.80, 덮치기 0.90). 재생배속 = 루트모션 이속.
+     원본: TRlunge.xml -->
+<animNode>
+	<m_Name>PongDuBanshee_Lunge</m_Name>
+	<m_AnimName>Zombie_Sprint06</m_AnimName>
+	<m_Priority>5</m_Priority>
+	<m_ConditionPriority>1</m_ConditionPriority>
+	<m_SpeedScale>BansheeLungeSpeed</m_SpeedScale>
+	<m_BlendTime>0.35</m_BlendTime>
+	<m_Conditions>
+		<m_Name>intrees</m_Name>
+		<m_Type>BOOL</m_Type>
+		<m_Value>false</m_Value>
+	</m_Conditions>
+	<m_Conditions>
+		<m_Name>PuppetBanshee</m_Name>
+		<m_Type>BOOL</m_Type>
+		<m_Value>true</m_Value>
+	</m_Conditions>
+	<m_Events>
+		<m_EventName>Footstep</m_EventName>
+		<m_TimePc>0.15</m_TimePc>
+		<m_ParameterValue>sprint</m_ParameterValue>
+	</m_Events>
+	<m_Events>
+		<m_EventName>Footstep</m_EventName>
+		<m_TimePc>0.6</m_TimePc>
+		<m_ParameterValue>sprint</m_ParameterValue>
+	</m_Events>
+</animNode>
