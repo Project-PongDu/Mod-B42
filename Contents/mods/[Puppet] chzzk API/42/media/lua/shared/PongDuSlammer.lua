@@ -82,6 +82,12 @@ S.TRIGGER_MAX = 5
 -- 돌진 수치 (하드코딩)
 S.CHARGE_DISTANCE = 10    -- 한 번 돌진의 최대 거리 (칸). 원본은 검사 안 함. 소유 클라가 재서 Arrive 로 알린다
 S.HIT_DAMAGE      = 20    -- 전체 체력(100) 기준으로 깎는 양
+-- 차량 충돌: 바닐라 BaseVehicle:crash(amount, front) 에 넘기는 값. 바닐라는 amount / CarDamageOnImpact 배율
+-- (기본 1.3)을 부품 피해로 쓴다 -> 80 이면 앞 범퍼 쪽 부품(후드·앞유리·엔진 등)이 한 번에 약 60 깎인다.
+-- 탑승자 피해(damagePlayers)·충돌음도 바닐라가 같이 처리한다.
+S.VEHICLE_CRASH       = 80
+S.VEHICLE_FIND_RANGE  = 4     -- 소유 클라: 차량 충돌 시 이 거리(칸) 안의 가장 가까운 차를 부딪힌 차로 본다
+S.VEHICLE_CLAIM_RANGE = 15    -- 서버: 보고된 차와 서버 슬래머 위치의 최대 거리 (서버 위치가 늦게 따라와 넉넉히)
 S.FRACTURE_CHANCE = 30    -- 부상 부위마다 골절 확률 (%), 나머지는 깊은 상처
 
 -- 예고음: 퐁듀 자체 제작 중성적 울음(sound/PongDuSlammer_ChargeWarn.ogg, 모노 1.5초, 음량은 파일에 반영 -

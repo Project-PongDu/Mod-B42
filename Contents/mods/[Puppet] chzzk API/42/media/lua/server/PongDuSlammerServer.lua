@@ -10,7 +10,8 @@
 --     sprint   : 소유 클라 Arrive 보고(자기 쪽 위치로 S.CHARGE_DISTANCE 칸 도달)나 4초가 지나면 recovery.
 --                서버 위치로도 재지만 소유 클라 패킷이 늦어 예비용이다(실측 18~26칸에서야 걸렸다)
 --                피격자 클라 Hit 보고 -> 그 플레이어에게 피해. 돌진은 계속된다(여러 명 관통)
---                소유 클라 Crash 보고(부딪힌 칸 + 방향) -> 그 면의 장애물 파괴 + crash(슬래머 넘어짐)
+--                소유 클라 Crash 보고(부딪힌 칸 + 방향 [+ 차량 id]) -> 그 면의 장애물 전부 파괴(건물 벽·창문 제외)
+--                + 차량이면 바닐라 crash() 피해 + crash(슬래머 넘어짐)
 --     recovery : 0.833초 뒤 none (돌진 끝 직후 늦게 도착한 Hit 도 이 단계까지 받는다)
 --     crash    : 1틱 뒤 none (넘어짐 이후는 바닐라 넉다운이 처리)
 --   취소 (원본 PZM_canContinue / 상태 정책과 같음): 단계 중 슬래머가 넘어졌거나, 예고 중 대상이 사라졌거나,
@@ -208,7 +209,7 @@ end
 --   후보: 문·창문·창문 바리케이드·넘을 수 있는 울타리·면 위의 모든 오브젝트·건너편 칸의 고체 오브젝트.
 --   휘는 울타리(BentFences, 바닐라 server/Items/BentFences.lua 에 등록된 철망·철제·나무 울타리 등)는
 --   같은 방향으로 bendFence 를 거듭 불러 단계를 올리고, 마지막 단계에서 바닐라 swapTiles 가 무너뜨린다(collapse).
---   한 번 충돌에 한 단계만. [12-07] smashFence(obj, dir) 는 쓰지 않는다: index -1 로 부르면 휜 스프라이트가
+--   [12-07] 한 번 충돌에 다 무너질 때까지 휜다(이전: 한 단계만). 해머링은 그대로 한 대상씩. [12-07] smashFence(obj, dir) 는 쓰지 않는다: index -1 로 부르면 휜 스프라이트가
 --   기본 단계 목록에 없어 getTileIndex 가 -1 -> resetFence 로 울타리를 원상복구하고 엉뚱한 칸을 본다(BentFences.java:459).
 --   반대편에서 휜 울타리는 그쪽 방향으로 마저 휜다(같은 방향 엔트리가 없으면 bendFence 가 아무것도 안 한다).
 --   그 밖에는 getThumpableFor 가 고른 것(바리케이드가 있으면 바리케이드 먼저)을 부수고 다음 것을 다시 고른다.
@@ -246,6 +247,93 @@ local function solidTile(o)
     return pr:has(IsoFlagType.solid) or pr:has(IsoFlagType.solidtrans) or o:isMovedThumpable()
 end
 
+-- ── 강제 제거 (사용자 지시 12-07: 돌진 경로의 무적 가구·담장·울타리는 전부 파괴) ─────────────
+-- 바닐라 경로(휘기·부서짐·Thump)로 안 부서지거나 진전이 없으면 칸에서 지운다.
+-- 제외: 건물 벽(벽 플래그가 있고 양쪽 칸 중 하나가 건물 안) — 집에 구멍은 내지 않는다(사용자 결정).
+--       창문(IsoWindow) — Thump 로 깨지는 것까지만. 지우면 건물 벽에 빈 창틀만 남는다.
+-- 플레이어 건축물(IsoThumpable)은 건물 안이라도 제외하지 않는다(해머링과 같이 즉시 파괴).
+local function isBuildingWall(o, face)
+    if instanceof(o, "IsoThumpable") then return false end
+    local pr = o:getProperties()
+    if not pr then return false end
+    local wall = o:getType() == IsoObjectType.wall
+        or pr:has(IsoFlagType.WallN) or pr:has(IsoFlagType.WallW) or pr:has(IsoFlagType.WallNW)
+        or pr:has(IsoFlagType.WallNTrans) or pr:has(IsoFlagType.WallWTrans)
+    if not wall then return false end
+    return face.sq:getBuilding() ~= nil or face.op:getBuilding() ~= nil
+end
+
+local function forceable(o, face)
+    if instanceof(o, "IsoWindow") then return false end
+    return not isBuildingWall(o, face)
+end
+
+-- 길을 막는 것만 강제 제거 대상 (다 무너진 울타리처럼 지나갈 수 있는 잔해는 남긴다)
+local function blocks(o, face)
+    local pr = o:getProperties()
+    if not pr then return false end
+    if solidTile(o) then return true end
+    if face.dir.north then
+        return pr:has(IsoFlagType.collideN) or pr:has(IsoFlagType.HoppableN) or pr:has(IsoFlagType.TallHoppableN)
+    end
+    return pr:has(IsoFlagType.collideW) or pr:has(IsoFlagType.HoppableW) or pr:has(IsoFlagType.TallHoppableW)
+end
+
+-- 지우기 전에 컨테이너(가구 서랍 등) 안 아이템을 바닥에 쏟는다
+local function dropContents(o, sq)
+    local n = 0
+    local cc = o:getContainerCount()
+    for ci = 0, cc - 1 do
+        local cont = o:getContainerByIndex(ci)
+        if cont then
+            local items = cont:getItems()
+            local list = {}
+            for i = 0, items:size() - 1 do list[#list + 1] = items:get(i) end
+            for _, it in ipairs(list) do
+                cont:Remove(it)
+                sq:AddWorldInventoryItem(it, ZombRandFloat(0.1, 0.9), ZombRandFloat(0.1, 0.9), 0)
+                n = n + 1
+            end
+        end
+    end
+    return n
+end
+
+local function playBreakSound(t, sq)
+    local name = nil
+    pcall(function() name = t:getBreakSound() end)
+    if not name or name == "" or not sq then return end
+    if isServer() then
+        playServerSound(name, sq)
+    else
+        getSoundManager():PlayWorldSound(name, sq, 0.2, 20.0, 1.0, true)
+    end
+end
+
+-- getHealth 는 아래 타입에만 있다(B42 디컴파일 확인). 울타리 같은 일반 IsoObject 에 부르면 예외가 나고,
+-- pcall 로 잡아도 Kahlua 가 스택 트레이스를 로그에 덤프하므로 타입을 먼저 본다.
+local function hpOf(o)
+    if instanceof(o, "IsoBarricade") or instanceof(o, "IsoDoor") or instanceof(o, "IsoThumpable")
+        or instanceof(o, "IsoWindow") then
+        return o:getHealth()
+    end
+    return nil
+end
+
+-- 반환: 결과 종류 (로그용)
+local function forceRemove(o)
+    local sq = o:getSquare()
+    if not sq then return "force-no-square" end
+    playBreakSound(o, sq)
+    if instanceof(o, "IsoThumpable") then
+        o:destroy()
+        return "force-destroy"
+    end
+    local dropped = dropContents(o, sq)
+    sq:transmitRemoveItemFromSquare(o)
+    return dropped > 0 and ("force-remove(drop " .. dropped .. ")") or "force-remove"
+end
+
 local function collect(face)
     local list, seen = {}, {}
     local function add(o)
@@ -277,11 +365,11 @@ local function collect(face)
 end
 
 -- 이번 패스에 부술 것. 반환: 대상, 후보 목록
-local function topTarget(face, z)
+local function topTarget(face, z, skip)
     local bf = BentFences.getInstance()
     local cands = collect(face)
     for _, c in ipairs(cands) do
-        if c:getObjectIndex() ~= -1 then
+        if c:getObjectIndex() ~= -1 and not (skip and skip[c]) then
             if bf:isUnbentObject(c, face.dir.edge) then   -- 기본~마지막 직전 단계. 다 무너진 것은 대상 아님
                 return c, cands
             end
@@ -325,6 +413,9 @@ local function destroyOne(t, z, dir)
 end
 
 -- 반환: 부순 수
+-- [12-07 전부 파괴] 휘는 울타리도 충돌 1번에 다 무너질 때까지 휜다(이전: 1단계). 바닐라 경로가 진전이 없으면
+-- (같은 오브젝트·같은 스프라이트·체력 그대로) forceRemove. 바닐라 대상이 더 없으면 남은 후보 중
+-- 길을 막는 것(blocks)을 강제 제거한다. 건물 벽·창문은 강제 제거하지 않는다(forceable).
 local function breakObstacles(z, hx, hy, dirName)
     local dir = DIRS[dirName or ""]
     local fz = math.floor(z:getZ())
@@ -341,39 +432,99 @@ local function breakObstacles(z, hx, hy, dirName)
     end
     local face = { sq = sq, op = op, bd = (dirName == "S" or dirName == "E") and op or sq, dir = dir }
 
-    local done = {}
+    local done, skip = {}, {}
     local broken = 0
-    local firstCands = nil
-    local names = nil
+    local names = {}
+    for _, c in ipairs(collect(face)) do names[#names + 1] = spriteOf(c) end   -- 부수기 전 이름
+
     for _ = 1, MAX_DESTROY_PASSES do
-        local t, cands = topTarget(face, z)
-        if not firstCands then
-            firstCands = cands
-            names = {}
-            for _, c in ipairs(cands) do names[#names + 1] = spriteOf(c) end   -- 부수기 전 이름
-        end
-        if not t then break end
-        local spr = spriteOf(t)
-        local ok, kind = pcall(destroyOne, t, z, dir)
-        if not ok then
-            print(LOG .. "break failed obj=" .. tostring(spr) .. " err=" .. tostring(kind))
-            break
-        end
-        broken = broken + 1
-        done[#done + 1] = tostring(kind) .. ":" .. tostring(spr)
-        if string.sub(tostring(kind), 1, 10) == "bend-fence" or kind == "break-fence" then break end   -- 울타리는 충돌 1번에 1단계
-        local nt = topTarget(face, z)
-        if nt == t then
-            print(LOG .. "break no progress obj=" .. tostring(spr) .. " kind=" .. tostring(kind))
-            break
+        local t = topTarget(face, z, skip)
+        if t then
+            local spr, hp = spriteOf(t), hpOf(t)
+            local ok, kind = pcall(destroyOne, t, z, dir)
+            if not ok then
+                print(LOG .. "break failed obj=" .. tostring(spr) .. " err=" .. tostring(kind))
+                kind = "error"
+            end
+            local stuck = t:getObjectIndex() ~= -1 and spriteOf(t) == spr
+            if stuck and hp then
+                local h1 = hpOf(t)
+                if h1 and h1 < hp then stuck = false end   -- 바리케이드 판자가 빠지는 중
+            end
+            if stuck then
+                if forceable(t, face) then
+                    kind = tostring(kind) .. "+" .. forceRemove(t)
+                else
+                    skip[t] = true
+                    kind = tostring(kind) .. "+kept"
+                end
+            end
+            broken = broken + 1
+            done[#done + 1] = tostring(kind) .. ":" .. tostring(spr)
+        else
+            -- 바닐라 대상 없음: 남은 후보 중 길을 막는 것을 강제 제거
+            local left = nil
+            for _, c in ipairs(collect(face)) do
+                if c:getObjectIndex() ~= -1 and not skip[c] and blocks(c, face) then
+                    if forceable(c, face) then
+                        left = c
+                        break
+                    end
+                    skip[c] = true
+                end
+            end
+            if not left then break end
+            local spr = spriteOf(left)
+            local ok, kind = pcall(forceRemove, left)
+            if not ok then
+                print(LOG .. "force remove failed obj=" .. tostring(spr) .. " err=" .. tostring(kind))
+                skip[left] = true
+                kind = "force-error"
+            end
+            broken = broken + 1
+            done[#done + 1] = tostring(kind) .. ":" .. tostring(spr)
         end
     end
 
-    names = names or {}
+    local kept = {}
+    for o, _ in pairs(skip) do kept[#kept + 1] = spriteOf(o) end
     print(LOG .. "break at " .. hx .. "," .. hy .. "," .. fz .. " dir=" .. dirName
         .. " candidates=" .. #names .. " [" .. table.concat(names, ",") .. "]"
-        .. " broken=" .. broken .. " [" .. table.concat(done, ",") .. "]")
+        .. " broken=" .. broken .. " [" .. table.concat(done, ",") .. "]"
+        .. " kept=" .. #kept .. " [" .. table.concat(kept, ",") .. "]")
     return broken
+end
+
+-- ── 차량 충돌 ────────────────────────────────────────────────────────────────
+-- 바닐라 BaseVehicle:crash(amount, front) 재활용(사용자 결정 12-07). 서버에서 부르면 앞/뒤 부품 피해·
+-- 탑승자 피해·충돌음을 바닐라가 처리하고 부품 상태도 전송한다(VehiclePart.damage -> transmitPartCondition).
+-- 앞/뒤: 슬래머가 차의 로컬 좌표에서 앞(+z)에 있으면 front. 옆면 개념은 바닐라에 없다.
+-- 바닐라 crash 는 뒤쪽일 때 배율로 한 번 더 나눈다(BaseVehicle.java:4765) -> 뒤쪽은 배율을 곱해 앞과 같게 맞춘다.
+local CRASH_MODIFIER = { 1.9, 1.6, 1.3, 1.1, 0.9 }   -- 샌드박스 CarDamageOnImpact 1~5 (BaseVehicle.crash 의 switch)
+
+local function crashVehicle(z, vid)
+    local v = vid and vid >= 0 and getVehicleById(vid) or nil
+    if not v then
+        print(LOG .. "vehicle crash skipped: no vehicle vid=" .. tostring(vid))
+        return false
+    end
+    local d = z:DistTo(v)
+    if d > S.VEHICLE_CLAIM_RANGE then
+        print(LOG .. "vehicle crash skipped: too far vid=" .. tostring(vid) .. " dist=" .. string.format("%.1f", d))
+        return false
+    end
+    local lp = v:getLocalPos(z:getX(), z:getY(), z:getZ(), Vector3f.new())
+    local front = lp:z() >= 0
+    local amount = S.VEHICLE_CRASH
+    if not front then
+        local opt = SandboxVars.CarDamageOnImpact or 3
+        amount = amount * (CRASH_MODIFIER[opt] or 1.3)
+    end
+    v:crash(amount, front)
+    print(LOG .. "vehicle crash vid=" .. tostring(vid) .. " script=" .. tostring(v:getScriptName())
+        .. " front=" .. tostring(front) .. " amount=" .. string.format("%.1f", amount)
+        .. " localZ=" .. string.format("%.2f", lp:z()) .. " dist=" .. string.format("%.1f", d))
+    return true
 end
 
 -- ── 문 두드리기 해머링: 확정 즉시 파괴 ──────────────────────────────────────────
@@ -391,26 +542,6 @@ end
 --   직접 destroy() 하고 부서지는 소리를 낸다(사용자 지시: 건축물도 즉시 파괴).
 local THUMP_FACES = { "N", "S", "E", "W" }
 
--- getHealth 는 아래 타입에만 있다(B42 디컴파일 확인). 울타리 같은 일반 IsoObject 에 부르면 예외가 나고,
--- pcall 로 잡아도 Kahlua 가 스택 트레이스를 로그에 덤프하므로 타입을 먼저 본다.
-local function hpOf(o)
-    if instanceof(o, "IsoBarricade") or instanceof(o, "IsoDoor") or instanceof(o, "IsoThumpable")
-        or instanceof(o, "IsoWindow") then
-        return o:getHealth()
-    end
-    return nil
-end
-
-local function playBreakSound(t, sq)
-    local name = nil
-    pcall(function() name = t:getBreakSound() end)
-    if not name or name == "" or not sq then return end
-    if isServer() then
-        playServerSound(name, sq)
-    else
-        getSoundManager():PlayWorldSound(name, sq, 0.2, 20.0, 1.0, true)
-    end
-end
 
 -- 슬래머 칸의 네 면. 바라보는 방향과 가까운 면부터.
 local function thumpFaces(z)
@@ -570,8 +701,15 @@ S.serverHandler = function(command, player, args, zombieObj)
         local hx, hy = tonumber(args["hx"]), tonumber(args["hy"])
         local hz = tonumber(args["hz"]) or math.floor(z:getZ())
         local climb = args["climb"] == "1"
+        local vid = tonumber(args["vid"]) or -1
+        if vid >= 0 then
+            local ok, err = pcall(crashVehicle, z, vid)
+            if not ok then print(LOG .. "vehicle crash failed vid=" .. tostring(vid) .. " err=" .. tostring(err)) end
+        end
         local broken = 0
-        if hx and hy and hz == math.floor(z:getZ()) then
+        if (args["dir"] or "") == "" and vid >= 0 then
+            -- 차만 부딪힘: 벽 면 파괴는 건너뛴다
+        elseif hx and hy and hz == math.floor(z:getZ()) then
             broken = breakObstacles(z, hx, hy, args["dir"])
         else
             print(LOG .. "break skipped: impact square " .. tostring(hx) .. "," .. tostring(hy) .. "," .. tostring(hz)

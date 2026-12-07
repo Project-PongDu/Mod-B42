@@ -12,6 +12,7 @@
 --       애니메이션은 climbfence 인데 AI 는 다른 상태가 되어 그 자세로 영영 굳는다.
 --       sprint 중 벽·문·울타리·차량에 막히면(isCollidedThisFrame: 칸 경계 충돌만 서고 캐릭터 충돌은
 --       안 섬, IsoMovingObject.java:1158) 부딪힌 칸과 방향을 서버에 Crash 로 보고한다.
+--       차량이면 주변 칸에서 찾은 차 id(vid)를 같이 보낸다. 방향 플래그가 없으면 돌진 주축 방향으로 보낸다.
 --       crash 단계를 받으면 넘어진다.
 --   * 모든 클라: sprint 중 자기 로컬 플레이어가 슬래머와 몸이 부딪히면(OnCharacterCollide, 원본과 같음)
 --     그 플레이어를 넘어뜨리고(바닐라 스프린터 충돌과 같은 호출 순서, IsoGameCharacter.java:14828~14842)
@@ -333,15 +334,64 @@ local function impactDir(z, e)
     return best
 end
 
+-- 충돌 플래그가 하나도 없을 때(모서리 등): 돌진 방향의 주축으로 면을 고른다
+local function chargeAxisDir(z, e)
+    local fx, fy = e.dx or 0, e.dy or 0
+    if fx == 0 and fy == 0 then
+        local f = z:getForwardDirection()
+        fx, fy = f:getX(), f:getY()
+    end
+    if math.abs(fx) >= math.abs(fy) then
+        return fx >= 0 and "E" or "W"
+    end
+    return fy >= 0 and "S" or "N"
+end
+
+-- 차량 충돌: isCollidedWithVehicle 은 어느 차인지 안 알려준다(IsoMovingObject.java:918).
+-- 같은 층 S.VEHICLE_FIND_RANGE 칸 안의 가장 가까운 차를 부딪힌 차로 본다.
+-- (IsoCell:getVehicles 는 Set 이라 Lua 에서 인덱스로 못 돈다 -> 주변 칸의 getVehicleContainer 를 본다)
+local function collidedVehicle(z)
+    local cell = getCell()
+    local cx, cy, fz = math.floor(z:getX()), math.floor(z:getY()), math.floor(z:getZ())
+    local r = S.VEHICLE_FIND_RANGE
+    local best, bestD = nil, r + 1
+    for dy = -r, r do
+        for dx = -r, r do
+            local sq = cell:getGridSquare(cx + dx, cy + dy, fz)
+            local v = sq and sq:getVehicleContainer()
+            if v and v ~= best then
+                local d = z:DistTo(v)
+                if d < bestD then best, bestD = v, d end
+            end
+        end
+    end
+    return best, bestD
+end
+
 local function checkCrash(e, tnow)
     if e.crashSent or tnow - e.t0 < CRASH_GRACE_MS then return end
     local z = e.z
-    if not (z:isCollidedThisFrame() or z:isCollidedWithVehicle()) then return end
+    local hitVehicle = z:isCollidedWithVehicle()
+    if not (z:isCollidedThisFrame() or hitVehicle) then return end
     e.crashSent = true
     local sq = z:getCurrentSquare()
     local dir = impactDir(z, e)
+    local vid = -1
+    if hitVehicle then
+        local v, d = collidedVehicle(z)
+        if v then
+            vid = v:getId()
+            print(LOG .. "crash vehicle found zid=" .. tostring(e.zid) .. " vid=" .. tostring(vid)
+                .. " script=" .. tostring(v:getScriptName()) .. " dist=" .. string.format("%.2f", d))
+        else
+            print(LOG .. "crash vehicle not found within " .. tostring(S.VEHICLE_FIND_RANGE) .. " zid=" .. tostring(e.zid))
+        end
+    elseif not dir then
+        dir = chargeAxisDir(z, e)
+        print(LOG .. "crash dir fallback to charge axis zid=" .. tostring(e.zid) .. " dir=" .. dir)
+    end
     print(LOG .. "crash detected zid=" .. tostring(e.zid) .. " seq=" .. tostring(e.seq)
-        .. " vehicle=" .. tostring(z:isCollidedWithVehicle()) .. " dir=" .. tostring(dir)
+        .. " vehicle=" .. tostring(hitVehicle) .. " vid=" .. tostring(vid) .. " dir=" .. tostring(dir)
         .. " state=" .. tostring(z:getCurrentActionContextStateName())
         .. " at " .. string.format("%.2f,%.2f", z:getX(), z:getY()))
     local reporter = getSpecificPlayer(0) or getPlayer()
@@ -351,6 +401,7 @@ local function checkCrash(e, tnow)
         ["hy"] = sq and sq:getY() or math.floor(z:getY()),
         ["hz"] = sq and sq:getZ() or math.floor(z:getZ()),
         ["dir"] = dir or "",
+        ["vid"] = vid,
     }, z)
 end
 
