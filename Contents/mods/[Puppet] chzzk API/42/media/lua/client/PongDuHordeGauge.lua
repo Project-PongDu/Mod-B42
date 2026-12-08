@@ -54,7 +54,10 @@ local MINI_GAP   = 6       -- 최소화 버튼과 초기화 버튼 사이
 -- 20 = 블러드문 30 = 강령술. 게이지가 원래 무들 열 위에 있었으므로 맨 위로 둔다.
 local MOODLE_PRIORITY  = 5
 local MOODLE_FALLBACK  = 32     -- 배경 텍스처를 못 읽었을 때만 쓰는 크기
-local MOODLE_ICON_FILL = 0.69   -- 배경 대비 아이콘 비율 (블러드문 무들 22/32 와 동일)
+local MOODLE_ICON_FILL = 0.80   -- 배경 대비 아이콘 비율
+-- 무들 배경(연어색)과 초록 아이콘의 밝기가 비슷해 묻히므로, 아이콘을 검정으로
+-- 사방 8방향에 한 번씩 밀어 그려 테두리를 만든다. 두께는 32px 기준 1px.
+local MOODLE_OUTLINE   = 1
 
 local COL_LOW  = { 0.35, 0.80, 0.38 }
 local COL_MID  = { 0.96, 0.80, 0.20 }
@@ -521,13 +524,22 @@ function DangerMoodle:render()
         self:drawTexture(bkg, ox, 0, 1)
     end
     -- 생물재해 PNG 는 128px 흰색이라 배경 크기에 맞춰 줄이고 구간 색으로 물들인다
-    -- (게이지 패널 좌상단 아이콘과 같은 색).
+    -- (게이지 패널 좌상단 아이콘과 같은 색). 먼저 검정 테두리를 깐다.
     if self.texBio then
         local col = bandColor(pct)
         local iw = w * MOODLE_ICON_FILL
         local ih = h * MOODLE_ICON_FILL
-        self:drawTextureScaled(self.texBio, ox + (w - iw) / 2, (h - ih) / 2,
-            iw, ih, 1, col[1], col[2], col[3])
+        local ix = ox + (w - iw) / 2
+        local iy = (h - ih) / 2
+        local o = math.max(1, math.floor(MOODLE_OUTLINE * w / 32 + 0.5))
+        for dx = -o, o, o do
+            for dy = -o, o, o do
+                if dx ~= 0 or dy ~= 0 then
+                    self:drawTextureScaled(self.texBio, ix + dx, iy + dy, iw, ih, 1, 0, 0, 0)
+                end
+            end
+        end
+        self:drawTextureScaled(self.texBio, ix, iy, iw, ih, 1, col[1], col[2], col[3])
     end
     if self:isMouseOver() then
         moodleStack.drawTooltip(self,
