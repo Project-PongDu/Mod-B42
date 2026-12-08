@@ -474,8 +474,10 @@ end
 
 local function decide(z, k)
     local s = _st[k]
-    local firstSeen = s == nil
-    if firstSeen then s = {}; _st[k] = s end
+    if not s then s = { owned = true }; _st[k] = s end   -- 처음부터 내 소유(갓 스폰 등): 평소대로 spot
+    -- 남의 소유로 본 적 있는 밴시를 넘겨받음 (M.update 가 owned=false 로 표시해 둔다)
+    local inherited = s.owned ~= true
+    s.owned = true
     local t = playerTarget(z)
     local now = getTimestampMs()
     if not t then
@@ -494,8 +496,9 @@ local function decide(z, k)
     local st = stateOf(z)
     local block = blockReason(z, k, st)
 
-    -- MP: 중계를 못 받은 채 표적이 이미 있는 밴시를 넘겨받음 → spot 없이 상태만 잡는다
-    if firstSeen and isClient() then
+    -- MP: 중계를 못 받은 채(발견 기록 없음) 표적이 이미 있는 밴시를 넘겨받음 → spot 없이 상태만 잡는다.
+    -- (2026-12-08) 예전엔 "이 클라 첫 판정에 표적이 있으면"으로 판정해 갓 소환된 밴시의 spot 까지 막았다
+    if inherited and not s.hadPlayer and s.lastScream == nil then
         s.hadPlayer, s.sampleT, s.sampleD, s.saw = true, now, d, z:CanSee(t)
         s.chaseT0, s.chaseD0 = now, d
         s.nearNext = rollNear(now)
@@ -588,7 +591,13 @@ function M.update(z)
     z:setVariable(B.VAR_LUNGE, B.LUNGE_SPEED)
     local k = zkey(z)
     roarTick(z, k)
-    if isOwner(z) then decide(z, k) end
+    if isOwner(z) then
+        decide(z, k)
+    else
+        -- 소유권 이전 구분용 표시 (decide 의 inherited)
+        local s = _st[k]
+        if not s then _st[k] = { owned = false } elseif s.owned then s.owned = false end
+    end
 end
 
 -- 다른 종류로 (재)초기화될 때 남은 밴시 변수를 지운다 (mutantspawn.lua initMutant)
@@ -617,7 +626,7 @@ Events.OnServerCommand.Add(function(module, command, args)
     -- 소유권을 넘겨받으면 이어서 판정하도록 마지막 비명·발견 여부를 기록 (shared [MP 소유권 이전])
     local k = zkey(z)
     local s = _st[k]
-    if not s then s = {}; _st[k] = s end
+    if not s then s = { owned = false }; _st[k] = s end
     noteScream(s, getTimestampMs())
     if t then s.hadPlayer = true end
 end)
