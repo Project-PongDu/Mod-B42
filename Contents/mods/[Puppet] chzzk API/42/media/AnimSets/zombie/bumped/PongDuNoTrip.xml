@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 브루트·트레이서 추격 중 넘어짐 방지 (client/features/mutantspawn.lua NO_TRIP_KIND).
+<!-- 브루트·트레이서·밴시 추격 중 넘어짐 방지 (client/features/mutantspawn.lua NO_TRIP_KIND).
      뛰는 좀비(speedType 1)는 추격 중 가끔 BumpType=trippingFromSprint 로 bumped 상태에 들어가
      바닐라 sprinterTripping(_RAG) 노드(Bob_RunStumble, 끝에 SprinterTripped=TRUE -> getup)로 넘어진다.
      PuppetNoTrip 이 켜진 좀비는 조건 우선순위로 이 노드가 대신 걸린다: 넘어지는 클립·FallOnFront·

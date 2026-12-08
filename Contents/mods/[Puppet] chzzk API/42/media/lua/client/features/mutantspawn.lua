@@ -210,12 +210,13 @@ end
 --
 -- speedType 1 이면 바닐라가 추격 중 가끔 스스로 걸려 넘어지게 한다(IsoZombie.updateZombieTripping
 -- -> BumpType "trippingFromSprint" -> bumped 상태 sprinterTripping 노드 Bob_RunStumble -> getup).
--- 브루트·트레이서는 PuppetNoTrip 애님 변수로 그 노드를 퐁듀 노드
+-- 브루트·트레이서·밴시는 PuppetNoTrip 애님 변수로 그 노드를 퐁듀 노드
 -- (AnimSets/zombie/bumped/PongDuNoTrip.xml)로 바꿔 넘어지지 않게 한다. 넘어짐 판정은
 -- OnZombieUpdate 뒤(같은 update 의 3471줄)에 걸려 Lua 로 지우는 방식은 항상 늦으므로 애님 노드
 -- 선택으로 막는다. 노드 선택은 매 프레임 변수 값으로 결정돼 타이밍 경쟁이 없다.
 -- 뛰좀(sprinter)은 바닐라 뛰는 좀비와 같게 넘어짐을 그대로 둔다.
-local NO_TRIP_KIND = { brute = true, tracer = true }
+-- 밴시 (2026-12-08): 전엔 banshee.lua 가 BumpType 을 Lua 로 지웠는데, bumped 진입 뒤에 지워져 상태에 갇혀 굳는 일이 있어 여기로 옮겼다.
+local NO_TRIP_KIND = { brute = true, tracer = true, banshee = true }
 
 -- 검증 로그: 넘어짐 판정이 걸린 뒤 PongDuNoTrip 노드가 돌았는지(=bumped 상태 중 넘어지지 않음)
 -- 확인용. 판정 1회당 한 번만 찍는다. 넘어졌다면 이 로그 뒤에 getup 이 보이고 onFloor=true 가 찍힌다.

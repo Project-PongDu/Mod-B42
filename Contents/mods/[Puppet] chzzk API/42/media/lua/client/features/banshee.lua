@@ -413,25 +413,16 @@ local function decide(z, k)
     end
 end
 
--- ── 뛰좀 저절로 넘어지기 막기 ──────────────────────────────────────────────────
--- 바닐라 IsoZombie.updateZombieTripping(:3515): 뛰좀(speedType 1)이 표적을 쫓는 동안 소유 쪽에서
--- 매 틱 1/750(프레임 보정) 확률로 BumpType="trippingFromSprint" 를 세워 넘어진다. 밴시는 느려서
--- 쫓는 시간이 길어 더 자주 걸린다. 이 값은 super.update() 뒤에 세워지고 OnZombieUpdate 는 다음
--- 프레임 super.update()(애니 상태 전이) 앞에 돌므로, 여기서 지우면 넘어짐 상태로 안 넘어간다.
--- 다른 BumpType(stagger·pushed 등 맞거나 밀린 경우)은 건드리지 않는다.
-local function cancelSprintTrip(z)
-    if z:getBumpType() ~= "trippingFromSprint" then return end
-    z:setBumpType("")
-    print(LOG .. "sprint trip cancelled zid=" .. tostring(z:getOnlineID())
-        .. " state=" .. tostring(z:getCurrentActionContextStateName()))
-end
+-- 뛰좀 저절로 넘어지기는 mutantspawn.lua NO_TRIP_KIND(PuppetNoTrip → AnimSets/zombie/bumped/PongDuNoTrip.xml)가 막는다.
+-- (2026-12-08) 예전엔 여기서 BumpType="trippingFromSprint" 를 Lua 로 지웠는데, 이미 bumped 상태에 들어간 뒤 지워지는 경우가
+-- 있었고(로그 "sprint trip cancelled ... state=bumped"), 그러면 bumped 노드 조건이 사라져 상태를 못 빠져나가 밴시가
+-- 제자리에 굳었다(영상 2026.12.08 09.23.39 약 27초간). 노드 선택 방식은 타이밍 경쟁이 없다.
 
 function M.update(z)
     -- 느린 달리기 노드 조건·속도 (애니 변수는 네트워크로 안 가서 모든 클라가 매 틱 세운다)
     z:setVariable(B.VAR_SELF, true)
     z:setVariable(B.VAR_SPEED, B.SPEED)
     z:setVariable(B.VAR_LUNGE, B.LUNGE_SPEED)
-    cancelSprintTrip(z)
     local k = zkey(z)
     roarTick(z, k)
     if isOwner(z) then decide(z, k) end
