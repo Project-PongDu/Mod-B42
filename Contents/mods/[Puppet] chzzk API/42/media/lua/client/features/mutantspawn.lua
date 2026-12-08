@@ -427,11 +427,18 @@ end
 -- ── 브루트: 넉다운 면역 + 밀치기 (keepstand + Push 이식) ─────────────────────
 -- attackFromWindowsLunge는 플레이어 객체를 직접 밀쳐내므로 로컬 플레이어에게만
 -- 적용 (CDDA는 이 가드가 없는데, 원격 플레이어 프록시에 걸면 무의미/부정확).
+-- B42 동물(IsoAnimal)은 IsoPlayer 를 상속하지만 무들이 없어(getMoodles()==nil)
+-- attackFromWindowsLunge 안에서 NPE 가 난다. 곰 등 동물이 타깃이면 제외한다.
+local function isLungeTarget(target)
+    return target ~= nil and instanceof(target, "IsoPlayer")
+        and not instanceof(target, "IsoAnimal") and target:isLocalPlayer()
+end
+
 local function updateBrute(zombie)
     zombie:setKnockedDown(false)
     if zombie:isAttacking() then
         local target = zombie:getTarget()
-        if target and instanceof(target, "IsoPlayer") and target:isLocalPlayer() then
+        if isLungeTarget(target) then
             target:attackFromWindowsLunge(zombie)
         end
     end
@@ -2952,7 +2959,7 @@ local function updateRoach(zombie)
     -- 안전하다 - 손이 닿는 프레임에 정확히 한 번 걸린다.
     -- (AttackState는 IsoZombie OnZombieUpdate 배제 목록에 없어 매 틱 보장)
     local target = zombie:getTarget()
-    if target and instanceof(target, "IsoPlayer")
+    if isLungeTarget(target)
         and zombie:getActionStateName() == "attack" then
         target:attackFromWindowsLunge(zombie)
     end
