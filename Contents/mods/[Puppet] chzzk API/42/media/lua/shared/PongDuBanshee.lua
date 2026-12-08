@@ -78,7 +78,8 @@ function B.roarProgress(ms)
     return c[#c][1] / B.ROAR_FRAMES
 end
 
--- 비명 소리: Inhuman_banshee_shri_1 (sound/mutant_scream1.wav, 2026-12-07 교체. 음량은 옛 스크리머 음원 평균에 맞춰 파일에 반영)
+-- 비명 소리: Inhuman_banshee_shri_1 (sound/mutant_scream1.wav, 2026-12-07 교체. 음량은 옛 스크리머 음원 평균에 맞춰 파일에 반영,
+--   2026-12-08 파일 음량 1.5배(+3.5dB, 최고 -4.5dB). 3.000초 48kHz 스테레오)
 -- 월드사운드 반경·세기는 스크리머 시절 값 그대로
 B.SOUNDS        = { "mutant_scream1" }
 B.SCREAM_RADIUS = 50
