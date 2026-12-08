@@ -94,13 +94,14 @@ B.RELAY_MIN_GAP_MS = 4000
 --   painEffect 를 HIT_PAIN_EFFECT(30FPS 프레임 수)로 계속 채워 바닐라 되돌리기를 막는다. 끝나면 painEffect 를 0 으로.
 --   SP 는 클라(banshee.lua hitTick), MP 는 통증이 서버 권위라 서버(PongDuBansheeServer.lua)가 같은 곡선을 돌린다.
 --   신음: 바닐라 통증 무들 신음(Moodle.java PainMoodle)은 120 업데이트마다만 검사해서 짧은 통증엔 안 나올 수 있어
---   첫 피격 때 맞은 플레이어가 직접 PainMoodle 음성을 낸다(transmitPlayerVoiceSound, MP 면 주변에도 들림).
+--   첫 피격 때 맞은 플레이어가 직접 HIT_VOICE 음성을 낸다(transmitPlayerVoiceSound, MP 면 주변에도 들림).
+--   통증이 50 을 넘으면 바닐라 무들도 PainMoodle 을 낼 수 있어서 겹치지 않게 다른 소리를 쓴다.
 B.HIT_RADIUS      = 5       -- (2026-12-08) 3 -> 5
 B.HIT_MS          = 3000    -- (2026-12-08) 2000 -> 3000
 B.HIT_PAIN        = 100
 B.HIT_PAIN_FALL_MS = 5000   -- 유지 뒤 맞기 전 통증까지 내려가는 시간 (2026-12-08)
 B.HIT_PAIN_EFFECT = 30      -- 곡선 중 매 틱 다시 채우는 painEffect (30FPS 프레임, 바닐라 되돌리기 막기용 여유)
-B.HIT_VOICE       = "PainMoodle"   -- 첫 피격 신음 (playerVoiceSound 접미사, 바닐라 통증 무들 신음과 같은 소리)
+B.HIT_VOICE       = "PainFromBite" -- 피격 신음 (playerVoiceSound 접미사, 2026-12-08 PainMoodle -> PainFromBite. 무들 신음과 안 겹치고 길고 강해서 비명에 덜 묻힘)
 B.HIT_ON_DEATH    = true    -- 단말마에도 적용
 -- 스턴 면역 (2026-12-08 사용자 결정): 한 번 맞으면 맞은 순간부터 HIT_IMMUNE_MS 동안 다른 포효(다른 밴시 포함)가
 --   디버프·통증 곡선을 다시 걸거나 늘리지 않는다. 밴시 여러 마리가 겹쳐도 디버프가 끊기지 않고 이어지지 않게 한다.
