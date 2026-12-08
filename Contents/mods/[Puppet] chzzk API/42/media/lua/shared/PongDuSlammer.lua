@@ -6,7 +6,15 @@
 --   돌진 중 닿은 플레이어는 넘어지고 피해를 입으며, 돌진은 멈추지 않고 계속된다(여러 명 관통).
 --   돌진 중 벽·문·창문·울타리에 막히면 충돌(crash): 앞을 막은 문·창문·바리케이드를 부수고
 --   휘는 울타리는 휘거나(첫 충돌) 무너뜨린다(이미 휜 것). 슬래머는 넘어진다.
---   평소에는 일반 좀비처럼 물고 할퀸다(원본 레커와 같음). 돌진 중에는 AI 가 고정돼 물지 못한다.
+--   [12-09 공격 체계 개편] 바닐라 물기는 없다(setNoTeeth(true), client/features/mutantspawn.lua initMutant).
+--   슬래머의 공격은 타격기 셋뿐이고 감염(물림)은 없다.
+--     대쉬슬램(돌진)  : 위 돌진. 맞으면 넘어짐 + 기존 피해(applyHit)
+--     도어슬램        : 바닐라가 물려던 순간(AttackState) 해머링 ZAttack 으로 내려친다. 바닐라 물기 관문을 재현해
+--                       통과하면 넘어뜨리고 바닐라 무상처 굴림(①) 뒤 슬램 부상. 실패면 헛스윙(아무 일 없음)
+--     그라운드슬램    : 바닥 상태(넘어짐·앉기 포함) 대상에게 0~3칸 거리 맞춤 점프 후 내려찍기. 착지 반경 1칸,
+--                       바닥 100% / 일어나는 중 70% / 서 있음 30% 명중. 명중이면 슬램 부상, 빗나감은 넘어뜨리기만
+--   확률 굴림은 전부 서버. 클라는 보고하고(관문·착지 위치·자기 상태), 서버가 재검사 후 넘어뜨림(Knock)을 방송한다.
+--   기획: 프로젝트 문서 퐁듀_슬래머_쓰러진플레이어공격_바닐라판정_20261208.md
 --   붙어 있어도 돌진한다(TRIGGER_MIN 0, 원본 레커와 같음).
 --   돌진 거리 10칸은 소유 클라가 자기 쪽 위치로 잰다(서버 위치는 소유 클라 패킷이라 늦게 따라온다.
 --   서버만 재면 실측 18~26칸을 가서야 멈췄다). 소유 클라가 Arrive 를 보내고 바로 회복으로 넘어간다.
@@ -55,9 +63,22 @@ S.VAR_PROGRESS = "PongDuSlammerProgress"
 -- (원본 PZM_Puker_Actions: WINDUP 80틱 = 프레임 0~40, RELEASE 40~70, RECOVERY 70~90).
 -- 예고 1.5초 동안 재생 위치를 0 -> 40/90 으로 보낸다(원본 1.333초 구간을 1.5초로 약간 느리게).
 S.WARN_CLIP_END = 40 / 90
--- 맞은 플레이어 변수. 켜져 있으면 넘어짐 노드(AnimSets/player/bumped/PongDuSlammerFall.xml)가
--- 바닐라 밀려 넘어짐 대신 '전력질주 울타리 넘기 실패' 클립(Bob_ValultOver_SprintFail)을 튼다.
+-- 맞은 플레이어 변수 (STRING). 값에 맞는 피격 노드가 바닐라 넘어짐 대신 튼다.
+--   AnimSets/player/bumped/PongDuSlammer*.xml   : 서 있거나 이미 넘어지는 중(bumped)
+--   AnimSets/player/knockeddown/PongDuSlammer*.xml: 일어나는 중·앉기·가구 앉기 (bumped 전이가 없어 knockeddown 으로 넣는다)
+--   같은 상태에서 다시 맞으면 값에 "_r" 을 붙였다 뗐다 해서 노드를 바꿔 클립을 처음부터 다시 튼다(같은 클립 노드 두 벌).
 S.VAR_PLAYER_FALL = "PongDuSlammerFall"
+S.FALL_KIND = {
+    charge_front = "Bob_PongDu_SlammerChargeHit",       -- 대쉬슬램 앞 (뒤로 5칸, 등으로 누움)
+    charge_back  = "Bob_ValultOver_SprintFail",         -- 대쉬슬램 뒤 (앞으로 약 5칸, 엎어짐)
+    ground_front = "Bob_PongDu_SlammerGroundHitFront",  -- 그라운드·도어슬램 앞 (뒤로 3칸, 등으로 누움)
+    ground_back  = "Bob_PongDu_SlammerGroundHitBack",   -- 그라운드·도어슬램 뒤 (앞으로 3칸, 엎어짐)
+}
+-- 날아가는 방향 (세 공격 공통, client/features/slammer.lua knockDir):
+--   앞뒤 = 플레이어가 보는 방향 기준 슬래머가 앞 반쪽이면 앞, 정확히 옆(90°) 포함 나머지는 뒤.
+--   후보 = 앞 피격이면 플레이어 등 뒤쪽, 뒤 피격이면 정면 쪽. 기준선(아래) ±KNOCK_MAX_DEG 안으로 맞춘다.
+--   기준선: 대쉬슬램 = 돌진 방향, 그라운드슬램 = 발동 때 슬래머 -> 대상(서버가 잼), 도어슬램 = 슬래머가 보는 방향.
+S.KNOCK_MAX_DEG = 30
 
 S.PH = {
     NONE     = "none",
@@ -65,7 +86,61 @@ S.PH = {
     SPRINT   = "sprint",
     RECOVERY = "recovery",
     CRASH    = "crash",
+    GROUND   = "ground",
 }
+
+-- ── 그라운드슬램 (AnimSets/zombie/*/PongDuSlammer_GroundSlam.xml, anims_X/Zombie/Zombie_PongDuSlammer_GroundSlam.x) ──
+-- 클립: 믹사모 Mutant Jump Attack 제자리판(Bip01 전진·좌우 드리프트 제거). 3.70초 = 111프레임(30fps), 노드 속도 1.0.
+--   도약 프레임 16, 두 손 착지 프레임 51(1.70초). 착지 손(두 손 가운데)은 루트 앞 GROUND_HAND_REACH 칸.
+-- 전진은 소유 클라가 좌표를 밀어서 낸다: 전진량 = 발동 순간 잰 대상 거리 - GROUND_HAND_REACH (음수면 뒤로 미끄러짐).
+--   미는 모양 = 원본 클립 Bip01 전진 곡선(GROUND_CURVE)을 착지 프레임에서 1이 되게 정규화. 길이 막히면 멈춘다.
+S.GROUND_TRIGGER_MAX = 3        -- 발동 거리 0~3칸
+S.GROUND_COOLDOWN_MS = 5000     -- 그라운드슬램이 끝난 뒤 다음 그라운드슬램까지 (슬래머별)
+S.GROUND_CLIP_MS     = 3700
+S.GROUND_FPS         = 30
+S.GROUND_LAND_FRAME  = 51
+S.GROUND_LAND_MS     = 1700
+S.GROUND_HAND_REACH  = 0.333
+S.GROUND_HIT_RADIUS  = 1.0      -- 착지점 ~ 대상 골반. 밖이면 아무 일 없음. 길이 막혔을 때 파괴 반경도 같다
+S.GROUND_HIT_CHANCE  = { floor = 100, getup = 70, standing = 30 }
+S.GROUND_START_STATES = { walktoward = true, lunge = true, idle = true, ["face-target"] = true, attack = true,
+                          pathfind = true }
+-- 원본 전진 곡선 (프레임 0~111, 칸). 착지 51 = 0.825
+S.GROUND_CURVE = {
+    0.000,0.000,0.001,0.001,0.001,0.002,0.002,0.003,0.007,0.015,0.023,0.033,0.043,0.051,0.057,0.059,0.105,0.148,0.188,0.226,
+    0.261,0.293,0.325,0.356,0.386,0.416,0.445,0.475,0.504,0.532,0.559,0.584,0.608,0.629,0.649,0.670,0.691,0.712,0.734,0.752,
+    0.766,0.775,0.780,0.784,0.789,0.792,0.797,0.797,0.801,0.810,0.816,0.825,
+}
+
+-- ── 도어슬램 (AnimSets/zombie/attack(-network)/PongDuSlammer_DoorSlam.xml) ──
+-- 바닐라가 물기를 시작하는 AttackState 에서 ZAttack(해머링과 같은 클립·속도 0.80)을 튼다. 끝에 ZombieBiteDone 을 세워
+-- 바닐라처럼 attack -> idle 로 한 번씩 끊긴다. 타격 = attack 진입 + S.THUMP_HIT_MS (해머링 첫 타격과 같은 프레임 41/72).
+-- 관문(바닐라 AttackState.triggerPlayerReaction 과 같음)은 대상 플레이어의 클라가 자기 화면 기준으로 검사한다.
+S.DOOR_REACH        = 1.0       -- 바닐라 물기 거리
+S.DOOR_HEIGHT       = 0.2       -- 바닐라 높이차 상한 (미만이어야 통과)
+S.DOOR_SHOVE_PASS   = 75        -- 옆에서 밀치는 중이면 이 % 로 통과 (바닐라 Rand.Next(100) <= 75)
+S.DOOR_CLAIM_SLACK  = 1.0       -- 서버 재검사: 서버 위치로 잰 거리 허용 여유 (서버 좀비 위치가 늦게 따라온다)
+
+-- ── 슬램 부상 (그라운드슬램·도어슬램 공통, server/PongDuSlammerServer.lua slamInjury) ──
+S.SLAM_HEALTH = 10              -- 전체 체력에서 깎는 양 (옷이 막으면 없음)
+S.SLAM_PAIN   = 20
+-- 종류 누적 %: 긁힘 50 / 찢어진 상처 20 / 깊은 상처 15 / 골절 15
+S.SLAM_TYPES  = { { "scratch", 50 }, { "cut", 70 }, { "deep", 85 }, { "fracture", 100 } }
+
+-- 플레이어 슬램 상태 분류 (그라운드슬램 발동·명중 확률)
+--   floor   : 넘어지기 시작한 순간(isBumped + isBumpFall)부터 일어나기 전까지, isOnFloor, 넘어짐(knockeddown),
+--             바닥에 앉기(isSitOnGround, sitonground*), 가구에 앉기(isSittingOnFurniture)
+--   getup   : 일어나는 중 (getup 상태. 앉기에서 일어나는 것도 포함)
+--   standing: 그 밖
+function S.slamStateOf(p)
+    local st = S.normState(p:getCurrentActionContextStateName()) or ""
+    if st == "getup" then return "getup" end
+    if (p:isBumped() and p:isBumpFall()) or st == "knockeddown" or p:isOnFloor() or p:isSitOnGround()
+        or p:isSittingOnFurniture() or st == "sitonfurniture" or string.sub(st, 1, 11) == "sitonground" then
+        return "floor"
+    end
+    return "standing"
+end
 
 -- 단계 길이 (ms). 원본 틱 값(60틱 = 1초)을 그대로 옮겼다.
 S.WARN_MS        = 1500    -- 원본 90틱 (예고 클립 1.5초)
@@ -147,6 +222,8 @@ S.HOLD_STATES = {
                  thump = "hold", bumped = "suppress", climbfence = "crash" },
     recovery = { walktoward = "hold", lunge = "hold", idle = "hold", ["face-target"] = "hold", attack = "hold",
                  thump = "hold" },
+    ground   = { walktoward = "hold", lunge = "hold", idle = "hold", ["face-target"] = "hold", attack = "hold",
+                 thump = "hold", pathfind = "hold" },
 }
 -- 서버가 돌진(warn)을 시작해도 되는 상태 (원본 WreckerActions.StartAnimationStates: walktoward, lunge 만).
 -- attack·idle 에서 시작하면 돌진이 끝날 때 애니메이션이 attack 에 남아 헛공격 모션이 나온다.
@@ -155,6 +232,7 @@ S.START_STATES = { walktoward = true, lunge = true }
 
 S.clientHandler = nil   -- function(args, zombie)                  : client/features/slammer.lua
 S.clientThumpBroken = nil -- function(args, zombie)                : client/features/slammer.lua
+S.clientKnock   = nil   -- function(args, player, zombie)          : client/features/slammer.lua
 S.serverHandler = nil   -- function(command, player, args, zombie) : server/PongDuSlammerServer.lua
 
 function S.log(msg)
@@ -199,11 +277,16 @@ function S.sendPhase(args, zombie)
     end
 end
 
--- 클라 -> 서버: 명중(Hit)·충돌(Crash)·10칸 도달(Arrive)·해머링 타격(ThumpHit) 보고. args = { zid, seq, ... }
--- 서버 -> 모든 클라: 이 플레이어가 맞아 넘어진다 (다른 클라에서도 같은 넘어짐 클립이 나오게). args = { pid }
-function S.sendFall(args)
+-- 클라 -> 서버: 명중(Hit)·충돌(Crash)·10칸 도달(Arrive)·해머링 타격(ThumpHit)·도어슬램 타격(DoorHit)·
+--   그라운드슬램 착지 명중(GroundHit)·착지 파괴(GroundLand)·자기 슬램 상태(PState) 보고. args = { zid, seq, ... }
+-- 서버 -> 모든 클라: 이 플레이어가 맞아 넘어진다. args = { pid, src = charge|door|ground, zid, bx, by }
+--   맞은 클라는 직접 넘어지고(대쉬슬램은 이미 넘어졌으므로 무시), 다른 클라는 피격 클립 변수만 세운다.
+--   SP 는 플레이어·좀비 객체를 같이 넘긴다.
+function S.sendKnock(args, player, zombie)
     if isServer() then
-        sendServerCommand(S.NET, "Fall", args)
+        sendServerCommand(S.NET, "Knock", args)
+    elseif S.clientKnock then
+        S.clientKnock(args, player, zombie)
     end
 end
 

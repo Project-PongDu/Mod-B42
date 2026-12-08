@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 슬래머(돌진 특수좀비) 돌진에 맞은 플레이어의 넘어짐 (client/features/slammer.lua).
-     바닐라 밀려 넘어짐(bumpFall / walkBumpFallFront / walkBumpFallBehind) 대신
-     바닐라 '전력질주 중 울타리 넘기 실패' 클립(climbfence/vaultOverSprintFail.xml 의 Bob_ValultOver_SprintFail)을 튼다.
-     조건: BumpFall=true + PongDuSlammerFall=true. 우선순위 10 으로 바닐라 bumped 노드(우선순위 0)를 이긴다.
-     PongDuSlammerFall 은 맞은 클라가 직접, 다른 클라는 서버 Fall 방송을 받아 켜고, bumped 를 벗어나면 끈다.
-     이벤트는 bumpFall.xml 과 같은 역할: FallOnFront(엎어져 일어남), 끝에 BumpFallAnimFinished=true(-> getup 전이).
-     소리는 울타리 넘기 실패와 같게 FallHeavy + PainFromFallLow (넘어짐 소리 TripOverObstacle 은 BumpedState.enter 가 낸다). -->
+<!-- 슬래머 피격 클립 (bumped): 대쉬슬램 뒤에서 맞음: 바닐라 '전력질주 울타리 넘기 실패'(climbfence/vaultOverSprintFail.xml) x0.72 = 3.93초, 앞으로 약 5칸, 엎어짐.
+     조건 PongDuSlammerFall=charge_back. 맞은 클라가 직접, 다른 클라는 서버 Knock 방송을 받아 세운다(client/features/slammer.lua knockLocal / clientKnock).
+     같은 상태에서 같은 종류로 다시 맞으면 "_r" 값으로 바꿔 짝 노드(_R)가 클립을 처음부터 다시 튼다. _R 은 이름·조건 값만 다르다.
+     bumped: 서 있다가·넘어지는 중에 맞음. BumpFall=true + 변수 조건, 우선순위 10 으로 바닐라 bumped 노드(0)를 이긴다.
+     끝에 BumpFallAnimFinished=true(-> getup, actiongroups player/bumped/to_getup.xml). 소리는 기존 SprintFail 노드와 같다.
+     엎어지는 클립: 닿는 순간 FallOnFront=true(isOnFloor + getup 은 Bob_GetUp_Front).
+     파일: AnimSets/player/{bumped,knockeddown}/PongDuSlammerFall.xml + PongDuSlammerFall_R.xml. 수정 시 네 파일을 같이 바꿀 것. -->
 <animNode>
 	<m_Name>PongDuSlammerFall</m_Name>
 	<m_AnimName>Bob_ValultOver_SprintFail</m_AnimName>
@@ -21,8 +21,8 @@
 	</m_Conditions>
 	<m_Conditions>
 		<m_Name>PongDuSlammerFall</m_Name>
-		<m_Type>BOOL</m_Type>
-		<m_Value>true</m_Value>
+		<m_Type>STRING</m_Type>
+		<m_Value>charge_back</m_Value>
 	</m_Conditions>
 	<m_Events>
 		<m_EventName>FallOnFront</m_EventName>

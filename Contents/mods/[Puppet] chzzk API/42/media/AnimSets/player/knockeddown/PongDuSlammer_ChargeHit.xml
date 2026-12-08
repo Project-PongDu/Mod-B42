@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 슬래머 피격 클립 (knockeddown): 대쉬슬램 앞에서 맞음: 믹사모 Flying Back Death 리타깃 1.40초, 뒤로 5칸(Translation_Data), 등 닿음 0.83초, 등으로 누움.
+     조건 PongDuSlammerFall=charge_front. 맞은 클라가 직접, 다른 클라는 서버 Knock 방송을 받아 세운다(client/features/slammer.lua knockLocal / clientKnock).
+     같은 상태에서 같은 종류로 다시 맞으면 "_r" 값으로 바꿔 짝 노드(_R)가 클립을 처음부터 다시 튼다. _R 은 이름·조건 값만 다르다.
+     knockeddown: 일어나는 중·바닥 앉기·가구 앉기에서 맞음(그 상태들엔 bumped 전이가 없고 bknockeddown 전이만 있다).
+     끝나면 바닐라대로 ActiveAnimFinishing -> getup(actiongroups player/knockeddown/to_getup.xml), PlayerKnockedDown.exit 가 isOnFloor 를 켠다.
+     PlayerKnockedDown.animEvent 는 FallOnBack 도 setFallOnFront(값) 으로 처리하므로 FallOnFront 만 쓴다.
+     파일: AnimSets/player/{bumped,knockeddown}/PongDuSlammer_ChargeHit.xml + PongDuSlammer_ChargeHit_R.xml. 수정 시 네 파일을 같이 바꿀 것. -->
+<animNode>
+	<m_Name>PongDuSlammer_ChargeHit</m_Name>
+	<m_AnimName>Bob_PongDu_SlammerChargeHit</m_AnimName>
+	<m_ConditionPriority>10</m_ConditionPriority>
+	<m_Looped>false</m_Looped>
+	<m_BlendTime>0.10</m_BlendTime>
+	<m_EarlyTransitionOut>true</m_EarlyTransitionOut>
+	<m_SpeedScale>1.00</m_SpeedScale>
+	<m_Conditions>
+		<m_Name>PongDuSlammerFall</m_Name>
+		<m_Type>STRING</m_Type>
+		<m_Value>charge_front</m_Value>
+	</m_Conditions>
+	<m_Events>
+		<m_EventName>FallOnFront</m_EventName>
+		<m_Time>Start</m_Time>
+		<m_ParameterValue>false</m_ParameterValue>
+	</m_Events>
+	<m_Events>
+		<m_EventName>PlaySound</m_EventName>
+		<m_TimePc>0.59</m_TimePc>
+		<m_ParameterValue>FallHeavy</m_ParameterValue>
+	</m_Events>
+</animNode>

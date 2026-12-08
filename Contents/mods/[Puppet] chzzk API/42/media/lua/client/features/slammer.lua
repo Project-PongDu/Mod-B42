@@ -27,6 +27,15 @@
 --     소유 클라는 그동안 제자리에 고정한다(아래 '해머링 타격 보고·꼬리 클립' 절).
 --   * 소유 클라: sprint 중 자기 쪽 위치로 S.CHARGE_DISTANCE 칸을 가면 서버에 Arrive 를 보내고
 --     바로 recovery 로 넘어간다(서버 위치는 늦게 따라와 서버만 재면 한참 더 간다).
+--   [12-09 공격 체계 개편]
+--   * 피격(세 공격 공통 knockLocal): 회전 전 시선으로 앞뒤를 정하고 기준선 ±30° 로 날아갈 방향을 맞춘 뒤 필요한 만큼만
+--     돌린다. 서 있음·넘어지는 중은 bumped, 일어나는 중·앉기·가구 앉기는 knockeddown 으로 넣고 피격 클립 변수를 세운다.
+--     대쉬슬램은 맞은 순간 직접, 도어·그라운드슬램은 서버 Knock 방송을 받아 넘어진다. 다른 클라는 Knock 로 변수만 세운다.
+--   * 도어슬램(대상 클라): 슬래머가 자기 로컬 플레이어를 노리며 attack 에 들어가면 1.71초 뒤 바닐라 물기 관문 -> DoorHit.
+--   * 그라운드슬램: 소유 클라가 거리 맞춤으로 좌표를 밀고(막히면 멈춤 -> 착지 때 GroundLand), 모든 클라가 착지 때
+--     자기 로컬 플레이어가 반경 안이면 상태와 함께 GroundHit.
+--   * 모든 클라: 로컬 플레이어 슬램 상태(floor/getup/standing)가 바뀌면 PState 를 보낸다.
+--   * 소유 클라: 바닐라가 바닥 플레이어를 먹기 대상으로 잡으면 푼다.
 
 require "PongDuSlammer"
 
@@ -260,35 +269,180 @@ local function finish(k, e, reason)
     print(LOG .. "end zid=" .. tostring(e.zid) .. " seq=" .. tostring(e.seq) .. " reason=" .. tostring(reason))
 end
 
--- ── 피격 (모든 클라, 자기 로컬 플레이어) ──────────────────────────────────────
--- 넘어짐 클립 선택 변수: 켜면 PongDuSlammerFall 노드가 바닐라 밀려 넘어짐을 덮는다.
--- bumped 상태를 벗어나면 OnTick 이 지운다.
-local function markFall(player)
-    player:setVariable(S.VAR_PLAYER_FALL, true)
+-- ── 피격: 넘어뜨림 (세 공격 공통) ───────────────────────────────────────────────
+-- 피격 클립 변수(S.VAR_PLAYER_FALL, STRING)를 세우면 AnimSets/player/{bumped,knockeddown}/PongDuSlammer*.xml 노드가
+-- 바닐라 넘어짐 클립을 덮는다. 맞은 클라가 직접 세우고, 다른 클라는 서버 Knock 방송을 받아 세운다.
+-- 피격 상태(bumped·bumped-bump·knockeddown)를 벗어나면 OnTick 이 지운다.
+local FALL_STATES = { bumped = true, ["bumped-bump"] = true, knockeddown = true }
+-- bumped 전이가 없고 knockeddown 전이(bknockeddown)만 있는 상태 (바닐라 actiongroups/player/*/to_knockeddown.xml)
+local KNOCKDOWN_ROUTE = { getup = true, sitonground = true, ["sitonground-sitting"] = true,
+                          ["sitonground-sitting-warmhands"] = true, sitonfurniture = true }
+local PI = 3.14159265358979
+local KNOCK_MAX_RAD = S.KNOCK_MAX_DEG * PI / 180
+
+local function markFall(player, kind)
+    -- 같은 피격 상태에서 같은 종류로 다시 맞으면 "_r" 노드로 바꿔 클립을 처음부터 다시 튼다
+    local cur = player:getVariableString(S.VAR_PLAYER_FALL)
+    local st = S.normState(player:getCurrentActionContextStateName())
+    local v = kind
+    if FALL_STATES[st or ""] and cur == kind then v = kind .. "_r" end
+    player:setVariable(S.VAR_PLAYER_FALL, v)
     _fallVar[player] = getTimestampMs()
+    return v
 end
 
-local function bumpFall(player, z)
-    if player:isBumped() or player:isOnFloor() then return end
-    -- 울타리 넘기 실패 클립은 앞으로 몸을 던지며 구른다. 돌진 방향(슬래머가 보는 쪽)으로
-    -- 몸을 돌려 놓아야 밀린 방향으로 날아간다. BumpedState.enter 가 애니 각도를 방향으로 쓰므로
-    -- 애니 각도까지 같이 돌린다(setTargetAndCurrentDirection).
-    local f = z:getForwardDirection()
-    if f and (f:getX() ~= 0 or f:getY() ~= 0) then
-        player:setTargetAndCurrentDirection(f:getX(), f:getY())
+local function unit(x, y)
+    if not x or not y then return nil, nil end
+    local l = math.sqrt(x * x + y * y)
+    if l < 0.0001 then return nil, nil end
+    return x / l, y / l
+end
+
+local function wrapAngle(a)
+    while a > PI do a = a - 2 * PI end
+    while a < -PI do a = a + 2 * PI end
+    return a
+end
+
+local function deg(a) return string.format("%.0f", a * 180 / PI) end
+
+-- 날아가는 방향 (shared/PongDuSlammer.lua S.KNOCK_MAX_DEG 주석).
+--   zx, zy: 슬래머 위치, bx, by: 기준선. 반환 side("front"|"back"), 날아갈 방향 dx,dy, 플레이어가 볼 방향 fx2,fy2, 로그
+--   [이전 bumpFall] 슬래머 forward 로 먼저 돌린 뒤 isBehind 로 앞뒤를 정해서 돌린 뒤라 거의 항상 뒤 피격이었다.
+--   지금은 회전 전 시선으로 앞뒤를 정하고, 필요한 만큼만 돌린다.
+local function knockDir(player, zx, zy, bx, by)
+    local f = player:getForwardDirection()
+    local fx, fy = unit(f:getX(), f:getY())
+    if not fx then fx, fy = 1, 0 end
+    local wx, wy = zx - player:getX(), zy - player:getY()
+    local side = (fx * wx + fy * wy > 0.0001) and "front" or "back"
+    local cx, cy = fx, fy
+    if side == "front" then cx, cy = -fx, -fy end
+    local ubx, uby = unit(bx, by)
+    if not ubx then ubx, uby = cx, cy end
+    local ab = math.atan2(uby, ubx)
+    local diff = wrapAngle(math.atan2(cy, cx) - ab)
+    if diff > KNOCK_MAX_RAD then diff = KNOCK_MAX_RAD elseif diff < -KNOCK_MAX_RAD then diff = -KNOCK_MAX_RAD end
+    local ad = ab + diff
+    local dx, dy = math.cos(ad), math.sin(ad)
+    local nfx, nfy = dx, dy
+    if side == "front" then nfx, nfy = -dx, -dy end
+    local rot = math.abs(wrapAngle(math.atan2(nfy, nfx) - math.atan2(fy, fx)))
+    local info = "side=" .. side .. " face=" .. deg(math.atan2(fy, fx)) .. " base=" .. deg(ab)
+        .. " cand=" .. deg(math.atan2(cy, cx)) .. " final=" .. deg(ad) .. " rot=" .. deg(rot)
+    return side, dx, dy, nfx, nfy, info
+end
+
+local function kindOf(src, side)
+    if src == "charge" then return "charge_" .. side end
+    return "ground_" .. side   -- 그라운드슬램·도어슬램은 같은 클립
+end
+
+-- 슬래머 위치·기준선. 슬래머를 이 클라에서 못 찾으면 기준선 반대쪽에 있다고 본다.
+--   bx,by 가 비었으면(도어슬램) 슬래머가 보는 방향
+local function knockGeometry(player, z, bx, by)
+    local ubx, uby = unit(tonumber(bx), tonumber(by))
+    if not ubx and z then
+        local f = z:getForwardDirection()
+        ubx, uby = unit(f:getX(), f:getY())
     end
-    markFall(player)
-    player:clearVariable("BumpFallType")
-    player:setBumpType("stagger")
-    player:setBumpDone(false)
-    player:setBumpFall(true)
-    player:setBumpedChr(z)
-    if z:isBehind(player) then
-        player:setBumpFallType("pushedBehind")
+    local zx, zy
+    if z then
+        zx, zy = z:getX(), z:getY()
+    elseif ubx then
+        zx, zy = player:getX() - ubx, player:getY() - uby
     else
-        player:setBumpFallType("pushedFront")
+        zx, zy = player:getX(), player:getY()
     end
-    player:reportEvent("wasBumped")
+    return zx, zy, ubx, uby
+end
+
+-- 자기 로컬 플레이어를 넘어뜨린다. 반환: 피격 클립 종류(로그용), 못 넘어뜨리면 nil
+local function knockLocal(player, z, src, bx, by)
+    local zid = z and z:getOnlineID() or -1
+    if player:isDead() or player:getVehicle() then
+        print(LOG .. "knock skipped player=" .. tostring(player:getUsername()) .. " src=" .. tostring(src)
+            .. " dead=" .. tostring(player:isDead()) .. " vehicle=" .. tostring(player:getVehicle() ~= nil))
+        return nil
+    end
+    local zx, zy, ubx, uby = knockGeometry(player, z, bx, by)
+    local side, dx, dy, nfx, nfy, info = knockDir(player, zx, zy, ubx, uby)
+    print(LOG .. "knock dir zid=" .. tostring(zid) .. " src=" .. tostring(src) .. " " .. info)
+    player:setTargetAndCurrentDirection(nfx, nfy)
+    local st = S.normState(player:getCurrentActionContextStateName()) or ""
+    local kind = markFall(player, kindOf(src, side))
+    local route
+    if player:isSittingOnFurniture() or st == "sitonfurniture" then
+        -- 가구 앉기: 바닐라 sitonfurniture -> knockeddown 전이의 exit 는 HitReaction 이 비면 의자 점유(setSatChair)를
+        -- 안 푼다(PlayerSitOnFurnitureState.exit). 바닐라 피격 경로와 같은 abortSitting 으로 먼저 푼다.
+        PlayerSitOnFurnitureState.instance():abortSitting(player)
+        player:setKnockedDown(true)
+        route = "knockeddown(furniture)"
+    elseif KNOCKDOWN_ROUTE[st] then
+        -- 앉아 있던 채로 일어나면 getup 이 앉기에서 일어나는 클립(fromSitOnGround)을 고르므로 앉기를 끈다
+        if player:isSitOnGround() then player:setSitOnGround(false) end
+        player:setKnockedDown(true)
+        route = "knockeddown(" .. st .. ")"
+    elseif st == "knockeddown" then
+        route = "restart(knockeddown)"   -- 변수만 바뀌어 노드가 바뀐다
+    elseif st == "onground" then
+        route = "skip(onground)"
+    else
+        player:clearVariable("BumpFallType")
+        player:setBumpType("stagger")
+        player:setBumpDone(false)
+        player:setBumpFall(true)
+        if z then player:setBumpedChr(z) end
+        player:setBumpFallType(side == "front" and "pushedFront" or "pushedBehind")
+        if st == "bumped" then
+            route = "restart(bumped)"   -- 이미 넘어지는 중: 변수만 바뀌어 노드가 바뀐다
+        else
+            player:reportEvent("wasBumped")
+            route = "bumped(" .. st .. ")"
+        end
+    end
+    print(LOG .. "knock zid=" .. tostring(zid) .. " src=" .. tostring(src) .. " player=" .. tostring(player:getUsername())
+        .. " kind=" .. tostring(kind) .. " route=" .. route
+        .. string.format(" fly=%.2f,%.2f", dx, dy))
+    return kind
+end
+S.knockLocal = knockLocal
+
+local function playerByOnlineID(pid)
+    if not pid then return nil end
+    if getPlayerByOnlineID then
+        local p = getPlayerByOnlineID(pid)
+        if p then return p end
+    end
+    for i = 0, getNumActivePlayers() - 1 do
+        local p = getSpecificPlayer(i)
+        if p and p:getOnlineID() == pid then return p end
+    end
+    return nil
+end
+
+-- 서버 Knock 방송 (SP 는 서버 Lua 가 player·zombie 를 같이 넘긴다)
+S.clientKnock = function(args, pobj, zobj)
+    args = args or {}
+    local pid = tonumber(args["pid"])
+    local src = args["src"]
+    local zid = tonumber(args["zid"])
+    local p = pobj or playerByOnlineID(pid)
+    if not p then
+        print(LOG .. "knock for pid=" .. tostring(pid) .. " src=" .. tostring(src) .. " but player not on this client")
+        return
+    end
+    local z = zobj or (zid and findZombie(zid))
+    if p:isLocalPlayer() then
+        if src == "charge" then return end   -- 대쉬슬램은 맞은 순간 이 클라가 이미 넘어뜨렸다(onCollide)
+        knockLocal(p, z, src, args["bx"], args["by"])
+    else
+        local zx, zy, ubx, uby = knockGeometry(p, z, args["bx"], args["by"])
+        local side = knockDir(p, zx, zy, ubx, uby)
+        local kind = markFall(p, kindOf(src, side))
+        print(LOG .. "remote knock player=" .. tostring(p:getUsername()) .. " src=" .. tostring(src)
+            .. " kind=" .. tostring(kind) .. " zombie=" .. tostring(z ~= nil))
+    end
 end
 
 -- 슬래머 몸에 부딪힌 자기 로컬 플레이어 (원본 PZM_onCharacterCollide)
@@ -307,9 +461,9 @@ local function onCollide(first, second)
     if e.hitLocal[p] then return end
     if not p:getCurrentSquare() then return end
     e.hitLocal[p] = true
-    bumpFall(p, z)
+    local kind = knockLocal(p, z, "charge", nil, nil)   -- 기준선 = 돌진 방향(슬래머가 보는 쪽)
     print(LOG .. "hit local player=" .. tostring(p:getUsername()) .. " zid=" .. tostring(e.zid)
-        .. " seq=" .. tostring(e.seq))
+        .. " seq=" .. tostring(e.seq) .. " kind=" .. tostring(kind))
     S.sendClaim(p, "Hit", { ["zid"] = e.zid, ["seq"] = e.seq }, z)
 end
 
@@ -483,6 +637,159 @@ local function crashFall(e)
     knockDownNow(z, e.zid)
 end
 
+-- ── 그라운드슬램 (shared/PongDuSlammer.lua GROUND_* 주석) ─────────────────────────────
+-- 발동 순간 1회: 이 클라에서 본 대상(서버 tid) 거리·방향을 잰다. 소유 클라는 그 방향을 보고(고정) 좌표를 민다.
+--   거리 < GROUND_HAND_REACH 면 대상 쪽이 아니라 지금 보는 방향으로 뒤로 미끄러지며 뛴다.
+-- 착지(GROUND_LAND_MS): 모든 클라가 자기 화면의 착지점(루트 앞 GROUND_HAND_REACH)과 자기 로컬 플레이어 거리를 재서
+--   반경 안이면 자기 슬램 상태와 함께 GroundHit 를 보낸다(명중 굴림은 서버). 소유 클라는 길이 막혔으면 GroundLand 로
+--   착지점을 보내 서버가 반경 안 파괴를 한다.
+local function groundStart(e)
+    local z = e.z
+    e.gland, e.gpushed, e.gfrac, e.gblocked = false, 0, 0, false
+    local t = warnTarget(e)
+    local d, ux, uy = nil, nil, nil
+    if t then
+        local vx, vy = t:getX() - z:getX(), t:getY() - z:getY()
+        d = math.sqrt(vx * vx + vy * vy)
+        if d >= S.GROUND_HAND_REACH then ux, uy = unit(vx, vy) end
+    end
+    if not ux then
+        local f = z:getForwardDirection()
+        ux, uy = unit(f:getX(), f:getY())
+        if not ux then ux, uy = unit(e.dx, e.dy) end
+        if not ux then ux, uy = 1, 0 end
+    end
+    e.gdx, e.gdy = ux, uy
+    e.gdist = d or S.GROUND_HAND_REACH
+    e.gamount = e.gdist - S.GROUND_HAND_REACH
+    e.gsx, e.gsy = z:getX(), z:getY()
+    if isOwner(z) then faceDir(z, ux, uy) end
+    print(LOG .. "ground start zid=" .. tostring(e.zid) .. " seq=" .. tostring(e.seq) .. " owner=" .. tostring(isOwner(z))
+        .. " target=" .. tostring(t and t:getUsername()) .. " dist=" .. string.format("%.2f", e.gdist)
+        .. " push=" .. string.format("%.2f", e.gamount) .. string.format(" dir=%.2f,%.2f", ux, uy)
+        .. string.format(" at %.2f,%.2f", z:getX(), z:getY()))
+end
+
+-- 칸 경계 한 면을 지나갈 수 있는지: 벽·닫힌 문·막힌 창문·계단(isBlockedTo), 창문(열려 있어도), 넘는 울타리·담,
+--   건너편 칸의 고체 오브젝트, 바닥 없는 칸이면 막힘
+local function edgeOpen(a, b)
+    if not a or not b then return false, "no square" end
+    if a:isBlockedTo(b) then return false, "blocked" end
+    if a:isWindowTo(b) then return false, "window" end
+    if a:getHoppableTo(b) or a:getHoppableThumpableTo(b) then return false, "hoppable" end
+    if b:isSolid() or b:isSolidTrans() then return false, "solid" end
+    if not b:TreatAsSolidFloor() then return false, "no floor" end
+    return true, nil
+end
+
+local function canStep(z, x0, y0, x1, y1)
+    local sx0, sy0, sx1, sy1 = math.floor(x0), math.floor(y0), math.floor(x1), math.floor(y1)
+    if sx0 == sx1 and sy0 == sy1 then return true, nil end
+    local cell = getCell()
+    local fz = math.floor(z:getZ())
+    local a = cell:getGridSquare(sx0, sy0, fz)
+    local b = cell:getGridSquare(sx1, sy1, fz)
+    if sx0 ~= sx1 and sy0 ~= sy1 then
+        -- 대각선: 두 갈래 중 하나라도 두 면이 다 트여 있으면 통과
+        local m1 = cell:getGridSquare(sx1, sy0, fz)
+        local m2 = cell:getGridSquare(sx0, sy1, fz)
+        local ok1, w1 = edgeOpen(a, m1)
+        if ok1 then ok1, w1 = edgeOpen(m1, b) end
+        if ok1 then return true, nil end
+        local ok2, w2 = edgeOpen(a, m2)
+        if ok2 then ok2, w2 = edgeOpen(m2, b) end
+        if ok2 then return true, nil end
+        return false, "diag " .. tostring(w1) .. "/" .. tostring(w2)
+    end
+    return edgeOpen(a, b)
+end
+
+-- 착지 프레임까지 원본 전진 곡선을 정규화한 비율 (0~1)
+local function groundFrac(el)
+    if el >= S.GROUND_LAND_MS then return 1 end
+    local c = S.GROUND_CURVE
+    local n = #c
+    local fr = el / 1000 * S.GROUND_FPS
+    if fr < 0 then fr = 0 end
+    local i = math.floor(fr)
+    local w = fr - i
+    local a = c[math.min(i + 1, n)]
+    local b = c[math.min(i + 2, n)]
+    local f = (a + (b - a) * w) / c[n]
+    if f > 1 then f = 1 elseif f < 0 then f = 0 end
+    return f
+end
+
+local function groundPush(e, tnow)
+    if e.gblocked or e.gfrac >= 1 or not e.gamount or math.abs(e.gamount) < 0.001 then return end
+    local z = e.z
+    local frac = groundFrac(tnow - e.t0)
+    local want = e.gamount * frac
+    local step = want - e.gpushed
+    e.gfrac = frac
+    if math.abs(step) < 0.0005 then return end
+    local x0, y0 = z:getX(), z:getY()
+    local x1, y1 = x0 + e.gdx * step, y0 + e.gdy * step
+    local ok, why = canStep(z, x0, y0, x1, y1)
+    if ok then
+        z:setX(x1)
+        z:setY(y1)
+        e.gpushed = want
+    else
+        e.gblocked = true
+        print(LOG .. "ground push blocked zid=" .. tostring(e.zid) .. " why=" .. tostring(why)
+            .. " pushed=" .. string.format("%.2f/%.2f", e.gpushed, e.gamount)
+            .. string.format(" at %.2f,%.2f", x0, y0))
+    end
+end
+
+local function groundLand(e, owner)
+    local z = e.z
+    local fx, fy = e.gdx, e.gdy
+    if not owner or not fx then
+        local f = z:getForwardDirection()
+        fx, fy = unit(f:getX(), f:getY())
+        if not fx then fx, fy = e.gdx or 1, e.gdy or 0 end
+    end
+    local lx, ly = z:getX() + fx * S.GROUND_HAND_REACH, z:getY() + fy * S.GROUND_HAND_REACH
+    local lz = math.floor(z:getZ())
+    print(LOG .. "ground land zid=" .. tostring(e.zid) .. " seq=" .. tostring(e.seq) .. " owner=" .. tostring(owner)
+        .. " blocked=" .. tostring(e.gblocked == true)
+        .. " pushed=" .. string.format("%.2f/%.2f", e.gpushed or 0, e.gamount or 0)
+        .. string.format(" land=%.2f,%.2f,%d", lx, ly, lz))
+    if owner and e.gblocked then
+        local reporter = getSpecificPlayer(0) or getPlayer()
+        S.sendClaim(reporter, "GroundLand", { ["zid"] = e.zid, ["seq"] = e.seq, ["lx"] = lx, ["ly"] = ly, ["lz"] = lz }, z)
+    end
+    for i = 0, getNumActivePlayers() - 1 do
+        local p = getSpecificPlayer(i)
+        if p and not p:isDead() and math.floor(p:getZ()) == lz then
+            local dx, dy = p:getX() - lx, p:getY() - ly
+            local d = math.sqrt(dx * dx + dy * dy)
+            if d <= S.GROUND_HIT_RADIUS + 3 then
+                local st = S.slamStateOf(p)
+                local inside = d <= S.GROUND_HIT_RADIUS and not p:getVehicle()
+                print(LOG .. "ground land check zid=" .. tostring(e.zid) .. " player=" .. tostring(p:getUsername())
+                    .. " state=" .. st .. " anim=" .. tostring(p:getCurrentActionContextStateName())
+                    .. " dist=" .. string.format("%.2f", d) .. " inside=" .. tostring(inside))
+                if inside then
+                    S.sendClaim(p, "GroundHit", { ["zid"] = e.zid, ["seq"] = e.seq, ["st"] = st,
+                                                  ["d"] = string.format("%.2f", d) }, z)
+                end
+            end
+        end
+    end
+end
+
+local function groundTick(e, owner, policy, tnow)
+    if owner and policy == "hold" then groundPush(e, tnow) end
+    if not e.gland and tnow - e.t0 >= S.GROUND_LAND_MS then
+        e.gland = true
+        if owner and policy == "hold" then groundPush(e, tnow) end   -- 착지 순간 마지막 구간
+        groundLand(e, owner)
+    end
+end
+
 -- ── 단계 수신 ────────────────────────────────────────────────────────────────
 S.clientHandler = function(args, zobj)
     args = args or {}
@@ -557,6 +864,8 @@ S.clientHandler = function(args, zobj)
     elseif ph == PH.RECOVERY then
         local f = z:getForwardDirection()
         e.fx, e.fy = f:getX(), f:getY()   -- 들어올 때 방향 유지 (LOCK_ON_ENTER)
+    elseif ph == PH.GROUND then
+        groundStart(e)
     end
 end
 
@@ -567,14 +876,8 @@ Events.OnServerCommand.Add(function(module, command, args)
         S.clientHandler(args, nil)
     elseif command == "ThumpBroken" then
         if S.clientThumpBroken then S.clientThumpBroken(args, nil) end
-    elseif command == "Fall" then
-        -- 다른 플레이어가 맞음: 이 클라에 보이는 그 플레이어도 같은 클립으로 넘어지게 변수를 켠다
-        local pid = tonumber(args and args["pid"])
-        local p = pid and getPlayerByOnlineID and getPlayerByOnlineID(pid)
-        if p and not p:isLocalPlayer() then
-            markFall(p)
-            print(LOG .. "remote fall player=" .. tostring(p:getUsername()))
-        end
+    elseif command == "Knock" then
+        S.clientKnock(args, nil, nil)
     end
 end)
 
@@ -607,6 +910,8 @@ Events.OnTick.Add(function()
                         if t then faceDir(z, t:getX() - z:getX(), t:getY() - z:getY()) end
                     elseif e.ph == PH.RECOVERY then
                         faceDir(z, e.fx, e.fy)
+                    elseif e.ph == PH.GROUND then
+                        faceDir(z, e.gdx, e.gdy)
                     end
                 elseif policy == "crash" then
                     -- 넘기를 막지 않고(손을 떼고) 울타리 충돌로 보고한다. 서버가 crash 를 보내면 넘기를 끝내고
@@ -626,6 +931,7 @@ Events.OnTick.Add(function()
             end
             -- 돌진 방향은 고정 여부와 상관없이 다시 건다 (원본도 sprint 방향은 항상 재적용)
             if owner and e.ph == PH.SPRINT then faceDir(z, e.fx, e.fy) end
+            if e.ph == PH.GROUND then groundTick(e, owner, policy, tnow) end
             if e.ph == PH.WARN then
                 local pr = (tnow - e.t0) / S.WARN_MS
                 if pr > 1 then pr = 1 elseif pr < 0 then pr = 0 end
@@ -685,11 +991,11 @@ Events.OnTick.Add(function()
         end
     end
 
-    -- 넘어짐 변수 정리: bumped 를 벗어났으면(일어나기 시작) 끈다
+    -- 피격 클립 변수 정리: 피격 상태(bumped·bumped-bump·knockeddown)를 벗어났으면(일어나기 시작) 끈다
     for p, t0 in pairs(_fallVar) do
         local age = tnow - t0
         local st = p and S.normState(p:getCurrentActionContextStateName())
-        if not p or age > FALL_VAR_MAX_MS or (age > FALL_VAR_MIN_MS and st ~= "bumped") then
+        if not p or age > FALL_VAR_MAX_MS or (age > FALL_VAR_MIN_MS and not FALL_STATES[st or ""]) then
             if p then
                 p:clearVariable(S.VAR_PLAYER_FALL)
                 print(LOG .. "fall var cleared player=" .. tostring(p:getUsername()) .. " state=" .. tostring(st)
@@ -948,6 +1254,123 @@ function S.clientThumpShoutUpdate(z)
         .. "ms owner=" .. tostring(isOwner(z)) .. " ok=" .. tostring(ok) .. " h=" .. tostring(h))
 end
 
+-- ── 도어슬램 (shared/PongDuSlammer.lua DOOR_* 주석) ─────────────────────────────────
+-- 대상 플레이어의 클라(모든 클라가 자기 로컬 플레이어만)가 판정한다: 그 클라 화면에서 슬래머가 attack(-network)에
+--   들어간 순간 도어슬램 노드가 ZAttack 을 0프레임부터 틀므로, 진입 + S.THUMP_HIT_MS 에 바닐라 물기 관문을 검사한다.
+--   관문 실패 = 헛스윙(로그만). 통과 = 서버에 DoorHit (옆 밀치기 75%·무상처 굴림·부상은 서버).
+--   대상 = 슬래머의 target 이 이 클라 로컬 플레이어. 비어 있으면 1칸 안 가장 가까운 로컬 플레이어(로그에 fallback).
+-- 먹기 차단 (소유 클라): 바닐라 AttackState.exit 는 대상이 바닥이면 setEatBodyTarget(대상) 을 걸어 eatbody 로 간다.
+--   살아 있는 플레이어면 바로 풀어 그라운드슬램에 맡긴다(죽은 플레이어는 바닐라대로 먹는다).
+local _door = {}   -- [IsoZombie] = { t0, p, done }
+
+local function doorTargetOf(z)
+    local t = z:getTarget()
+    if t and instanceof(t, "IsoPlayer") and t:isLocalPlayer() and not t:isDead() then return t, false end
+    local best, bestD = nil, S.DOOR_REACH
+    for i = 0, getNumActivePlayers() - 1 do
+        local p = getSpecificPlayer(i)
+        if p and not p:isDead() then
+            local d = z:DistTo(p)
+            if d <= bestD then best, bestD = p, d end
+        end
+    end
+    return best, best ~= nil
+end
+
+-- 바닐라 AttackState.triggerPlayerReaction 관문. 반환: 통과 여부, 이유, 밀치기("none"|"side"), 거리, 옆
+local function doorGate(z, p)
+    local d = z:DistTo(p)
+    local side = p:testDotSide(z)
+    if d > S.DOOR_REACH then return false, "too-far", "none", d, side end
+    if p:isOnFloor() then return false, "floor", "none", d, side end
+    local isFront, isBack = side == "FRONT", side == "BEHIND"
+    local shove = "none"
+    if p:isDoShove() then
+        if isFront and not p:isAimAtFloor() then return false, "shove-front", "none", d, side end
+        if not isFront and not isBack then shove = "side" end   -- 서버가 75% 굴림
+    end
+    if math.abs(z:getZ() - p:getZ()) >= S.DOOR_HEIGHT then return false, "height", shove, d, side end
+    local res = LosUtil.lineClear(getCell(), math.floor(z:getX()), math.floor(z:getY()), math.floor(z:getZ()),
+        math.floor(p:getX()), math.floor(p:getY()), math.floor(p:getZ()), false)
+    local rs = tostring(res)
+    if rs == "Blocked" or rs == "ClearThroughClosedDoor" then return false, "los-" .. rs, shove, d, side end
+    local psq, zsq = p:getSquare(), z:getCurrentSquare()
+    if not psq or not zsq then return false, "no-square", shove, d, side end
+    if psq:isSomethingTo(zsq) then return false, "wall-door-window-between", shove, d, side end
+    return true, "ok", shove, d, side
+end
+
+local function doorStop(z, why)
+    local c = _door[z]
+    if not c then return end
+    _door[z] = nil
+    if not c.done then
+        print(LOG .. "doorslam clock end zid=" .. tostring(z:getOnlineID()) .. " ms=" .. tostring(getTimestampMs() - c.t0)
+            .. " why=" .. tostring(why))
+    end
+end
+
+local function doorUpdate(z, tnow, state, charging)
+    if state ~= "attack" or charging or _tail[z] then doorStop(z, "state " .. tostring(state)) return end
+    local c = _door[z]
+    if not c then
+        local p, fallback = doorTargetOf(z)
+        if not p then return end
+        _door[z] = { t0 = tnow, p = p, done = false }
+        print(LOG .. "doorslam clock start zid=" .. tostring(z:getOnlineID()) .. " target=" .. tostring(p:getUsername())
+            .. " fallback=" .. tostring(fallback) .. " owner=" .. tostring(isOwner(z))
+            .. " dist=" .. string.format("%.2f", z:DistTo(p)))
+        return
+    end
+    if c.done or tnow - c.t0 < S.THUMP_HIT_MS then return end
+    c.done = true
+    local p = c.p
+    if not p or p:isDead() then return end
+    local ok, why, shove, d, side = doorGate(z, p)
+    print(LOG .. "doorslam hit zid=" .. tostring(z:getOnlineID()) .. " player=" .. tostring(p:getUsername())
+        .. " gate=" .. why .. " shove=" .. shove .. " side=" .. tostring(side)
+        .. " dist=" .. string.format("%.2f", d) .. " late=" .. tostring(tnow - c.t0 - S.THUMP_HIT_MS) .. "ms"
+        .. (ok and "" or " -> whiff"))
+    if ok then
+        S.sendClaim(p, "DoorHit", { ["zid"] = z:getOnlineID(), ["shove"] = shove, ["d"] = string.format("%.2f", d) }, z)
+    end
+end
+
+local function eatGuard(z)
+    local eb = z:getEatBodyTarget()
+    if eb and instanceof(eb, "IsoPlayer") and not eb:isDead() then
+        z:setEatBodyTarget(nil, false)
+        print(LOG .. "eat body cleared zid=" .. tostring(z:getOnlineID()) .. " player=" .. tostring(eb:getUsername())
+            .. " anim=" .. tostring(z:getCurrentActionContextStateName()))
+    end
+end
+
+-- client/features/mutantspawn.lua 의 슬래머 OnZombieUpdate 가 모든 클라에서 매 프레임 부른다.
+function S.clientSlammerUpdate(z)
+    if z:isDead() then _door[z] = nil return end
+    local tnow = getTimestampMs()
+    local state = S.normState(z:getCurrentActionContextStateName())
+    local ph = z:getVariableString(S.VAR_PHASE)
+    local charging = ph ~= nil and ph ~= "" and ph ~= PH.NONE
+    doorUpdate(z, tnow, state, charging)
+    if isOwner(z) then eatGuard(z) end
+end
+
+-- ── 자기 슬램 상태 보고 (모든 클라, 로컬 플레이어) ──────────────────────────────────────
+-- 서버가 그라운드슬램 발동(바닥 상태)·대쉬슬램 제외에 쓴다. 바뀔 때만 보낸다. SP 는 서버가 직접 읽는다.
+local _pst = {}   -- [IsoPlayer] = "floor"|"getup"|"standing"
+Events.OnPlayerUpdate.Add(function(p)
+    if not p or not p:isLocalPlayer() then return end
+    local st = S.slamStateOf(p)
+    if _pst[p] == st then return end
+    _pst[p] = st
+    if isClient() then
+        sendClientCommand(p, S.NET, "PState", { ["st"] = st })
+    end
+    print(LOG .. "pstate player=" .. tostring(p:getUsername()) .. " st=" .. st
+        .. " anim=" .. tostring(p:getCurrentActionContextStateName()))
+end)
+
 local function unflagFor(z, tnow, force)
     for o, f in pairs(_flag) do
         if f.z == z and (force or tnow - f.t >= UNFLAG_MS) then
@@ -1045,6 +1468,7 @@ Events.OnZombieDead.Add(function(zombie)
     _thumpClock[zombie] = nil
     _tail[zombie] = nil
     _shout[zombie] = nil
+    _door[zombie] = nil
     for k, e in pairs(_act) do
         if e.z == zombie then _act[k] = nil end
     end

@@ -14,6 +14,13 @@
 --                + 차량이면 바닐라 crash() 피해 + crash(슬래머 넘어짐)
 --     recovery : 0.833초 뒤 none (돌진 끝 직후 늦게 도착한 Hit 도 이 단계까지 받는다)
 --     crash    : 1틱 뒤 none (넘어짐 이후는 바닐라 넉다운이 처리)
+--     ground   : [12-09] 그라운드슬램. none 에서 대상(좀비 target -> 최근 대상 -> 3칸 안 바닥 플레이어)이 바닥 상태
+--                (클라 PState 보고), 0~3칸, 같은 층, 사이 트임, 차량 아님, 그라운드 쿨타임 끝, 슬래머가
+--                S.GROUND_START_STATES 면 시작. 대쉬슬램보다 먼저 본다(바닥 대상은 대쉬슬램에서 뺀다).
+--                S.GROUND_CLIP_MS 뒤 none. 착지 명중은 대상 클라 GroundHit 보고 -> 상태별 확률 굴림.
+--                소유 클라 GroundLand(길 막힘) -> 착지 반경 안 해머링으로 부술 수 있는 것 전부 파괴.
+--   도어슬램: none 중 대상 클라 DoorHit 보고(바닐라 물기 관문 통과) -> 옆 밀치기 75% -> Knock 방송 ->
+--     바닐라 무상처 굴림(①) -> 슬램 부상(옷 방어 ④ 포함). 바닐라 물기는 noTeeth 로 꺼져 있다.
 --   취소 (원본 PZM_canContinue / 상태 정책과 같음): 단계 중 슬래머가 넘어졌거나, 예고 중 대상이 사라졌거나,
 --   슬래머 애니메이션 상태가 그 단계 표(S.HOLD_STATES)에 없으면(울타리 넘기 등) none 으로 끊고
 --   S.CANCEL_RETRY_MS 뒤 다시 시도한다.
@@ -43,7 +50,10 @@ local THUMP_BIG      = 30000   -- IsoObject:Thump 이벤트 수 (short 범위 �
 local MAX_DESTROY_PASSES = 32  -- 한 면에 겹친 장애물(바리케이드+문 등)을 차례로 벗기는 최대 횟수
 
 
-local _st        = {}   -- [zombie] = { phase, seq, untilMs, cooldownUntil, dx, dy, sx, sy, hit }
+local _st        = {}   -- [zombie] = { phase, seq, untilMs, cooldownUntil, dx, dy, sx, sy, hit, groundCooldownUntil, ... }
+local _pstate    = {}   -- [IsoPlayer] = { st = "floor"|"getup"|"standing", t }  클라 PState 보고 (MP)
+local LAST_TARGET_MS = 15000   -- 바닐라가 바닥 대상을 버려도(getShouldAttack) 그라운드슬램 대상으로 기억하는 시간
+local GROUND_HIT_GRACE_MS = 1500  -- 그라운드슬램이 끝난 뒤에도 늦게 온 GroundHit·GroundLand 를 받는 시간
 local _byZid     = {}   -- [onlineID] = zombie (MP 보고 매칭용)
 local _seq       = 0
 local _lastScan  = 0
@@ -57,6 +67,29 @@ local function norm(dx, dy)
     local len = math.sqrt(dx * dx + dy * dy)
     if len < 0.0001 then return nil, nil end
     return dx / len, dy / len
+end
+
+-- 플레이어 슬램 상태: SP 는 직접, MP 서버는 클라가 보낸 마지막 PState (없으면 standing)
+local function pstateOf(p)
+    if not isServer() then return S.slamStateOf(p) end
+    local r = _pstate[p]
+    return r and r.st or "standing"
+end
+
+local function allPlayers()
+    local list = {}
+    if isServer() then
+        local ps = getOnlinePlayers()
+        if ps then
+            for i = 0, ps:size() - 1 do list[#list + 1] = ps:get(i) end
+        end
+    else
+        for i = 0, 3 do
+            local p = getSpecificPlayer(i)
+            if p then list[#list + 1] = p end
+        end
+    end
+    return list
 end
 
 local function send(z, st, phase, reason)
@@ -97,6 +130,7 @@ local function chargeTarget(z)
     local d = math.sqrt(dx * dx + dy * dy)
     if d < S.TRIGGER_MIN or d > S.TRIGGER_MAX then return nil end
     if t:getVehicle() then return nil end
+    if pstateOf(t) == "floor" then return nil end   -- 바닥 대상은 그라운드슬램 몫
     -- lineClearCollide 는 막혀 있으면 true (LosUtil.java:191)
     if LosUtil.lineClearCollide(math.floor(z:getX()), math.floor(z:getY()), zz,
                                 math.floor(t:getX()), math.floor(t:getY()), zz, false) then
@@ -144,6 +178,71 @@ end
 local function cancel(z, st, tnow, reason)
     st.cooldownUntil = math.max(st.cooldownUntil or 0, tnow + S.CANCEL_RETRY_MS)
     toNone(z, st, "cancel " .. reason)
+end
+
+
+-- ── 그라운드슬램 시작 ──────────────────────────────────────────────────────────
+-- 대상 후보: 좀비 target -> 최근 대상(LAST_TARGET_MS 안, 바닐라 getShouldAttack 이 바닥 대상을 버리므로 자체 유지)
+--   -> S.GROUND_TRIGGER_MAX 칸 안의 바닥 상태 플레이어 중 가장 가까운 것.
+-- 반환: 대상, 거리, 막힌 이유(로그용)
+local function groundOk(z, t)
+    if not t or not instanceof(t, "IsoPlayer") or t:isDead() then return nil, "no target" end
+    local zz = math.floor(z:getZ())
+    if math.floor(t:getZ()) ~= zz then return nil, "other floor" end
+    if t:getVehicle() then return nil, "vehicle" end
+    local ps = pstateOf(t)
+    if ps ~= "floor" then return nil, "state " .. tostring(ps) end
+    local dx, dy = t:getX() - z:getX(), t:getY() - z:getY()
+    local d = math.sqrt(dx * dx + dy * dy)
+    if d > S.GROUND_TRIGGER_MAX then return nil, string.format("dist %.1f", d) end
+    if LosUtil.lineClearCollide(math.floor(z:getX()), math.floor(z:getY()), zz,
+                                math.floor(t:getX()), math.floor(t:getY()), zz, false) then
+        return nil, "blocked"
+    end
+    return d, nil
+end
+
+local function groundTarget(z, st, tnow)
+    local cands = {}
+    local t = z:getTarget()
+    if t and instanceof(t, "IsoPlayer") then cands[#cands + 1] = t end
+    if st.lastTarget and tnow - (st.lastTargetAt or 0) < LAST_TARGET_MS then cands[#cands + 1] = st.lastTarget end
+    local near, nearD = nil, S.GROUND_TRIGGER_MAX + 1
+    for _, p in ipairs(allPlayers()) do
+        if pstateOf(p) == "floor" then
+            local d = z:DistTo(p)
+            if d < nearD then near, nearD = p, d end
+        end
+    end
+    if near then cands[#cands + 1] = near end
+    local why = nil
+    for _, c in ipairs(cands) do
+        local d, w = groundOk(z, c)
+        if d then return c, d, nil end
+        why = why or w
+    end
+    return nil, nil, why
+end
+
+local function startGround(z, st, t, d, tnow)
+    _seq = _seq + 1
+    st.seq = _seq
+    local dx, dy = nil, nil
+    if d >= S.GROUND_HAND_REACH then dx, dy = norm(t:getX() - z:getX(), t:getY() - z:getY()) end
+    if not dx then
+        local f = z:getForwardDirection()
+        dx, dy = norm(f:getX(), f:getY())
+    end
+    st.dx, st.dy = dx or 0, dy or 0
+    st.gdx, st.gdy = st.dx, st.dy   -- 날아가는 방향 기준선 (발동 순간 슬래머 -> 대상)
+    st.target = t
+    st.lastTarget, st.lastTargetAt = t, tnow
+    st.untilMs = tnow + S.GROUND_CLIP_MS
+    st.groundHits = {}
+    st.groundBroke = false
+    st.groundCooldownUntil = st.untilMs + S.GROUND_COOLDOWN_MS
+    send(z, st, PH.GROUND, "target=" .. tostring(t:getUsername()) .. " dist=" .. string.format("%.2f", d)
+        .. " tstate=" .. tostring(pstateOf(t)) .. " state=" .. tostring(S.stateOf(z)))
 end
 
 -- ── 피해 ─────────────────────────────────────────────────────────────────────
@@ -201,6 +300,96 @@ local function applyHit(player)
     bd:calculateOverallHealth()
     print(LOG .. "hit applied player=" .. tostring(player:getUsername())
         .. " parts=" .. table.concat(log, ",") .. " health " .. string.format("%.1f -> %.1f", before, bd:getOverallBodyHealth()))
+end
+
+
+-- ── 슬램 부상 (그라운드슬램·도어슬램 공통, 12-09 기획) ─────────────────────────────
+-- 전신 무작위 한 부위 -> 그 부위 옷의 긁힘 방어값(getBodyPartClothingDefense(part, false, false)) 확률로 막힘
+--   막히면 옷에 구멍만(바닐라 막힘 처리와 같은 addHoleFromZombieAttacks), 피해·체력·통증 없음
+--   안 막히면 addHole + 종류(S.SLAM_TYPES 긁힘 50 / 찢어짐 20 / 깊은 상처 15 / 골절 15) + 전체 체력 -S.SLAM_HEALTH + 통증 S.SLAM_PAIN
+--   골절 예외: 바닐라 골절 꺼짐(SandboxVars.BoneFracture=false)이거나 목·사타구니면 깊은 상처 (대쉬슬램과 같음)
+--   긁힘·찢어짐은 감염 없음(setScratched(true, true), setCut(true) 는 forceNoInfection 기본 true). 물림은 없다.
+-- 반환: 로그 조각
+local function slamInjury(player)
+    if player:isGodMod() or player:isInvincible() then return "def=- part=- type=skip(god)" end
+    local bd = player:getBodyDamage()
+    if not bd then return "def=- part=- type=skip(no body)" end
+    local first = BodyPartType.ToIndex(BodyPartType.Hand_L)
+    local last = BodyPartType.ToIndex(BodyPartType.MAX)   -- 미포함
+    local idx = ZombRand(first, last)
+    local bpt = BodyPartType.FromIndex(idx)
+    local part = bpt and bd:getBodyPart(bpt)
+    if not part then return "def=- part=" .. tostring(idx) .. " type=skip(no part)" end
+    local pname = tostring(BodyPartType.ToString(bpt))
+    local defense = player:getBodyPartClothingDefense(idx, false, false)
+    local droll = ZombRand(100)
+    local defLog = "def=" .. droll .. "/" .. string.format("%.0f", defense)
+    local blood = BloodBodyPartType.FromIndex(idx)
+    if droll < defense then
+        player:addHoleFromZombieAttacks(blood, true)
+        pcall(function() player:syncVisuals() end)
+        return defLog .. " part=" .. pname .. " type=blocked"
+    end
+    player:addHole(blood, true)
+    local before = bd:getOverallBodyHealth()
+    local troll = ZombRand(100)
+    local kind = "scratch"
+    for _, tt in ipairs(S.SLAM_TYPES) do
+        if troll < tt[2] then kind = tt[1]; break end
+    end
+    local shown = kind
+    if kind == "fracture" and (not SandboxVars.BoneFracture or bpt == BodyPartType.Neck or bpt == BodyPartType.Groin) then
+        kind = "deep"
+        shown = "fracture->deep"
+    end
+    if kind == "scratch" then
+        part:setScratched(true, true)
+    elseif kind == "cut" then
+        part:setCut(true)
+    elseif kind == "deep" then
+        part:generateDeepWound()
+    else
+        part:setFractureTime(ZombRand(30, 51))
+    end
+    bd:ReduceGeneralHealth(S.SLAM_HEALTH)
+    if part:getAdditionalPain() < S.SLAM_PAIN then part:setAdditionalPain(S.SLAM_PAIN) end
+    for i = first, last - 1 do
+        PongDuBody.syncPart(bd:getBodyPart(BodyPartType.FromIndex(i)))
+    end
+    bd:calculateOverallHealth()
+    pcall(function() player:syncVisuals() end)
+    return defLog .. " part=" .. pname .. " type=" .. shown .. " roll=" .. troll
+        .. string.format(" health %.1f -> %.1f", before, bd:getOverallBodyHealth())
+end
+
+-- Java (int) 형변환과 같은 0 쪽 버림
+local function trunc(v)
+    if v >= 0 then return math.floor(v) end
+    return -math.floor(-v)
+end
+
+-- 도어슬램 ① 다칠지 말지: 바닐라 BodyDamage.AddRandomDamageFromZombie(B42.22.2 BodyDamage.java:1256~)의 무상처 굴림만.
+--   baseChance = 15 + 근접 보정 - (주변 공격 좀비 수 - 1) * 10, 두꺼운 피부 x1.3 / 얇은 피부 /1.3,
+--   뒤 -15 (RearVulnerability 낮음 +15 / 보통 +7), 옆 -30 (낮음 +30 / 보통 +15). 굴림 > baseChance 면 다침.
+--   바닐라의 끌려 쓰러짐(EndDeath)·② 긁힘/찢어짐·③ 물림 굴림은 하지 않는다.
+local function injureChance(player, z)
+    local base = 15 + player:getMeleeCombatMod()
+    local side = player:testDotSide(z)
+    local n = 1
+    local ok, v = pcall(function() return player:getSurroundingAttackingZombies() end)
+    if ok and v and v > 1 then n = v end
+    base = base - (n - 1) * 10
+    if player:hasTrait(CharacterTrait.THICK_SKINNED) then base = trunc(base * 1.3) end
+    if player:hasTrait(CharacterTrait.THIN_SKINNED) then base = trunc(base / 1.3) end
+    local rear = SandboxVars.RearVulnerability
+    if side == "BEHIND" then
+        base = base - 15
+        if rear == 1 then base = base + 15 elseif rear == 2 then base = base + 7 end
+    elseif side == "LEFT" or side == "RIGHT" then
+        base = base - 30
+        if rear == 1 then base = base + 30 elseif rear == 2 then base = base + 15 end
+    end
+    return base, side, n
 end
 
 -- ── 장애물 파괴 ───────────────────────────────────────────────────────────────
@@ -770,9 +959,180 @@ local function thumpHit(z, st, player, args, who)
     end
 end
 
+
+-- ── 그라운드슬램 착지 파괴 (길이 막혀 멈췄을 때만, 12-08 기획) ───────────────────────────
+-- 착지점(두 손 가운데) 반경 S.GROUND_HIT_RADIUS 안에 걸친 칸 경계면마다 해머링과 같은 topTarget·breakThumpTarget 로
+--   부술 수 있는 것을 전부 부순다(바리케이드 -> 문·창문 순으로 벗겨 낸다). 면은 각 칸의 북·서 면으로만 센다
+--   (남·동 면 = 이웃 칸의 북·서 면). 면까지 거리 = 착지점에서 그 면 선분까지 거리.
+local function segDist(px, py, ax, ay, bx, by)
+    local vx, vy = bx - ax, by - ay
+    local l2 = vx * vx + vy * vy
+    local t = 0
+    if l2 > 0 then t = ((px - ax) * vx + (py - ay) * vy) / l2 end
+    if t < 0 then t = 0 elseif t > 1 then t = 1 end
+    local qx, qy = ax + vx * t - px, ay + vy * t - py
+    return math.sqrt(qx * qx + qy * qy)
+end
+
+local function groundBreak(z, lx, ly, lz)
+    local cell = getCell()
+    local r = S.GROUND_HIT_RADIUS
+    local done, faces = {}, 0
+    local bx0, by0 = math.floor(lx) - 1, math.floor(ly) - 1
+    for sx = bx0, bx0 + 3 do
+        for sy = by0, by0 + 3 do
+            local sq = cell:getGridSquare(sx, sy, lz)
+            if sq then
+                local list = {
+                    { dir = DIRS.N, op = cell:getGridSquare(sx, sy - 1, lz), d = segDist(lx, ly, sx, sy, sx + 1, sy) },
+                    { dir = DIRS.W, op = cell:getGridSquare(sx - 1, sy, lz), d = segDist(lx, ly, sx, sy, sx, sy + 1) },
+                }
+                for _, f in ipairs(list) do
+                    if f.op and f.d <= r then
+                        faces = faces + 1
+                        local face = { sq = sq, op = f.op, bd = sq, dir = f.dir }
+                        local last = nil
+                        for _ = 1, MAX_DESTROY_PASSES do
+                            local t = topTarget(face, z)
+                            if not t or t == last then break end
+                            last = t
+                            local spr = spriteOf(t)
+                            local ok, res = pcall(breakThumpTarget, face, t, z)
+                            done[#done + 1] = f.dir.name .. "@" .. sx .. "," .. sy .. ":" .. tostring(spr) .. "="
+                                .. (ok and tostring(res) or ("error " .. tostring(res)))
+                            if not ok then break end
+                            if t:getObjectIndex() ~= -1 and topTarget(face, z) == t then break end   -- 진전 없음
+                        end
+                    end
+                end
+            end
+        end
+    end
+    print(LOG .. "ground break zid=" .. tostring(zidOf(z)) .. string.format(" land=%.2f,%.2f,%d", lx, ly, lz)
+        .. " faces=" .. faces .. " broken=" .. #done .. " [" .. table.concat(done, " ; ") .. "]")
+    return #done
+end
+
+-- ── 도어슬램 타격 (대상 클라 DoorHit: 바닐라 물기 관문 통과) ─────────────────────────────
+-- 재검사: 돌진·그라운드 단계 아님, 서버 위치 거리 <= S.DOOR_REACH + S.DOOR_CLAIM_SLACK, 같은 층, 같은 슬래머 간격.
+-- 굴림: 옆 밀치기면 S.DOOR_SHOVE_PASS % 통과(실패 = 헛스윙) -> 넘어뜨림 방송 -> ① 무상처 굴림 -> 슬램 부상.
+local function doorHit(z, st, player, args, who)
+    local tnow = now()
+    local zid = zidOf(z)
+    if not player then return end
+    if st.phase ~= PH.NONE then
+        print(LOG .. "DoorHit ignored: phase=" .. tostring(st.phase) .. " zid=" .. tostring(zid) .. " from=" .. who)
+        return
+    end
+    local d = player:DistTo(z)
+    if d > S.DOOR_REACH + S.DOOR_CLAIM_SLACK or math.floor(player:getZ()) ~= math.floor(z:getZ()) then
+        print(LOG .. "DoorHit ignored: too far server=" .. string.format("%.2f", d) .. " client=" .. tostring(args["d"])
+            .. " zid=" .. tostring(zid) .. " from=" .. who)
+        return
+    end
+    if st.doorLastHit and tnow - st.doorLastHit < S.THUMP_HIT_MIN_GAP_MS then
+        print(LOG .. "DoorHit ignored: too soon " .. tostring(tnow - st.doorLastHit) .. "ms zid=" .. tostring(zid) .. " from=" .. who)
+        return
+    end
+    st.doorLastHit = tnow
+    if args["shove"] == "side" then
+        local roll = ZombRand(100)
+        if roll > S.DOOR_SHOVE_PASS then
+            print(LOG .. "doorslam hit zid=" .. tostring(zid) .. " victim=" .. who .. " gate=shove-side roll=" .. roll
+                .. "/" .. S.DOOR_SHOVE_PASS .. " -> whiff")
+            return
+        end
+    end
+    st.lastTarget, st.lastTargetAt = player, tnow
+    S.sendKnock({ ["pid"] = player:getOnlineID(), ["src"] = "door", ["zid"] = zid }, player, z)
+    local chance, side, n = injureChance(player, z)
+    local iroll = ZombRand(100)
+    local injLog
+    if iroll > chance then
+        injLog = slamInjury(player)
+    else
+        injLog = "def=- part=- type=none"
+    end
+    print(LOG .. "doorslam hit zid=" .. tostring(zid) .. " victim=" .. who .. " gate=ok shove=" .. tostring(args["shove"])
+        .. " side=" .. tostring(side) .. " attackers=" .. tostring(n)
+        .. " injure=" .. iroll .. "/" .. tostring(chance) .. " " .. injLog
+        .. " dist=" .. string.format("%.2f", d) .. " client=" .. tostring(args["d"]))
+end
+
+-- ── 그라운드슬램 착지 명중 (대상 클라 GroundHit: 자기 화면 착지점 반경 안 + 자기 상태) ─────────────
+local function groundClaimOk(st, tnow)
+    if st.phase == PH.GROUND then return true end
+    return st.groundEndAt ~= nil and tnow - st.groundEndAt < GROUND_HIT_GRACE_MS
+end
+
+local function groundHit(z, st, player, args, who, tnow)
+    local zid = zidOf(z)
+    if not player then return end
+    if not groundClaimOk(st, tnow) then
+        print(LOG .. "GroundHit ignored: phase=" .. tostring(st.phase) .. " zid=" .. tostring(zid) .. " from=" .. who)
+        return
+    end
+    local key = player:getOnlineID()
+    st.groundHits = st.groundHits or {}
+    if st.groundHits[key] then return end
+    st.groundHits[key] = true
+    -- 서버 위치 재검사: 점프 최대 거리 + 착지 반경 + 서버 좀비 위치 지연 여유
+    local d = player:DistTo(z)
+    local slack = S.GROUND_TRIGGER_MAX + S.GROUND_HIT_RADIUS + 1.5
+    if d > slack or math.floor(player:getZ()) ~= math.floor(z:getZ()) or player:getVehicle() then
+        print(LOG .. "GroundHit ignored: server dist=" .. string.format("%.2f", d) .. " zid=" .. tostring(zid) .. " from=" .. who)
+        return
+    end
+    local stt = tostring(args["st"])
+    local chance = S.GROUND_HIT_CHANCE[stt]
+    if not chance then stt, chance = "standing", S.GROUND_HIT_CHANCE.standing end
+    local roll = ZombRand(100)
+    local hit = roll < chance
+    st.lastTarget, st.lastTargetAt = player, tnow
+    S.sendKnock({ ["pid"] = key, ["src"] = "ground", ["zid"] = zid, ["bx"] = st.gdx or 0, ["by"] = st.gdy or 0 }, player, z)
+    local injLog = hit and slamInjury(player) or "def=- part=- type=none"
+    print(LOG .. "ground hit zid=" .. tostring(zid) .. " seq=" .. tostring(st.seq) .. " victim=" .. who
+        .. " state=" .. stt .. " dist=" .. tostring(args["d"]) .. " roll=" .. roll .. "/" .. chance
+        .. " result=" .. (hit and "hit" or "miss") .. " " .. injLog)
+end
+
+-- 소유 클라 GroundLand: 길이 막혀 멈춘 착지점. 반경 안 파괴는 그라운드슬램 한 번에 1번.
+local function groundLandClaim(z, st, player, args, who, tnow)
+    local zid = zidOf(z)
+    if not groundClaimOk(st, tnow) then
+        print(LOG .. "GroundLand ignored: phase=" .. tostring(st.phase) .. " zid=" .. tostring(zid) .. " from=" .. who)
+        return
+    end
+    if st.groundBroke then return end
+    if player and player:DistTo(z) > CLAIM_RANGE then
+        print(LOG .. "GroundLand ignored: reporter too far zid=" .. tostring(zid) .. " from=" .. who)
+        return
+    end
+    local lx, ly, lz = tonumber(args["lx"]), tonumber(args["ly"]), tonumber(args["lz"])
+    if not lx or not ly or not lz then return end
+    local dx, dy = lx - z:getX(), ly - z:getY()
+    if lz ~= math.floor(z:getZ()) or math.sqrt(dx * dx + dy * dy) > S.GROUND_TRIGGER_MAX + 2 then
+        print(LOG .. "GroundLand ignored: landing " .. string.format("%.2f,%.2f,%d", lx, ly, lz) .. " far from slammer "
+            .. string.format("%.2f,%.2f", z:getX(), z:getY()) .. " from=" .. who)
+        return
+    end
+    st.groundBroke = true
+    local ok, n = pcall(groundBreak, z, lx, ly, lz)
+    if not ok then print(LOG .. "ground break failed zid=" .. tostring(zid) .. " err=" .. tostring(n)) end
+end
+
 -- ── 보고 처리 ────────────────────────────────────────────────────────────────
 S.serverHandler = function(command, player, args, zombieObj)
     args = args or {}
+    if command == "PState" then   -- 슬래머와 무관: 보낸 플레이어 자신의 슬램 상태
+        if player then
+            local stt = tostring(args["st"])
+            if stt ~= "floor" and stt ~= "getup" and stt ~= "standing" then stt = "standing" end
+            _pstate[player] = { st = stt, t = now() }
+            print(LOG .. "pstate player=" .. tostring(player:getUsername()) .. " st=" .. stt)
+        end
+        return
+    end
     local z = zombieObj
     if not z then
         local zid = tonumber(args["zid"])
@@ -786,6 +1146,10 @@ S.serverHandler = function(command, player, args, zombieObj)
     end
     if command == "ThumpHit" then   -- 돌진 seq 와 무관 (돌진이 아닐 때의 해머링)
         thumpHit(z, st, player, args, who)
+        return
+    end
+    if command == "DoorHit" then    -- 돌진 seq 와 무관 (돌진이 아닐 때의 공격)
+        doorHit(z, st, player, args, who)
         return
     end
     if tonumber(args["seq"]) ~= st.seq then
@@ -806,7 +1170,9 @@ S.serverHandler = function(command, player, args, zombieObj)
         print(LOG .. "hit zid=" .. tostring(zidOf(z)) .. " seq=" .. tostring(st.seq) .. " victim=" .. who
             .. " phase=" .. tostring(st.phase))
         if player then
-            S.sendFall({ ["pid"] = player:getOnlineID() })
+            st.lastTarget, st.lastTargetAt = player, tnow
+            S.sendKnock({ ["pid"] = player:getOnlineID(), ["src"] = "charge", ["zid"] = zidOf(z),
+                          ["bx"] = st.dx or 0, ["by"] = st.dy or 0 }, player, z)
             applyHit(player)
         end
     elseif command == "Crash" then
@@ -837,6 +1203,10 @@ S.serverHandler = function(command, player, args, zombieObj)
         end
         -- 넘기에서 온 충돌도 부순 게 있든 없든 다른 충돌과 같이 crash (모든 충돌에 같은 넘어짐)
         toPhase(z, st, PH.CRASH, S.CRASH_MS, tnow, (climb and "climb-crash " or "crash ") .. who)
+    elseif command == "GroundHit" then
+        groundHit(z, st, player, args, who, tnow)
+    elseif command == "GroundLand" then
+        groundLandClaim(z, st, player, args, who, tnow)
     elseif command == "Arrive" then
         if st.phase ~= PH.SPRINT then
             print(LOG .. "Arrive ignored: phase=" .. tostring(st.phase) .. " from=" .. who)
@@ -873,8 +1243,11 @@ local function scan(tnow)
             if PongDuMutantId.applyFixedSkin(z, S.KIND) then
                 print(LOG .. "fixed skin set zid=" .. tostring(zidOf(z)) .. " skin=" .. tostring(z:getHumanVisual():getSkinTexture()))
             end
+            -- 물기 폐지 (client/features/mutantspawn.lua initMutant). SP 는 같은 객체, MP 서버 사본은 안전용.
+            if not z:isNoTeeth() then z:setNoTeeth(true) end
             if not _st[z] then
-                _st[z] = { phase = PH.NONE, seq = 0, cooldownUntil = tnow + SPAWN_GRACE_MS, hit = {} }
+                _st[z] = { phase = PH.NONE, seq = 0, cooldownUntil = tnow + SPAWN_GRACE_MS, hit = {},
+                           groundCooldownUntil = tnow + SPAWN_GRACE_MS }
                 print(LOG .. "tracking slammer zid=" .. tostring(zidOf(z)) .. " state=" .. tostring(S.stateOf(z))
                     .. " onFloor=" .. tostring(z:isOnFloor()) .. " crawling=" .. tostring(z:isCrawling()))
             end
@@ -891,8 +1264,27 @@ end
 
 local function step(z, st, tnow)
     local ph = st.phase
+    local zt = z:getTarget()
+    if zt and instanceof(zt, "IsoPlayer") and not zt:isDead() then st.lastTarget, st.lastTargetAt = zt, tnow end
     if ph == PH.NONE then
-        if tnow < st.cooldownUntil or isDown(z) or z:isCrawling() then return end
+        if isDown(z) or z:isCrawling() then return end
+        -- 그라운드슬램이 먼저 (바닥 대상은 대쉬슬램 대상에서 빠진다)
+        if tnow >= (st.groundCooldownUntil or 0) then
+            local gt, gd, gwhy = groundTarget(z, st, tnow)
+            if gt then
+                local state = S.stateOf(z)
+                if S.GROUND_START_STATES[state or ""] then
+                    st.groundWait = nil
+                    startGround(z, st, gt, gd, tnow)
+                    return
+                elseif st.groundWait ~= state then
+                    st.groundWait = state
+                    print(LOG .. "ground waits zid=" .. tostring(zidOf(z)) .. " state=" .. tostring(state)
+                        .. " target=" .. tostring(gt:getUsername()))
+                end
+            end
+        end
+        if tnow < st.cooldownUntil then return end
         local t = chargeTarget(z)
         if not t then return end
         -- 울타리 넘기·피격 경직 등 바닐라 상태 중엔 시작하지 않는다 (그 상태를 끊으면 굳는다)
@@ -934,6 +1326,13 @@ local function step(z, st, tnow)
         return
     end
 
+    if ph == PH.GROUND then
+        if tnow >= st.untilMs then
+            st.groundEndAt = tnow
+            toNone(z, st, "ground done")
+        end
+        return
+    end
     if ph == PH.WARN then
         if tnow >= st.untilMs then startSprint(z, st, tnow) end
     elseif ph == PH.SPRINT then

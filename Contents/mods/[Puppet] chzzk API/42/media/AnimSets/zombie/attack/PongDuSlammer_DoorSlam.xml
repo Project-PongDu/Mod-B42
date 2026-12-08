@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 슬래머 도어슬램 (12-09): 바닐라 물기(AttackState) 대신 해머링 ZAttack 으로 내려친다.
+     슬래머는 setNoTeeth(true) 라 바닐라 AttackCollisionCheck(물기 피해)가 꺼져 있고, 이 노드는 그 이벤트도 없다.
+     클립·속도는 문 부술 때(thump/PongDuSlammer_Thump.xml)와 같다: Zombie_PongDuSlammer_ZAttack 2.40초 / 0.80 = 3.00초,
+     주먹이 닿는 프레임 41/72 = 진입 1.71초(shared/PongDuSlammer.lua THUMP_HIT_MS).
+     판정은 대상 플레이어의 클라가 같은 시각에 바닐라 물기 관문을 재현해서 한다(client/features/slammer.lua doorUpdate).
+     끝에 ZombieBiteDone=true 로 바닐라 물기처럼 attack -> idle(actiongroups zombie/attack/to_idle.xml)로 한 번씩 끊는다.
+     SetState 는 바닐라 start 노드와 같이 공격 음향 파라미터를 세운다.
+     조건 PongDuSlammerThump 는 모든 클라가 슬래머에 true 로 세운다(client/features/mutantspawn.lua initMutant).
+     m_ConditionPriority 500: 바닐라 물기 노드(start/success/fail 등)보다 높고, 돌진·그라운드(1000)·해머링 꼬리(900)보다 낮다.
+     attack, attack-network 두 폴더에 같은 노드를 둔다. 수정 시 둘 다 바꿀 것. -->
+<animNode>
+	<m_Name>PongDuSlammer_DoorSlam</m_Name>
+	<m_Priority>10</m_Priority>
+	<m_ConditionPriority>500</m_ConditionPriority>
+	<m_AnimName>Zombie_PongDuSlammer_ZAttack</m_AnimName>
+	<m_Looped>false</m_Looped>
+	<m_BlendTime>0.20</m_BlendTime>
+	<m_BlendOutTime>0.20</m_BlendOutTime>
+	<m_SpeedScale>0.80</m_SpeedScale>
+	<m_SyncTrackingEnabled>false</m_SyncTrackingEnabled>
+	<m_Conditions>
+		<m_Name>PongDuSlammerThump</m_Name>
+		<m_Type>BOOL</m_Type>
+		<m_BoolValue>true</m_BoolValue>
+	</m_Conditions>
+	<m_Events>
+		<m_EventName>SetState</m_EventName>
+		<m_Time>Start</m_Time>
+		<m_ParameterValue></m_ParameterValue>
+	</m_Events>
+	<m_Events>
+		<m_EventName>SetVariable</m_EventName>
+		<m_Time>End</m_Time>
+		<m_ParameterValue>ZombieBiteDone=true</m_ParameterValue>
+	</m_Events>
+</animNode>

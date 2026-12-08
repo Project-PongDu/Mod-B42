@@ -250,6 +250,13 @@ local function updateSlammerThump(zombie)
     if SLAM.clientBlockThumpUpdate then SLAM.clientBlockThumpUpdate(zombie) end
     -- 내려칠 때마다 기합 (client/features/slammer.lua, 모든 클라)
     if SLAM.clientThumpShoutUpdate then SLAM.clientThumpShoutUpdate(zombie) end
+    -- 도어슬램 타격 판정(대상 클라)·먹기 차단(소유 클라) (client/features/slammer.lua)
+    if SLAM.clientSlammerUpdate then SLAM.clientSlammerUpdate(zombie) end
+    -- 물기 폐지: 재사용·부활 등으로 풀렸으면 다시 건다 (initMutant 주석)
+    if not zombie:isNoTeeth() then
+        zombie:setNoTeeth(true)
+        print("[PuppetMutant] slammer noTeeth re-set zid=" .. tostring(zombie:getOnlineID()))
+    end
     if not zombie:getVariableBoolean(SLAM.VAR_THUMP) then
         zombie:setVariable(SLAM.VAR_THUMP, true)
         print("[PuppetMutant] slammer thump var re-set zid=" .. tostring(zombie:getOnlineID()))
@@ -299,8 +306,11 @@ local function initMutant(zombie, kind)
         -- speedType 을 2 로 박아 두므로 이후 DoZombieStats 도 같은 속도로 다시 만든다.
         -- 돌진은 서버 단계 방송을 받아 features/slammer.lua 가 처리한다.
         zombie:doFastShambler()
-        -- 무는 능력은 건드리지 않는다 (원본 PZM_MutantProperties 의 Wrecker 에 noTeeth 없음).
-        -- 돌진 중엔 AI 가 무동작 상태로 고정돼 AttackState 가 없으므로 물지 못한다.
+        -- 물기 폐지 (12-09 사용자 결정, 원본 Wrecker 와 의도적으로 다름): 바닐라 AttackState.animEvent 의
+        -- AttackCollisionCheck 가 !isNoTeeth() 조건이라 바닐라 물기 피해 처리 전체가 꺼진다. 그 자리는 도어슬램
+        -- (AnimSets/zombie/attack/PongDuSlammer_DoorSlam.xml)이 대신한다. 차량 안 대상 공격(AttackVehicleState)은
+        -- noTeeth 를 안 보지만 물림만은 cantBite(= noTeeth)로 빠진다.
+        zombie:setNoTeeth(true)
     end
     -- 체력은 분기 뒤에 일괄 적용한다.
     local hp = mutantHealth(kind)
@@ -580,7 +590,9 @@ Events.OnTick.Add(function()
     end
 end)
 
--- 브루트·트레이서 밀치기 넉다운 면역 (CDDA_FuncOnHit 의 keepstand 처리 이식).
+-- 브루트·트레이서·슬래머 밀치기 넉다운 면역 (CDDA_FuncOnHit 의 keepstand 처리 이식).
+-- 슬래머(12-09): 브루트처럼 밀치기에 넘어지지 않는다(비틀거림은 그대로). 크리티컬 끄기만 쓰고 브루트의
+-- 매 틱 setKnockedDown(false) 는 안 쓴다: 돌진 충돌 넘어짐(slammer.lua knockDownNow -> z:knockDown)까지 지워지기 때문.
 -- updateBrute/updateTracer 의 매 틱 setKnockedDown(false) 만으로는 막히지 않는 경우가 있다:
 -- 밀치기 판정은 플레이어 postupdate 의 AttackCollisionCheck 애님 이벤트에서 즉시 Hit() 으로
 -- 처리되고(CombatManager.attackCollisionCheck), hitConsequences 가 크리티컬이면
@@ -595,7 +607,7 @@ Events.OnWeaponHitCharacter.Add(function(attacker, target, _weapon, _damage)
     if not (attacker and instanceof(attacker, "IsoPlayer") and attacker:isLocalPlayer()) then return end
     if not attacker:isDoShove() then return end
     local kind = PongDuMutantId.kindOf(target)
-    if kind ~= "brute" and kind ~= "tracer" then return end
+    if kind ~= "brute" and kind ~= "tracer" and kind ~= "slammer" then return end
     -- 엔진의 밀치기 넘어짐 판정 = 공격자 크리티컬(IsoZombie.hitConsequences: knockedDown = isCriticalHit ...).
     -- 밀치기 크리티컬 확률은 IsoPlayer.calculateCritChance: 기본 35% + 근력 레벨 x2 - 지침·과적·공포 무들, 뒤에서 치면 가산.
     local crit = attacker:isCriticalHit()

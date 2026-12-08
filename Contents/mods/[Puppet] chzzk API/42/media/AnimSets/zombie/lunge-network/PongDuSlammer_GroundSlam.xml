@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 슬래머 그라운드슬램 (12-09): 바닥 상태 플레이어에게 뛰어올라 두 손으로 내려찍는다.
+     클립 Zombie_PongDuSlammer_GroundSlam: 믹사모 Mutant Jump Attack 제자리판(Bip01 전진·좌우 드리프트 제거), 3.70초,
+     도약 프레임 16, 두 손 착지 프레임 51(1.70초). 전진은 루트모션이 아니라 소유 클라가 좌표를 민다
+     (client/features/slammer.lua groundPush, 대상 거리에 맞춘 원본 전진 곡선) -> m_useDeferredMovement 를 끈다.
+     조건 PongDuSlammerPhase=ground 는 서버 단계 방송을 받은 각 클라가 세운다(shared/PongDuSlammer.lua PH.GROUND).
+     돌진 노드와 같이 좀비가 어느 상태에 있든 덮도록 상태 폴더마다 깐다:
+     attack, attack-network, face-target, idle, lunge, lunge-network, pathfind, thump, walktoward, walktoward-network.
+     수정 시 같은 이름 파일을 전부 같이 바꿀 것. 클립 길이·착지 프레임을 바꾸면 GROUND_* 상수도 바꿀 것. -->
+<animNode>
+	<m_Name>PongDuSlammer_GroundSlam</m_Name>
+	<m_Priority>10</m_Priority>
+	<m_ConditionPriority>1000</m_ConditionPriority>
+	<m_AnimName>Zombie_PongDuSlammer_GroundSlam</m_AnimName>
+	<m_useDeferredMovement>false</m_useDeferredMovement>
+	<m_Looped>false</m_Looped>
+	<m_BlendTime>0.15</m_BlendTime>
+	<m_BlendOutTime>0.20</m_BlendOutTime>
+	<m_SpeedScale>1.00</m_SpeedScale>
+	<m_StopAnimOnExit>true</m_StopAnimOnExit>
+	<m_SyncTrackingEnabled>false</m_SyncTrackingEnabled>
+	<m_Conditions>
+		<m_Name>PongDuSlammerPhase</m_Name>
+		<m_Type>STRING</m_Type>
+		<m_StringValue>ground</m_StringValue>
+	</m_Conditions>
+</animNode>

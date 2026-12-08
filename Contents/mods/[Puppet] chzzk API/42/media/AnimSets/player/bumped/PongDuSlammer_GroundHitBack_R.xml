@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 슬래머 피격 클립 (bumped): 그라운드·도어슬램 뒤에서 맞음: 믹사모 Fall Flat 리타깃 2.40초, 앞으로 3칸, 몸 닿음 0.93초, 엎어짐.
+     조건 PongDuSlammerFall=ground_back_r. 맞은 클라가 직접, 다른 클라는 서버 Knock 방송을 받아 세운다(client/features/slammer.lua knockLocal / clientKnock).
+     같은 상태에서 같은 종류로 다시 맞으면 "_r" 값으로 바꿔 짝 노드(_R)가 클립을 처음부터 다시 튼다. _R 은 이름·조건 값만 다르다.
+     bumped: 서 있다가·넘어지는 중에 맞음. BumpFall=true + 변수 조건, 우선순위 10 으로 바닐라 bumped 노드(0)를 이긴다.
+     끝에 BumpFallAnimFinished=true(-> getup, actiongroups player/bumped/to_getup.xml). 소리는 기존 SprintFail 노드와 같다.
+     엎어지는 클립: 닿는 순간 FallOnFront=true(isOnFloor + getup 은 Bob_GetUp_Front).
+     파일: AnimSets/player/{bumped,knockeddown}/PongDuSlammer_GroundHitBack.xml + PongDuSlammer_GroundHitBack_R.xml. 수정 시 네 파일을 같이 바꿀 것. -->
+<animNode>
+	<m_Name>PongDuSlammer_GroundHitBack_R</m_Name>
+	<m_AnimName>Bob_PongDu_SlammerGroundHitBack</m_AnimName>
+	<m_ConditionPriority>10</m_ConditionPriority>
+	<m_Looped>false</m_Looped>
+	<m_BlendTime>0.10</m_BlendTime>
+	<m_EarlyTransitionOut>true</m_EarlyTransitionOut>
+	<m_SpeedScale>1.00</m_SpeedScale>
+	<m_Conditions>
+		<m_Name>BumpFall</m_Name>
+		<m_Type>BOOL</m_Type>
+		<m_Value>true</m_Value>
+	</m_Conditions>
+	<m_Conditions>
+		<m_Name>PongDuSlammerFall</m_Name>
+		<m_Type>STRING</m_Type>
+		<m_Value>ground_back_r</m_Value>
+	</m_Conditions>
+	<m_Events>
+		<m_EventName>FallOnFront</m_EventName>
+		<m_TimePc>0.39</m_TimePc>
+		<m_ParameterValue>true</m_ParameterValue>
+	</m_Events>
+	<m_Events>
+		<m_EventName>SetVariable</m_EventName>
+		<m_Time>End</m_Time>
+		<m_ParameterValue>BumpFallAnimFinished=true</m_ParameterValue>
+	</m_Events>
+	<m_Events>
+		<m_EventName>PlaySound</m_EventName>
+		<m_TimePc>0.39</m_TimePc>
+		<m_ParameterValue>FallHeavy</m_ParameterValue>
+	</m_Events>
+	<m_Events>
+		<m_EventName>PlayerVoiceSound</m_EventName>
+		<m_Time>Start</m_Time>
+		<m_ParameterValue>PainFromFallLow</m_ParameterValue>
+	</m_Events>
+</animNode>
