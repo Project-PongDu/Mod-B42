@@ -299,15 +299,42 @@ local function dropContents(o, sq)
     return n
 end
 
+-- 울타리류 ThumpSound -> 바닐라 붕괴음 (BentFences.bendFence 마지막 단계 / BrokenFences.destroyFence 와 같은 이름)
+local FENCE_COLLAPSE_SOUND = {
+    ZombieThumpChainlinkFence = "ZombieThumpChainlinkFenceDamageCollapse",
+    ZombieThumpMetalPoleFence = "ZombieThumpMetalPoleFenceDamageCollapse",
+    ZombieThumpWood           = "ZombieThumpWoodCollapse",
+}
+
+-- [12-08] getBreakSound 는 IsoThumpable·IsoDoor 에만 있다(B42 디컴파일 확인). 맵 가구·담장 같은 일반 IsoObject 는
+-- 이전 pcall 이 실패해 무음이었다. 순서: getBreakSound(해당 타입만) -> 울타리 붕괴음(ThumpSound) ->
+-- IsoThumpable.GetBreakFurnitureSound(스프라이트 재질별, 바닐라 Lua 도 쓰는 static) -> BreakObject.
+local function breakSoundOf(t)
+    if instanceof(t, "IsoThumpable") or instanceof(t, "IsoDoor") then
+        local name = t:getBreakSound()
+        if name and name ~= "" then return name end
+    end
+    local props = t:getProperties()
+    local thump = props and props:get("ThumpSound")
+    if thump and FENCE_COLLAPSE_SOUND[thump] then return FENCE_COLLAPSE_SOUND[thump] end
+    local spr = t:getSprite()
+    if spr and IsoThumpable and IsoThumpable.GetBreakFurnitureSound then
+        local name = IsoThumpable.GetBreakFurnitureSound(spr)
+        if name and name ~= "" then return name end
+    end
+    return "BreakObject"
+end
+
+-- 반환: 재생한 소리 이름 (로그용, 못 틀면 nil)
 local function playBreakSound(t, sq)
-    local name = nil
-    pcall(function() name = t:getBreakSound() end)
-    if not name or name == "" or not sq then return end
+    if not sq then return nil end
+    local name = breakSoundOf(t)
     if isServer() then
         playServerSound(name, sq)
     else
         getSoundManager():PlayWorldSound(name, sq, 0.2, 20.0, 1.0, true)
     end
+    return name
 end
 
 -- getHealth 는 아래 타입에만 있다(B42 디컴파일 확인). 울타리 같은 일반 IsoObject 에 부르면 예외가 나고,
@@ -324,14 +351,14 @@ end
 local function forceRemove(o)
     local sq = o:getSquare()
     if not sq then return "force-no-square" end
-    playBreakSound(o, sq)
+    local snd = " snd=" .. tostring(playBreakSound(o, sq))
     if instanceof(o, "IsoThumpable") then
         o:destroy()
-        return "force-destroy"
+        return "force-destroy" .. snd
     end
     local dropped = dropContents(o, sq)
     sq:transmitRemoveItemFromSquare(o)
-    return dropped > 0 and ("force-remove(drop " .. dropped .. ")") or "force-remove"
+    return (dropped > 0 and ("force-remove(drop " .. dropped .. ")") or "force-remove") .. snd
 end
 
 local function collect(face)
