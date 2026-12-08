@@ -4,7 +4,7 @@
 --                 느린 달리기 변수 세우기, 포효 진행, (소유 클라만) 비명 트리거 판단.
 --   OnServerCommand Scream : 다른 클라가 소유한 밴시의 비명을 이 클라에서 재생(소리·모션·전달).
 --   OnZombieDead : 단말마 소리(모든 클라), SP 면 월드사운드까지.
---   roarHit      : 비명마다 근처 플레이어에 달리기·전력질주 불가·통증·귀막기 (doScream·단말마에서, OnTick 으로 2초 뒤 해제).
+--   roarHit      : 비명마다 근처 플레이어에 달리기·전력질주 불가·통증·귀막기 (doScream·단말마에서, OnTick 으로 HIT_MS 뒤 해제).
 require "PongDuBanshee"
 require "PongDuSlammer"
 local B     = PongDuBanshee
