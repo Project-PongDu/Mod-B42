@@ -367,7 +367,7 @@ local function startRoar(z, t)
     local k = zkey(z)
     if _roar[k] then return end
     _roar[k] = { z = z, t0 = getTimestampMs(), held = false, t = t }
-    z:setVariable(B.VAR_PROGRESS, 0)
+    z:setVariable(B.VAR_PROGRESS, B.roarProgress(0))
     z:setVariable(B.VAR_ROAR, true)
 end
 
@@ -381,7 +381,7 @@ local function roarTick(z, k)
         return
     end
     -- 애니 변수는 다른 코드나 좀비 재로드로 지워질 수 있어 계속 세운다
-    z:setVariable(B.VAR_PROGRESS, (el / B.ROAR_MS) * B.ROAR_CLIP_END)
+    z:setVariable(B.VAR_PROGRESS, B.roarProgress(el))   -- 구간별 시간 곡선 (shared ROAR_CURVE)
     if not z:getVariableBoolean(B.VAR_ROAR) then z:setVariable(B.VAR_ROAR, true) end
     if not isOwner(z) then
         e.held = false   -- 소유권이 넘어가면 새 소유 클라 몫

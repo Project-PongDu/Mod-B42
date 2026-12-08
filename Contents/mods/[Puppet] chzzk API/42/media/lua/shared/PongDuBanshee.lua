@@ -52,10 +52,31 @@ B.VAR_PROGRESS = "PongDuBansheeProgress"  -- 포효 클립 재생 위치 (0~1, m
 B.SPEED       = 0.57
 B.LUNGE_SPEED = 0.57
 
--- 포효: 밴시 전용 클립 Zombie_PongDuBanshee_Roar(41프레임 1.33초)를 1.5초에 끝까지.
+-- 포효: 밴시 전용 클립 Zombie_PongDuBanshee_Roar(41프레임 1.33초, 프레임 0~40).
 --   슬래머 예고 클립 앞 40프레임을 고친 것(무릎 더 낮게, 허리 더 젖힘. AnimSets/zombie/*/PongDuBanshee_Roar.xml 주석)
-B.ROAR_MS       = 1500
-B.ROAR_CLIP_END = 1.0
+-- 시간 곡선 (2026-12-08 사용자 결정, 포효 뷰어 아티팩트의 구간 편집기로 맞춤): {클립 프레임, 시작부터 ms}.
+--   점 사이는 직선으로 잇는다. 같은 ms 에 두 점이 있으면 그 구간은 건너뛴다(지금은 준비 구간 0~7 생략).
+--   구간: 0~7 준비 / 7~18 웅크림 / 18~26 멈춤 / 26~32 일어섬 / 32~40 젖힘. 이전 값은 1.5초 균등.
+B.ROAR_CURVE    = { {0, 0}, {7, 0}, {18, 270}, {26, 1040}, {32, 1560}, {40, 2620} }
+B.ROAR_HOLD_MS  = 0       -- 곡선이 끝난 뒤 마지막 자세(프레임 40)로 멈춰 있는 시간
+B.ROAR_MS       = 2620    -- 포효 전체 길이 = 곡선 끝 + ROAR_HOLD_MS. 제자리 고정도 이 시간 동안
+B.ROAR_FRAMES   = 40      -- 클립 마지막 프레임 번호 (PongDuBansheeProgress 1.0 = 프레임 40)
+
+-- 포효 시작부터 ms 가 지났을 때 클립 진행도(0~1)
+function B.roarProgress(ms)
+    local c = B.ROAR_CURVE
+    if ms <= c[1][2] then return c[1][1] / B.ROAR_FRAMES end
+    for i = 2, #c do
+        local f0, t0 = c[i - 1][1], c[i - 1][2]
+        local f1, t1 = c[i][1], c[i][2]
+        if ms < t1 then
+            local a = 0
+            if t1 > t0 then a = (ms - t0) / (t1 - t0) end
+            return (f0 + (f1 - f0) * a) / B.ROAR_FRAMES
+        end
+    end
+    return c[#c][1] / B.ROAR_FRAMES
+end
 
 -- 비명 소리: Inhuman_banshee_shri_1 (sound/mutant_scream1.wav, 2026-12-07 교체. 음량은 옛 스크리머 음원 평균에 맞춰 파일에 반영)
 -- 월드사운드 반경·세기는 스크리머 시절 값 그대로
