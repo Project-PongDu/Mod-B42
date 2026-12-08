@@ -123,6 +123,7 @@ local function startSprint(z, st, tnow)
     end
     st.target = nil   -- 원본 PZM_onWarnExit: 돌진 중엔 대상을 따라 돌지 않는다
     st.sx, st.sy = z:getX(), z:getY()
+    st.tx, st.ty = st.sx, st.sy   -- 식생 짓밟기 훑기 시작점
     st.untilMs = tnow + S.SPRINT_MAX_MS
     st.cooldownUntil = tnow + S.COOLDOWN_MS
     send(z, st, PH.SPRINT, "warn done")
@@ -554,6 +555,98 @@ local function crashVehicle(z, vid)
     return true
 end
 
+-- ── 돌진 경로 식생 짓밟기 ─────────────────────────────────────────────────────
+-- [12-08 사용자 결정] 돌진(SPRINT) 중 지나간 칸의 "전력질주 불가 타일"을 전부 없앤다. 판정은 바닐라
+-- IsoGameCharacter.isInTrees2 + IsoPlayer 의 무너진 울타리 검사와 같은 대상:
+--   나무(IsoTree, 크기 무관) -> toppleTree(슬래머): FallingTree 소리·통나무 드롭·점보 그루터기까지 바닐라가 처리
+--   덤불(isBush: f_bushes_1 타일셋 또는 Bush 속성) + canBeCut 식생 -> 칸에서 제거 + BreakPlant
+--   생울타리(오브젝트 속성 Movement=HedgeLow/HedgeHigh) -> 칸에서 제거 + BreakPlant
+--   무너진 울타리(BentFences:getCollapsedFence) -> 칸에서 제거 + breakSoundOf
+-- 서버 좀비 위치는 소유 클라보다 늦게 따라오므로 TICK_MS 마다 지난 위치~현재 위치 선분을 TRAMPLE_STEP 간격으로 훑는다.
+local TRAMPLE_STEP = 0.25
+local TRAMPLE_PLANT_SOUND = "BreakPlant"
+
+local function isHedge(o)
+    local mv = o:getProperties():get("Movement")
+    return mv ~= nil and (string.lower(mv) == "hedgelow" or string.lower(mv) == "hedgehigh")
+end
+
+local function playNamed(name, sq)
+    if isServer() then
+        playServerSound(name, sq)
+    else
+        getSoundManager():PlayWorldSound(name, sq, 0.2, 20.0, 1.0, true)
+    end
+end
+
+-- 반환: 지운 것 목록 (로그용 문자열 배열)
+local function trampleSquare(sq, z)
+    local done = {}
+    local tree = sq:getTree()
+    if tree then
+        local spr = spriteOf(tree)
+        -- owner 를 넘겨야 SP(GameServer.server=false)에서도 FallingTree 가 난다. 서버에선 owner 무시하고 월드 소리
+        local ok, err = pcall(function() tree:toppleTree(z) end)
+        done[#done + 1] = (ok and "tree:" or ("tree-error(" .. tostring(err) .. "):")) .. tostring(spr)
+    end
+    local collapsed = BentFences.getInstance():getCollapsedFence(sq)
+    local list = {}
+    local objs = sq:getObjects()
+    for i = 0, objs:size() - 1 do
+        local o = objs:get(i)
+        if o and o ~= tree then
+            if o == collapsed then
+                list[#list + 1] = { o, "collapsed-fence" }
+            elseif o:isBush() or o:getProperties():has(IsoFlagType.canBeCut) then
+                list[#list + 1] = { o, "bush" }
+            elseif isHedge(o) then
+                list[#list + 1] = { o, "hedge" }
+            end
+        end
+    end
+    for _, e in ipairs(list) do
+        local o, kind = e[1], e[2]
+        if o:getObjectIndex() ~= -1 then
+            local spr = spriteOf(o)
+            local snd = kind == "collapsed-fence" and breakSoundOf(o) or TRAMPLE_PLANT_SOUND
+            playNamed(snd, sq)
+            sq:transmitRemoveItemFromSquare(o)
+            done[#done + 1] = kind .. ":" .. tostring(spr)
+        end
+    end
+    return done
+end
+
+-- st.tx, st.ty: 지난번까지 훑은 위치 (startSprint 에서 시작점으로 둔다)
+local function trampleSweep(z, st)
+    local x1, y1 = z:getX(), z:getY()
+    local x0, y0 = st.tx or x1, st.ty or y1
+    st.tx, st.ty = x1, y1
+    local fz = math.floor(z:getZ())
+    local dx, dy = x1 - x0, y1 - y0
+    local len = math.sqrt(dx * dx + dy * dy)
+    local n = math.max(1, math.ceil(len / TRAMPLE_STEP))
+    local cell = getCell()
+    local seen = {}
+    for i = 0, n do
+        local px, py = math.floor(x0 + dx * i / n), math.floor(y0 + dy * i / n)
+        local key = px .. "," .. py
+        if not seen[key] then
+            seen[key] = true
+            local sq = cell:getGridSquare(px, py, fz)
+            if sq then
+                local ok, done = pcall(trampleSquare, sq, z)
+                if not ok then
+                    print(LOG .. "trample failed at " .. key .. "," .. fz .. " err=" .. tostring(done))
+                elseif #done > 0 then
+                    print(LOG .. "trample zid=" .. tostring(zidOf(z)) .. " at " .. key .. "," .. fz
+                        .. " removed=" .. #done .. " [" .. table.concat(done, ",") .. "]")
+                end
+            end
+        end
+    end
+end
+
 -- ── 문 두드리기 해머링: 확정 즉시 파괴 ──────────────────────────────────────────
 -- 슬래머가 thump 상태(문·바리케이드·창문·건축물에 막혀 두드림)면 해머링 클립(AnimSets/zombie/thump/
 -- PongDuSlammer_Thump.xml)이 돈다. 소유 클라가 주먹이 닿는 시각마다 ThumpHit 를 보내고(client/features/slammer.lua),
@@ -844,6 +937,7 @@ local function step(z, st, tnow)
     if ph == PH.WARN then
         if tnow >= st.untilMs then startSprint(z, st, tnow) end
     elseif ph == PH.SPRINT then
+        trampleSweep(z, st)   -- 단계 전환 전에 마지막 구간까지 훑는다
         local dx, dy = z:getX() - st.sx, z:getY() - st.sy
         local traveled = math.sqrt(dx * dx + dy * dy)
         if traveled >= S.CHARGE_DISTANCE then
