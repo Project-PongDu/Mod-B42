@@ -5,6 +5,7 @@
 --   OnServerCommand Scream : 다른 클라가 소유한 밴시의 비명을 이 클라에서 재생(소리·모션·전달).
 --   OnZombieDead : 단말마 소리(모든 클라), SP 면 월드사운드까지.
 --   roarHit      : 비명마다 근처 플레이어에 달리기·전력질주 불가·통증·귀막기 (doScream·단말마에서, OnTick 으로 HIT_MS 뒤 해제).
+--                  맞은 순간부터 HIT_IMMUNE_MS 동안은 다른 포효에 면역.
 require "PongDuBanshee"
 require "PongDuSlammer"
 local B     = PongDuBanshee
@@ -14,7 +15,7 @@ local LOG   = "[PongDu][Banshee] "
 
 local M = {}
 
-local _st   = {}   -- [키] = { hadPlayer, sampleT, sampleD, saw, lastScream, nextFlee }  소유 클라 트리거 상태
+local _st   = {}   -- [키] = 트리거 상태 (필드는 decide 위 주석). 소유 클라 판정용, 중계 수신 클라도 lastScream 기록
 local _roar = {}   -- [키] = { z, t0, held, t }  포효 재생 중 (모든 클라)
 
 local function zkey(z)
@@ -154,23 +155,76 @@ end
 -- 달리기 키를 거치지 않으므로(IsoPlayer.UpdateInputState) 둘 다 끈다.
 -- 귀막기 = RightHandMask/LeftHandMask 에 EAR_MASK. 바닐라 손 물건 마스크 변수라 장비를 바꾸면 엔진이 지우므로
 -- 유지 중엔 매 틱 다시 세우고, 끝나면 비운 뒤 resetModelNextFrame 으로 들고 있던 물건 마스크를 엔진이 되살리게 한다.
-local _hit = {}   -- [IsoPlayer] = { untilMs, localP, restoreSprint, restoreRun }
+local _hit = {}      -- [IsoPlayer] = { untilMs, localP, restoreSprint, restoreRun }
+local _immune = {}   -- [IsoPlayer] = 면역 끝 시각(ms). 맞은 순간부터 HIT_IMMUNE_MS (shared 주석)
 
 local function setEarMask(p, v)
     p:setVariable("RightHandMask", v)
     p:setVariable("LeftHandMask", v)
 end
 
-local function applyPain(p)
-    p:getStats():set(CharacterStat.PAIN, B.HIT_PAIN)
-    p:setPainEffect(B.HIT_PAIN_EFFECT)
+-- 통증 곡선 (shared B.painTarget). SP 는 여기서 매 틱 돌리고, MP 는 서버가 돌린다(통증이 서버 권위).
+-- MP 클라도 첫 값은 바로 넣어 반응이 늦어 보이지 않게 한다(곧 서버 동기화 값으로 덮인다).
+local _pain = {}   -- [IsoPlayer] = { t0, floor }  SP 로컬 플레이어만
+
+local function applyPain(p, now)
+    local stats = p:getStats()
+    local before = stats:get(CharacterStat.PAIN)
     if isClient() then
-        sendClientCommand(B.NET, "RoarPain", {})   -- 서버 권위 값도 올린다 (server/PongDuBansheeServer.lua)
+        sendClientCommand(B.NET, "RoarPain", {})   -- 서버가 곡선을 돌린다 (server/PongDuBansheeServer.lua)
+    else
+        local fresh = _pain[p] == nil
+        _pain[p] = B.painStart(_pain[p], now, before)
+        if fresh then
+            print(LOG .. string.format("pain curve start player=%s floor=%.1f hold=%dms fall=%dms",
+                tostring(p:getUsername()), _pain[p].floor, B.HIT_MS, B.HIT_PAIN_FALL_MS))
+        end
     end
+    stats:set(CharacterStat.PAIN, B.HIT_PAIN)
+    p:setPainEffect(B.HIT_PAIN_EFFECT)
+end
+
+local function painTick(now)
+    local done = nil
+    for p, e in pairs(_pain) do
+        local target = (not p:isDead()) and B.painTarget(e, now) or nil
+        if target then
+            p:getStats():set(CharacterStat.PAIN, target)
+            p:setPainEffect(B.HIT_PAIN_EFFECT)
+        else
+            done = done or {}
+            done[#done + 1] = p
+        end
+    end
+    if done then
+        for i = 1, #done do
+            local p = done[i]
+            local e = _pain[p]
+            _pain[p] = nil
+            p:setPainEffect(0)
+            print(LOG .. string.format("pain curve end player=%s floor=%.1f pain=%.1f",
+                tostring(p:getUsername()), e.floor, p:getStats():get(CharacterStat.PAIN)))
+        end
+    end
+end
+
+-- 첫 피격 신음. 바닐라 통증 무들 신음은 120 업데이트마다만 검사해 짧은 통증엔 놓칠 수 있다(shared 주석).
+local function painVoice(p)
+    local ok, err = pcall(function() p:transmitPlayerVoiceSound(B.HIT_VOICE) end)
+    print(LOG .. "pain voice player=" .. tostring(p:getUsername()) .. " sound=" .. B.HIT_VOICE
+        .. " ok=" .. tostring(ok) .. (ok and "" or (" err=" .. tostring(err))))
 end
 
 local function hitPlayer(p, z, why, d)
     local now = getTimestampMs()
+    local imm = _immune[p]
+    if imm and now < imm then
+        print(LOG .. "roar hit immune zid=" .. tostring(z:getOnlineID()) .. " why=" .. tostring(why)
+            .. " player=" .. tostring(p:getUsername()) .. " leftMs=" .. tostring(imm - now)
+            .. string.format(" dist=%.1f", d))
+        return
+    end
+    _immune[p] = now + B.HIT_IMMUNE_MS
     local e = _hit[p]
     local fresh = e == nil
     if fresh then
@@ -186,7 +240,8 @@ local function hitPlayer(p, z, why, d)
         p:setAllowSprint(false)
         p:setAllowRun(false)
         p:setMoodleCantSprint(true)
-        applyPain(p)
+        applyPain(p, now)
+        if fresh then painVoice(p) end
     end
     print(LOG .. "roar hit zid=" .. tostring(z:getOnlineID()) .. " why=" .. tostring(why)
         .. " player=" .. tostring(p:getUsername()) .. " local=" .. tostring(e.localP)
@@ -244,6 +299,17 @@ end
 
 local function hitTick()
     local now = getTimestampMs()
+    local expired = nil
+    for p, t in pairs(_immune) do
+        if now >= t or p:isDead() then
+            expired = expired or {}
+            expired[#expired + 1] = p
+        end
+    end
+    if expired then
+        for i = 1, #expired do _immune[expired[i]] = nil end
+    end
+    painTick(now)
     local done = nil
     for p, e in pairs(_hit) do
         if p:isDead() or now >= e.untilMs then
@@ -352,55 +418,47 @@ local function doScream(z, why, target, motion, owner)
 end
 
 -- ── 소유 클라 트리거 ──────────────────────────────────────────────────────────
-local function decide(z, k)
-    local s = _st[k]
-    if not s then s = {}; _st[k] = s end
-    local t = playerTarget(z)
-    if not t then
-        s.hadPlayer, s.sampleD, s.saw = false, nil, nil
-        return
-    end
-    local now = getTimestampMs()
-    local dx, dy = t:getX() - z:getX(), t:getY() - z:getY()
-    local d = math.sqrt(dx * dx + dy * dy)
-    local st = stateOf(z)
-    local busy = _roar[k] ~= nil or z:isOnFloor() or z:isKnockedDown() or z:isFakeDead()
-    local near = d <= B.NEAR_DIST or st == "attack"
-    local why, detail = nil, nil
-    if not s.hadPlayer then
-        s.hadPlayer, s.sampleT, s.sampleD, s.saw = true, now, d, z:CanSee(t)
-        s.chaseT0, s.chaseD0 = now, d
-        if near or busy then
-            print(LOG .. "spot skipped zid=" .. tostring(z:getOnlineID()) .. " near=" .. tostring(near)
-                .. " busy=" .. tostring(busy) .. string.format(" dist=%.1f", d))
-        else
-            why, detail = "spot", string.format("dist=%.1f", d)
-        end
-    elseif now - (s.sampleT or 0) >= B.SAMPLE_MS then
-        local saw = z:CanSee(t)
-        local away = d >= B.FLEE_DIST and s.sampleD ~= nil and d > s.sampleD + B.FLEE_GROW
-        local lost = s.saw == true and not saw
-        local prevD = s.sampleD
-        s.sampleT, s.sampleD, s.saw = now, d, saw
-        -- chase 기준점: 근접·다른 동작 중이거나 CHASE_CLOSE 칸 이상 좁혔으면 지금으로 다시 잡는다
-        if near or busy or s.chaseD0 == nil or d <= s.chaseD0 - B.CHASE_CLOSE then
-            s.chaseT0, s.chaseD0 = now, d
-        end
-        if (away or lost) and not near and not busy and now >= (s.nextFlee or 0) then
-            why = "flee"
-            detail = (away and "away" or "lost sight") .. string.format(" dist=%.1f prev=%.1f", d, prevD or -1)
-        elseif now - s.chaseT0 >= B.CHASE_WINDOW_MS then
-            why = "chase"
-            detail = string.format("dist=%.1f from=%.1f over=%dms", d, s.chaseD0, now - s.chaseT0)
-        end
-    end
-    if not why then return end
+-- 규칙은 shared/PongDuBanshee.lua 머리 주석. 상태 s 필드:
+--   hadPlayer  표적을 잡은 상태인지 (spot 판정)
+--   sampleT/sampleD/saw  1초 표본 (flee 판정)
+--   chaseT0/chaseD0      chase 기준점
+--   lastScream           마지막 비명 시각 (종류 무관, 중계 수신 포함)
+--   nearNext             near 다음 발동 가능 시각
+--   nextFlee             flee 쿨다운 끝
+--   pending              { why, detail, t0 }  일시 차단 중 보류된 spot/flee
+--   nearWaitLogged       near 가 차단 때문에 기다리는 중 로그를 이미 찍었는지
+
+local function rollNear(now)
+    return now + B.NEAR_ROAR_MIN_MS + ZombRand(B.NEAR_ROAR_MAX_MS - B.NEAR_ROAR_MIN_MS + 1)
+end
+
+-- 비명을 지른(또는 중계로 받은) 시각을 기록한다. 소유권이 넘어와도 간격·주기가 이어진다.
+local function noteScream(s, now)
+    s.lastScream = now
+    s.nearNext = rollNear(now)
+    s.chaseT0 = now
+    s.chaseD0 = nil   -- 다음 표본에서 그때 거리로 다시 잡는다
+    s.pending = nil
+    s.nearWaitLogged = nil
+end
+
+-- 지금 지를 수 없는 이유 (없으면 nil)
+local function blockReason(z, k, st)
+    if _roar[k] then return "roaring" end
+    if z:isOnFloor() then return "onFloor" end
+    if z:isKnockedDown() then return "knockedDown" end
+    if z:isFakeDead() then return "fakeDead" end
+    if st == "attack" then return "attack" end
+    return nil
+end
+
+local function fire(z, s, why, detail, t, st, now, d)
     if s.lastScream and now - s.lastScream < B.MIN_GAP_MS then
         print(LOG .. why .. " skipped (min gap) zid=" .. tostring(z:getOnlineID()) .. " " .. tostring(detail))
-        return
+        return false
     end
-    s.lastScream = now
-    s.chaseT0, s.chaseD0 = now, d   -- 어떤 비명이든 지르면 chase 기준점을 다시 잡는다
+    noteScream(s, now)
+    s.chaseD0 = d
     if why == "flee" then
         s.nextFlee = now + B.FLEE_COOLDOWN_MIN + ZombRand(B.FLEE_COOLDOWN_MAX - B.FLEE_COOLDOWN_MIN + 1)
     end
@@ -410,6 +468,111 @@ local function decide(z, k)
     doScream(z, why, t, motion, true)
     if isClient() then
         sendClientCommand(B.NET, "Scream", { zid = z:getOnlineID(), why = why, tid = t:getOnlineID(), motion = motion })
+    end
+    return true
+end
+
+local function decide(z, k)
+    local s = _st[k]
+    local firstSeen = s == nil
+    if firstSeen then s = {}; _st[k] = s end
+    local t = playerTarget(z)
+    local now = getTimestampMs()
+    if not t then
+        if s.pending then
+            print(LOG .. "pending dropped zid=" .. tostring(z:getOnlineID()) .. " why=" .. tostring(s.pending.why)
+                .. " reason=target lost")
+            s.pending = nil
+        end
+        s.hadPlayer, s.sampleD, s.saw = false, nil, nil
+        s.nearWaitLogged = nil
+        return
+    end
+    local dx, dy = t:getX() - z:getX(), t:getY() - z:getY()
+    local d = math.sqrt(dx * dx + dy * dy)
+    local inNear = math.floor(t:getZ()) == math.floor(z:getZ()) and d <= B.NEAR_RADIUS
+    local st = stateOf(z)
+    local block = blockReason(z, k, st)
+
+    -- MP: 중계를 못 받은 채 표적이 이미 있는 밴시를 넘겨받음 → spot 없이 상태만 잡는다
+    if firstSeen and isClient() then
+        s.hadPlayer, s.sampleT, s.sampleD, s.saw = true, now, d, z:CanSee(t)
+        s.chaseT0, s.chaseD0 = now, d
+        s.nearNext = rollNear(now)
+        print(LOG .. "owner init with target zid=" .. tostring(z:getOnlineID()) .. " (spot suppressed)"
+            .. string.format(" dist=%.1f", d))
+        return
+    end
+
+    local why, detail = nil, nil
+    if not s.hadPlayer then
+        s.hadPlayer, s.sampleT, s.sampleD, s.saw = true, now, d, z:CanSee(t)
+        s.chaseT0, s.chaseD0 = now, d
+        if not s.nearNext or s.nearNext < now then s.nearNext = rollNear(now) end
+        why, detail = "spot", string.format("dist=%.1f", d)
+    elseif now - (s.sampleT or 0) >= B.SAMPLE_MS then
+        local saw = z:CanSee(t)
+        local away = d >= B.FLEE_DIST and s.sampleD ~= nil and d > s.sampleD + B.FLEE_GROW
+        local lost = s.saw == true and not saw
+        local prevD = s.sampleD
+        s.sampleT, s.sampleD, s.saw = now, d, saw
+        -- chase 기준점: NEAR_RADIUS 안·차단 중이거나 CHASE_CLOSE 칸 이상 좁혔으면 지금으로 다시 잡는다
+        if inNear or block or s.chaseD0 == nil or d <= s.chaseD0 - B.CHASE_CLOSE then
+            s.chaseT0, s.chaseD0 = now, d
+        end
+        if (away or lost) and now >= (s.nextFlee or 0) then
+            why = "flee"
+            detail = (away and "away" or "lost sight") .. string.format(" dist=%.1f prev=%.1f", d, prevD or -1)
+        elseif now - (s.chaseT0 or now) >= B.CHASE_WINDOW_MS then
+            why = "chase"
+            detail = string.format("dist=%.1f from=%.1f over=%dms", d, s.chaseD0 or -1, now - s.chaseT0)
+        end
+    end
+
+    -- spot/flee/chase 이벤트
+    if why then
+        if block then
+            if why == "chase" then
+                -- 차단 중엔 기준점이 다시 잡히므로 여기 오지 않지만, 혹시 오면 버린다
+                return
+            end
+            if not s.pending then
+                s.pending = { why = why, detail = detail, t0 = now }
+                print(LOG .. "pending zid=" .. tostring(z:getOnlineID()) .. " why=" .. why .. " block=" .. block
+                    .. " " .. tostring(detail))
+            end
+            return
+        end
+        if fire(z, s, why, detail, t, st, now, d) then return end
+    end
+
+    -- 보류된 spot/flee
+    if s.pending then
+        local p = s.pending
+        if now - p.t0 > B.PENDING_MS then
+            print(LOG .. "pending dropped zid=" .. tostring(z:getOnlineID()) .. " why=" .. p.why
+                .. " reason=timeout block=" .. tostring(block))
+            s.pending = nil
+        elseif not block then
+            s.pending = nil
+            if fire(z, s, p.why, tostring(p.detail) .. " pendingMs=" .. tostring(now - p.t0), t, st, now, d) then
+                return
+            end
+        end
+    end
+
+    -- near 주기 포효
+    if inNear and s.nearNext and now >= s.nearNext then
+        if block then
+            if not s.nearWaitLogged then
+                s.nearWaitLogged = true
+                print(LOG .. "near waiting zid=" .. tostring(z:getOnlineID()) .. " block=" .. block
+                    .. string.format(" dist=%.1f", d))
+            end
+            return
+        end
+        local late = now - s.nearNext
+        fire(z, s, "near", string.format("dist=%.1f lateMs=%d", d, late), t, st, now, d)
     end
 end
 
@@ -451,6 +614,12 @@ Events.OnServerCommand.Add(function(module, command, args)
     local t = tid and getPlayerByOnlineID(tid) or nil
     if t and t:isDead() then t = nil end
     doScream(z, args["why"], t, args["motion"] == true, false)
+    -- 소유권을 넘겨받으면 이어서 판정하도록 마지막 비명·발견 여부를 기록 (shared [MP 소유권 이전])
+    local k = zkey(z)
+    local s = _st[k]
+    if not s then s = {}; _st[k] = s end
+    noteScream(s, getTimestampMs())
+    if t then s.hadPlayer = true end
 end)
 
 -- ── 단말마 (죽음의 메아리) ─────────────────────────────────────────────────────
