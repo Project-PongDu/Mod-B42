@@ -57,6 +57,7 @@ local FALL_VAR_MIN_MS  = 500    -- 넘어짐 변수는 최소 이만큼 유지 (
 local FALL_VAR_MAX_MS  = 6000   -- 넘어짐 변수 최대 유지 시간
 
 local _fallVar = {}   -- [IsoPlayer] = 켠 시각 (넘어짐 변수 정리용)
+local _knockEnd = {}  -- [IsoPlayer] = { t, x, y, dx, dy, dist, kind }  넘어진 순간 위치·날아가는 방향 (그라운드슬램 콤보 조준)
 local _pendingKnock = {}  -- [IsoZombie] = { zid, t } 넘기(climbfence)를 끝낸 뒤 넘어뜨릴 슬래머
 local _pendingChase = {}  -- [IsoZombie] = { t = 등록 시각, from = "attack"|"face-target" }  해제 뒤 idle 로 떨어지면 다시 쫓게 할 슬래머
 local KNOCK_WAIT_MS = 1000
@@ -333,6 +334,15 @@ local function knockDir(player, zx, zy, bx, by)
     return side, dx, dy, nfx, nfy, info
 end
 
+-- 넘어진 순간 기록: 그라운드슬램이 S.GROUND_PREDICT_MS 안에 발동하면 날아가서 멈출 지점을 찍는다(groundStart)
+local function recordKnockEnd(player, kind, dx, dy)
+    local base = kind and string.gsub(kind, "_r$", "") or nil
+    local dist = base and S.KNOCK_DIST[base]
+    if not dist or not dx or not dy then return end
+    _knockEnd[player] = { t = getTimestampMs(), x = player:getX(), y = player:getY(), dx = dx, dy = dy,
+                          dist = dist, kind = base }
+end
+
 local function kindOf(src, side)
     if src == "charge" then return "charge_" .. side end
     return "ground_" .. side   -- 그라운드슬램·도어슬램은 같은 클립
@@ -401,6 +411,7 @@ local function knockLocal(player, z, src, bx, by)
             route = "bumped(" .. st .. ")"
         end
     end
+    if route ~= "skip(onground)" then recordKnockEnd(player, kind, dx, dy) end
     print(LOG .. "knock zid=" .. tostring(zid) .. " src=" .. tostring(src) .. " player=" .. tostring(player:getUsername())
         .. " kind=" .. tostring(kind) .. " route=" .. route
         .. string.format(" fly=%.2f,%.2f", dx, dy))
@@ -438,8 +449,9 @@ S.clientKnock = function(args, pobj, zobj)
         knockLocal(p, z, src, args["bx"], args["by"])
     else
         local zx, zy, ubx, uby = knockGeometry(p, z, args["bx"], args["by"])
-        local side = knockDir(p, zx, zy, ubx, uby)
+        local side, fdx, fdy = knockDir(p, zx, zy, ubx, uby)
         local kind = markFall(p, kindOf(src, side))
+        recordKnockEnd(p, kind, fdx, fdy)
         print(LOG .. "remote knock player=" .. tostring(p:getUsername()) .. " src=" .. tostring(src)
             .. " kind=" .. tostring(kind) .. " zombie=" .. tostring(z ~= nil))
     end
@@ -648,8 +660,16 @@ local function groundStart(e)
     e.gland, e.gpushed, e.gfrac, e.gblocked = false, 0, 0, false
     local t = warnTarget(e)
     local d, ux, uy = nil, nil, nil
+    local aim = "now"
     if t then
-        local vx, vy = t:getX() - z:getX(), t:getY() - z:getY()
+        local tx, ty = t:getX(), t:getY()
+        local ke = _knockEnd[t]
+        if ke and getTimestampMs() - ke.t <= S.GROUND_PREDICT_MS then
+            -- 콤보: 날아가는 중이면 멈출 지점을 찍는다 (이미 멈췄으면 거의 같은 자리)
+            tx, ty = ke.x + ke.dx * ke.dist, ke.y + ke.dy * ke.dist
+            aim = string.format("predict(%s %dms now=%.2f,%.2f)", ke.kind, getTimestampMs() - ke.t, t:getX(), t:getY())
+        end
+        local vx, vy = tx - z:getX(), ty - z:getY()
         d = math.sqrt(vx * vx + vy * vy)
         if d >= S.GROUND_HAND_REACH then ux, uy = unit(vx, vy) end
     end
@@ -666,7 +686,7 @@ local function groundStart(e)
     if isOwner(z) then faceDir(z, ux, uy) end
     print(LOG .. "ground start zid=" .. tostring(e.zid) .. " seq=" .. tostring(e.seq) .. " owner=" .. tostring(isOwner(z))
         .. " target=" .. tostring(t and t:getUsername()) .. " dist=" .. string.format("%.2f", e.gdist)
-        .. " push=" .. string.format("%.2f", e.gamount) .. string.format(" dir=%.2f,%.2f", ux, uy)
+        .. " push=" .. string.format("%.2f", e.gamount) .. string.format(" dir=%.2f,%.2f", ux, uy) .. " aim=" .. aim
         .. string.format(" at %.2f,%.2f", z:getX(), z:getY()))
 end
 

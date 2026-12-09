@@ -74,6 +74,12 @@ S.FALL_KIND = {
     ground_front = "Bob_PongDu_SlammerGroundHitFront",  -- 그라운드·도어슬램 앞 (뒤로 3칸, 등으로 누움)
     ground_back  = "Bob_PongDu_SlammerGroundHitBack",   -- 그라운드·도어슬램 뒤 (앞으로 3칸, 엎어짐)
 }
+-- 피격 클립별 넉백 거리(칸) = 클립 Translation_Data 끝값 x MotionScale 1.6
+S.KNOCK_DIST = { charge_front = 5.0, charge_back = 5.04, ground_front = 3.0, ground_back = 3.0 }
+-- 콤보 조준: 넘어뜨린 뒤 이 시간 안에 그라운드슬램이 발동하면 지금 위치가 아니라 날아가서 멈출 지점
+-- (넘어진 순간 위치 + 날아가는 방향 x KNOCK_DIST)을 찍는다. 도어슬램 -> 즉시 그라운드슬램 콤보가
+-- 날아가기 전 거리로 뛰어 빗나가던 문제(12/09 인게임). 벽에 막혀 덜 날아가면 슬래머도 그 벽에서 멈춘다.
+S.GROUND_PREDICT_MS = 2500
 -- 날아가는 방향 (세 공격 공통, client/features/slammer.lua knockDir):
 --   앞뒤 = 플레이어가 보는 방향 기준 슬래머가 앞 반쪽이면 앞, 정확히 옆(90°) 포함 나머지는 뒤.
 --   후보 = 앞 피격이면 플레이어 등 뒤쪽, 뒤 피격이면 정면 쪽. 기준선(아래) ±KNOCK_MAX_DEG 안으로 맞춘다.
