@@ -1376,7 +1376,9 @@ local function doorGate(z, p)
     local d = z:DistTo(p)
     local side = p:testDotSide(z)
     if d > S.DOOR_REACH then return false, "too-far", "none", d, side end
-    if p:isOnFloor() then return false, "floor", "none", d, side end
+    -- 바닥·기상 중이면 그라운드슬램 몫. isOnFloor 는 넘어지는 앞부분(착지 이벤트 전)과 기상 중에 false 라 쓰지 않는다
+    local ps = S.slamStateOf(p)
+    if S.isDown(ps) then return false, ps, "none", d, side end
     local isFront, isBack = side == "FRONT", side == "BEHIND"
     local shove = "none"
     if p:isDoShove() then

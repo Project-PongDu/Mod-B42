@@ -130,7 +130,7 @@ local function chargeTarget(z)
     local d = math.sqrt(dx * dx + dy * dy)
     if d < S.TRIGGER_MIN or d > S.TRIGGER_MAX then return nil end
     if t:getVehicle() then return nil end
-    if pstateOf(t) == "floor" then return nil end   -- 바닥 대상은 그라운드슬램 몫
+    if S.isDown(pstateOf(t)) then return nil end   -- 바닥·기상 중 대상은 그라운드슬램 몫
     -- lineClearCollide 는 막혀 있으면 true (LosUtil.java:191)
     if LosUtil.lineClearCollide(math.floor(z:getX()), math.floor(z:getY()), zz,
                                 math.floor(t:getX()), math.floor(t:getY()), zz, false) then
@@ -191,7 +191,7 @@ local function groundOk(z, t)
     if math.floor(t:getZ()) ~= zz then return nil, "other floor" end
     if t:getVehicle() then return nil, "vehicle" end
     local ps = pstateOf(t)
-    if ps ~= "floor" then return nil, "state " .. tostring(ps) end
+    if not S.isDown(ps) then return nil, "state " .. tostring(ps) end
     local dx, dy = t:getX() - z:getX(), t:getY() - z:getY()
     local d = math.sqrt(dx * dx + dy * dy)
     if d > S.GROUND_TRIGGER_MAX then return nil, string.format("dist %.1f", d) end
@@ -209,7 +209,7 @@ local function groundTarget(z, st, tnow)
     if st.lastTarget and tnow - (st.lastTargetAt or 0) < LAST_TARGET_MS then cands[#cands + 1] = st.lastTarget end
     local near, nearD = nil, S.GROUND_TRIGGER_MAX + 1
     for _, p in ipairs(allPlayers()) do
-        if pstateOf(p) == "floor" then
+        if S.isDown(pstateOf(p)) then
             local d = z:DistTo(p)
             if d < nearD then near, nearD = p, d end
         end

@@ -173,6 +173,12 @@ function S.slamStateOf(p)
     return "standing"
 end
 
+-- 쓰러진 뒤 완전히 일어나 조작이 돌아오기 전까지(floor + getup)는 바닥으로 친다.
+-- 대쉬슬램 대상 제외·그라운드슬램 발동·도어슬램 관문이 쓴다. 명중 확률은 slamStateOf 3단계를 그대로 쓴다.
+function S.isDown(st)
+    return st == "floor" or st == "getup"
+end
+
 -- 단계 길이 (ms). 원본 틱 값(60틱 = 1초)을 그대로 옮겼다.
 S.WARN_MS        = 1500    -- 원본 90틱 (예고 클립 1.5초)
 S.SPRINT_MAX_MS  = 4000    -- 원본 240틱
