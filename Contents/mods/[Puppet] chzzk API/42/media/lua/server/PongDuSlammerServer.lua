@@ -52,6 +52,7 @@ local MAX_DESTROY_PASSES = 32  -- 한 면에 겹친 장애물(바리케이드+�
 
 local _st        = {}   -- [zombie] = { phase, seq, untilMs, cooldownUntil, dx, dy, sx, sy, hit, groundCooldownUntil, ... }
 local _pstate    = {}   -- [IsoPlayer] = { st = "floor"|"getup"|"standing", t }  클라 PState 보고 (MP)
+local step   -- 아래에서 정의 (DoorEnd 처리에서 바로 부른다)
 local LAST_TARGET_MS = 15000   -- 바닐라가 바닥 대상을 버려도(getShouldAttack) 그라운드슬램 대상으로 기억하는 시간
 local GROUND_HIT_GRACE_MS = 1500  -- 그라운드슬램이 끝난 뒤에도 늦게 온 GroundHit·GroundLand 를 받는 시간
 local _byZid     = {}   -- [onlineID] = zombie (MP 보고 매칭용)
@@ -1161,7 +1162,17 @@ S.serverHandler = function(command, player, args, zombieObj)
     end
     if command == "DoorStart" then  -- 소유 클라: 도어슬램 시작. 그동안 대쉬슬램 예고 금지 (S.DOOR_BLOCK_MS)
         st.doorUntil = now() + S.DOOR_BLOCK_MS
+        st.doorSwingAt = now()   -- 이 내려치기가 끝날 때까지(DoorEnd) 그라운드슬램도 시작하지 않는다
         print(LOG .. "door start zid=" .. tostring(zidOf(z)) .. " phase=" .. tostring(st.phase) .. " from=" .. who)
+        return
+    end
+    if command == "DoorEnd" then    -- 소유 클라: 도어슬램 한 번이 끝남 -> 기다리던 그라운드슬램을 바로 검사
+        local held = st.doorSwingAt and (now() - st.doorSwingAt) or -1
+        st.doorSwingAt = nil
+        st.doorWaitLogged = nil
+        print(LOG .. "door end zid=" .. tostring(zidOf(z)) .. " phase=" .. tostring(st.phase) .. " ms=" .. tostring(held)
+            .. " from=" .. who)
+        if st.phase == PH.NONE then step(z, st, now()) end
         return
     end
     if tonumber(args["seq"]) ~= st.seq then
@@ -1282,14 +1293,21 @@ local function scan(tnow)
     _byZid = byZid
 end
 
-local function step(z, st, tnow)
+function step(z, st, tnow)
     local ph = st.phase
     local zt = z:getTarget()
     if zt and instanceof(zt, "IsoPlayer") and not zt:isDead() then st.lastTarget, st.lastTargetAt = zt, tnow end
     if ph == PH.NONE then
         if isDown(z) or z:isCrawling() then return end
         -- 그라운드슬램이 먼저 (바닥 대상은 대쉬슬램 대상에서 빠진다)
-        if tnow >= (st.groundCooldownUntil or 0) then
+        -- 단, 이미 시작한 도어슬램은 끝까지 친다: 내려치는 중이면 DoorEnd 때 다시 검사한다
+        local swinging = st.doorSwingAt ~= nil and tnow - st.doorSwingAt < S.DOOR_SWING_MAX_MS
+        if swinging and tnow >= (st.groundCooldownUntil or 0) then
+            if not st.doorWaitLogged then
+                st.doorWaitLogged = true
+                print(LOG .. "ground waits doorslam zid=" .. tostring(zidOf(z)) .. " swing=" .. tostring(tnow - st.doorSwingAt) .. "ms")
+            end
+        elseif tnow >= (st.groundCooldownUntil or 0) then
             local gt, gd, gwhy = groundTarget(z, st, tnow)
             if gt then
                 local state = S.stateOf(z)

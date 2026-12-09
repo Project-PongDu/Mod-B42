@@ -151,6 +151,9 @@ S.DOOR_HIT_MIN_GAP_MS = 1500    -- 서버: 같은 슬래머의 DoorHit 최소 �
 -- 도어슬램 중 차지 금지 (12-09): 소유 클라가 도어슬램(attack) 진입마다 DoorStart 를 보내면 서버가 이 시간 동안
 --   대쉬슬램 예고를 시작하지 않는다. 그 사이 이미 나간 예고는 소유 클라가 Reject 로 돌려보내고 서버가 취소한다.
 S.DOOR_BLOCK_MS       = 2500    -- 도어슬램 한 번(2.31초) + 여유
+-- 서버: 도어슬램 한 번이 끝날 때까지(소유 클라 DoorStart ~ DoorEnd) 그라운드슬램을 시작하지 않는다.
+--   DoorEnd 를 못 받았을 때 이 시간이 지나면 끝난 것으로 본다.
+S.DOOR_SWING_MAX_MS   = 3000
 
 -- ── 슬램 부상 (그라운드슬램·도어슬램 공통, server/PongDuSlammerServer.lua slamInjury) ──
 S.SLAM_HEALTH = 10              -- 전체 체력에서 깎는 양 (옷이 막으면 없음)

@@ -1381,7 +1381,15 @@ local function doorGate(z, p)
     if d > S.DOOR_REACH then return false, "too-far", "none", d, side end
     local isFront, isBack = side == "FRONT", side == "BEHIND"
     local shove = "none"
-    if p:isDoShove() then
+    -- isDoShove 는 밀치기 입력 때 켜지고 SwipeStatePlayer.exit 에서만 꺼진다. 넘어진·기상 중에 밀치기 키를 눌러
+    --   공격 상태로 못 들어가면 켜진 채 남아, 가만히 서 있어도 정면 타격이 전부 shove-front 로 막힌다(12-09 영상).
+    --   실제로 밀치는 중(SwipeStatePlayer)일 때만 밀치기로 본다.
+    local shoving = p:isDoShove() and p:getCurrentState() == SwipeStatePlayer.instance()
+    if p:isDoShove() and not shoving then
+        print(LOG .. "doorslam stale shove flag player=" .. tostring(p:getUsername())
+            .. " state=" .. tostring(p:getCurrentActionContextStateName()))
+    end
+    if shoving then
         if isFront and not p:isAimAtFloor() then return false, "shove-front", "none", d, side end
         if not isFront and not isBack then shove = "side" end   -- 서버가 75% 굴림
     end
@@ -1438,8 +1446,15 @@ local function eatGuard(z)
     local eb = z:getEatBodyTarget()
     if eb and instanceof(eb, "IsoPlayer") and not eb:isDead() then
         z:setEatBodyTarget(nil, false)
+        -- 바닐라 AttackState.exit 는 먹기 대상을 걸면서 target 을 비운다. 그대로 두면 누운 플레이어 앞에서 멍하니 선다.
+        --   대상을 되돌리고 idle 로 떨어지면 다시 쫓게 한다 (그라운드슬램 쿨타임 중 도어슬램으로 때리러 가야 한다)
+        local retarget = z:getTarget() == nil
+        if retarget then
+            z:setTarget(eb)
+            _pendingChase[z] = { t = getTimestampMs(), from = "eat" }
+        end
         print(LOG .. "eat body cleared zid=" .. tostring(z:getOnlineID()) .. " player=" .. tostring(eb:getUsername())
-            .. " anim=" .. tostring(z:getCurrentActionContextStateName()))
+            .. " anim=" .. tostring(z:getCurrentActionContextStateName()) .. " retarget=" .. tostring(retarget))
     end
 end
 
@@ -1447,7 +1462,17 @@ end
 --   attack -> idle 로 한 번씩 끊기므로 매 내려치기마다 다시 보낸다. 해머링 꼬리 클립·돌진 단계의 attack 은 제외.
 local _doorSent = {}   -- [IsoZombie] = true
 local function doorStartReport(z, state, charging)
-    if state ~= "attack" or charging or _tail[z] then _doorSent[z] = nil return end
+    if state ~= "attack" or charging or _tail[z] then
+        if _doorSent[z] then
+            -- 도어슬램 한 번이 끝났다: 서버가 미뤄둔 그라운드슬램을 이때 검사한다 (그라운드는 시작 중인 도어슬램을 끊지 않는다)
+            local reporter = getSpecificPlayer(0) or getPlayer()
+            S.sendClaim(reporter, "DoorEnd", { ["zid"] = z:getOnlineID() }, z)
+            print(LOG .. "door end sent zid=" .. tostring(z:getOnlineID()) .. " state=" .. tostring(state)
+                .. " charging=" .. tostring(charging))
+        end
+        _doorSent[z] = nil
+        return
+    end
     if _doorSent[z] then return end
     _doorSent[z] = true
     local reporter = getSpecificPlayer(0) or getPlayer()
@@ -1472,8 +1497,19 @@ end
 -- ── 자기 슬램 상태 보고 (모든 클라, 로컬 플레이어) ──────────────────────────────────────
 -- 서버가 그라운드슬램 발동(바닥 상태)·대쉬슬램 제외에 쓴다. 바뀔 때만 보낸다. SP 는 서버가 직접 읽는다.
 local _pst = {}   -- [IsoPlayer] = "floor"|"getup"|"standing"
+-- 슬래머에게 넘어진 뒤 일어나는 중의 isOnFloor 끄기: knockeddown 경로(PlayerKnockedDown.exit)는 setOnFloor(true) 로
+--   일어나기에 넘기고 PlayerGetUpState.exit 에서야 끈다. 그동안 바닐라 getShouldAttack 이 "바닥 + BumpedState 아님"으로
+--   좀비의 target 을 버려(IsoZombie.java:1096) 슬래머가 멈춰 선다. bumped 경로(BumpedState.exit 가 끔)와 맞춘다.
+local GETUP_FLOOR_FIX_MS = 15000
 Events.OnPlayerUpdate.Add(function(p)
     if not p or not p:isLocalPlayer() then return end
+    local ke = _knockEnd[p]
+    if ke and p:isOnFloor() and S.normState(p:getCurrentActionContextStateName()) == "getup"
+        and getTimestampMs() - ke.t < GETUP_FLOOR_FIX_MS then
+        p:setOnFloor(false)
+        print(LOG .. "getup onFloor cleared player=" .. tostring(p:getUsername()) .. " kind=" .. tostring(ke.kind)
+            .. " age=" .. tostring(getTimestampMs() - ke.t))
+    end
     local st = S.slamStateOf(p)
     if _pst[p] == st then return end
     _pst[p] = st
