@@ -863,6 +863,10 @@ S.clientHandler = function(args, zobj)
         if changed then startWarnVocal(e) end
         z:setVariable(S.VAR_PROGRESS, 0)
     end
+    if ph == PH.GROUND then
+        z:setVariable(S.VAR_PROGRESS, 0)   -- 그라운드슬램 클립 재생 위치 (AnimSets/zombie/*/PongDuSlammer_GroundSlam.xml)
+        e.gstate = z:getCurrentActionContextStateName()
+    end
 
     z:setVariable(S.VAR_PHASE, ph)
     if ph == PH.SPRINT then
@@ -951,7 +955,20 @@ Events.OnTick.Add(function()
             end
             -- 돌진 방향은 고정 여부와 상관없이 다시 건다 (원본도 sprint 방향은 항상 재적용)
             if owner and e.ph == PH.SPRINT then faceDir(z, e.fx, e.fy) end
-            if e.ph == PH.GROUND then groundTick(e, owner, policy, tnow) end
+            if e.ph == PH.GROUND then
+                -- 재생 위치를 경과 시간으로 고정: 도중에 상태가 바뀌어 노드가 새로 떠도 같은 프레임에서 이어진다
+                local gp = (tnow - e.t0) / S.GROUND_CLIP_MS
+                if gp > 1 then gp = 1 elseif gp < 0 then gp = 0 end
+                z:setVariable(S.VAR_PROGRESS, gp)
+                local gs = z:getCurrentActionContextStateName()
+                if gs ~= e.gstate then
+                    print(LOG .. "ground state change zid=" .. tostring(e.zid) .. " seq=" .. tostring(e.seq)
+                        .. " " .. tostring(e.gstate) .. " -> " .. tostring(gs)
+                        .. " progress=" .. string.format("%.2f", gp) .. " owner=" .. tostring(owner))
+                    e.gstate = gs
+                end
+                groundTick(e, owner, policy, tnow)
+            end
             if e.ph == PH.WARN then
                 local pr = (tnow - e.t0) / S.WARN_MS
                 if pr > 1 then pr = 1 elseif pr < 0 then pr = 0 end

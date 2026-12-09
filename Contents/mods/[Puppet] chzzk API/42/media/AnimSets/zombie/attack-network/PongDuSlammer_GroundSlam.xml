@@ -6,6 +6,9 @@
      조건 PongDuSlammerPhase=ground 는 서버 단계 방송을 받은 각 클라가 세운다(shared/PongDuSlammer.lua PH.GROUND).
      돌진 노드와 같이 좀비가 어느 상태에 있든 덮도록 상태 폴더마다 깐다:
      attack, attack-network, face-target, idle, lunge, lunge-network, pathfind, thump, walktoward, walktoward-network.
+     재생 위치는 PongDuSlammerProgress(0~1 = 발동부터 경과 / GROUND_CLIP_MS)로 각 클라 Lua 가 정한다.
+     그라운드슬램 도중 좀비 상태가 바뀌면(돌진 뒤 lunge -> attack 등) 새 상태 폴더의 같은 노드가 클립을 처음부터 다시
+     틀어 두 번 뛰었다(12/09 인게임). 시간을 변수로 잡으면 새 노드도 같은 프레임에서 이어진다(AnimationTrack.getTrackTimeToVariable).
      수정 시 같은 이름 파일을 전부 같이 바꿀 것. 클립 길이·착지 프레임을 바꾸면 GROUND_* 상수도 바꿀 것. -->
 <animNode>
 	<m_Name>PongDuSlammer_GroundSlam</m_Name>
@@ -19,6 +22,7 @@
 	<m_SpeedScale>1.00</m_SpeedScale>
 	<m_StopAnimOnExit>true</m_StopAnimOnExit>
 	<m_SyncTrackingEnabled>false</m_SyncTrackingEnabled>
+	<m_TrackTimeToVariable>PongDuSlammerProgress</m_TrackTimeToVariable>
 	<m_Conditions>
 		<m_Name>PongDuSlammerPhase</m_Name>
 		<m_Type>STRING</m_Type>
