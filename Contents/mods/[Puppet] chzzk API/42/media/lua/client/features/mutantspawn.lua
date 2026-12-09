@@ -2993,6 +2993,48 @@ local function outfitKind(zombie, md)
     return PongDuMutantId.kindOf(zombie)
 end
 
+-- ── 종류별 시각·청각 고정 (12-09 사용자 결정, 하드코딩) ─────────────────────────
+-- 좀비의 sight/hearing 은 IsoZombie 필드라 Lua setter·getter 가 없다. DoZombieStats() 가 그때의
+-- 샌드박스 값(ZombieLore.Sight / Hearing)을 읽어 채우므로, 이 좀비에 한해 샌드박스 값을 잠깐 바꾸고
+-- DoZombieStats 를 부른 뒤 되돌린다 (server.lua spawnZombies 의 고능력 소환과 같은 방식).
+-- 좀비 AI 는 소유 클라가 돌리므로 각 클라의 적용기에서 한다. 샌드박스 변경은 이 클라 로컬이고 바로 되돌린다.
+-- 값: 시각 1 매의 눈 / 2 보통 / 3 잘 안 보임, 청각 1 귀신같이 / 2 보통 / 3 잘 안 들림. 없는 칸 = 서버 설정.
+-- 인지(문 열기)는 고정하지 않는다. 기억·근력은 엔진이 좀비 생성 때 한 번만 정해(-1 일 때만) 여기서 못 바꾼다.
+-- 엔진이 DoZombieStats 를 다시 부르면(재사용·기어가기 전환·비활성 전환) 서버 설정으로 돌아간다.
+--   재사용은 PuppetMutantInit 이 풀려 다시 적용되고, 로치는 기어가기로 바뀐 뒤(updateRoach) 적용한다.
+--   getter 가 없어 풀렸는지 감시할 수 없고, DoZombieStats 가 걸음 모양을 다시 뽑아 주기 재적용은 하지 않는다.
+local SENSES = {
+    banshee = { sight = 3, hearing = 1 },   -- 잘 안 보임 / 귀신같이 들림
+    roach   = { sight = 2, hearing = 2 },   -- 보통 / 보통
+    tracer  = { sight = 1, hearing = 1 },   -- 매의 눈 / 귀신같이 들림
+    brute   = { sight = 2, hearing = 1 },   -- 보통 / 귀신같이 들림
+    slammer = { sight = 1, hearing = 2 },   -- 매의 눈 / 보통
+}
+local VAR_SENSES = "PuppetSensesInit"
+
+local function applySensesOnce(zombie, kind)
+    if zombie:getVariableBoolean(VAR_SENSES) then return end
+    local s = SENSES[kind]
+    if not s then
+        zombie:setVariable(VAR_SENSES, true)
+        return
+    end
+    if kind == "roach" and not zombie:isCrawling() then return end   -- toggleCrawling 의 DoZombieStats 뒤에
+    local so = getSandboxOptions()
+    local oSight = so:getOptionByName("ZombieLore.Sight"):getValue()
+    local oHear  = so:getOptionByName("ZombieLore.Hearing"):getValue()
+    if s.sight then so:set("ZombieLore.Sight", s.sight) end
+    if s.hearing then so:set("ZombieLore.Hearing", s.hearing) end
+    local ok, err = pcall(function() zombie:DoZombieStats() end)
+    so:set("ZombieLore.Sight", oSight)
+    so:set("ZombieLore.Hearing", oHear)
+    zombie:setVariable(VAR_SENSES, true)
+    print("[PuppetMutant] senses kind=" .. tostring(kind) .. " sight=" .. tostring(s.sight or ("server:" .. oSight))
+        .. " hearing=" .. tostring(s.hearing or ("server:" .. oHear)) .. " ok=" .. tostring(ok)
+        .. (ok and "" or (" err=" .. tostring(err))) .. " zid=" .. tostring(zombie:getOnlineID())
+        .. " walk=" .. tostring(zombie:getWalkType()) .. " speedType=" .. tostring(zombie:getSpeedType()))
+end
+
 local function applyMutant(zombie)
     local md = zombie:getModData()
     local curZid = zombie:getOnlineID()
@@ -3032,6 +3074,7 @@ local function applyMutant(zombie)
     guardStats(zombie, kind)                           -- 최후 방어선(사후 복구)
     if not zombie:getVariableBoolean("PuppetMutantInit") then
         initMutant(zombie, kind)
+        zombie:setVariable(VAR_SENSES, false)          -- (재)초기화 뒤 시각·청각 다시 고정
         -- 재적용은 initMutant의 초기 체력(샌드박스 설정값)을 다시 씌우므로,
         -- 그동안 입은 전투 피해가 회복돼버린다. 마지막 정상 스냅샷이 더 낮으면
         -- 그 값으로 되돌려 피해를 보존한다(최초 초기화 시엔 스냅샷이 없다).
@@ -3062,6 +3105,7 @@ local function applyMutant(zombie)
     elseif kind == "slammer" then
         updateSlammerThump(zombie)
     end
+    applySensesOnce(zombie, kind)                      -- 종류별 갱신(로치 기어가기 전환) 뒤에
 end
 Events.OnZombieUpdate.Add(applyMutant)
 
