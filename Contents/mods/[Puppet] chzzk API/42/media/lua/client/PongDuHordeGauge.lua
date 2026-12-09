@@ -29,6 +29,11 @@ local CFG_FILE   = "PongDuHordeGauge.ini"
 local TEX_BIO    = "media/ui/PongDuHordeGauge_Biohazard.png"
 local TEX_WARN   = "media/ui/PongDuHordeGauge_Warn.png"
 local TEX_RESET  = "media/ui/PongDuHordeGauge_Reset.png"
+-- 무들용 검정 테두리. 생물재해 아이콘(128px)을 반지름 5px 로 부드럽게 부풀린
+-- 실루엣이고, 캔버스는 사방 16px 여백을 더한 160px 이다(아이콘과 중심이 같다).
+local TEX_BIO_OUTLINE = "media/ui/PongDuHordeGauge_BiohazardOutline.png"
+local OUTLINE_SRC     = 128   -- 테두리 텍스처 안의 아이콘 원본 크기
+local OUTLINE_PAD     = 16    -- 테두리 텍스처의 사방 여백
 
 -- 아래 치수는 전부 배율 1 기준(px).
 local BASE_W     = 250     -- 최소 폭. 제목·상태 문구가 길면 더 넓어진다.
@@ -53,11 +58,15 @@ local MINI_GAP   = 6       -- 최소화 버튼과 초기화 버튼 사이
 -- 퐁듀 인디케이터 우선순위(작을수록 위): 5 = 위험도(최소화) 10 = 호드 나이트
 -- 20 = 블러드문 30 = 강령술. 게이지가 원래 무들 열 위에 있었으므로 맨 위로 둔다.
 local MOODLE_PRIORITY  = 5
-local MOODLE_FALLBACK  = 32     -- 배경 텍스처를 못 읽었을 때만 쓰는 크기
-local MOODLE_ICON_FILL = 0.80   -- 배경 대비 아이콘 비율
--- 무들 배경(연어색)과 초록 아이콘의 밝기가 비슷해 묻히므로, 아이콘을 검정으로
--- 사방 8방향에 한 번씩 밀어 그려 테두리를 만든다. 두께는 32px 기준 1px.
-local MOODLE_OUTLINE   = 1
+local MOODLE_FALLBACK  = 32     -- 패널 생성 시 초기값(첫 sync 에서 슬롯 크기로 바뀜)
+-- 슬롯 대비 아이콘 비율. 128px PNG 의 그림이 캔버스의 94% 라, 0.8 이면 그림이
+-- 슬롯의 약 75% 로 바닐라 무들 아이콘(64px 슬롯에 48px)과 비슷해진다.
+local MOODLE_ICON_FILL = 0.80
+-- 아이콘 크기를 8 의 배수로 맞춘다. 테두리 텍스처 여백(16/128 = 1/8)이 정수
+-- 픽셀이 돼야 테두리도 번지지 않고 아이콘과 정확히 같은 중심에 놓인다.
+local MOODLE_ICON_STEP = 8
+-- 무들 배경색과 초록 아이콘의 밝기가 비슷해 묻히므로, 아이콘 밑에 미리 만든
+-- 검정 테두리 텍스처(TEX_BIO_OUTLINE)를 깐다.
 
 local COL_LOW  = { 0.35, 0.80, 0.38 }
 local COL_MID  = { 0.96, 0.80, 0.20 }
@@ -200,9 +209,10 @@ function Gauge:new()
     o.pressReset = false
     o.pressMini  = false
     o.changed    = false   -- 이번 드래그에서 위치·배율이 실제로 바뀌었는가
-    o.texBio   = getTexture(TEX_BIO)
-    o.texWarn  = getTexture(TEX_WARN)
-    o.texReset = getTexture(TEX_RESET)
+    -- 밉맵을 켜서 불러와 배율을 줄여도 아이콘 가장자리가 계단지지 않게 한다.
+    o.texBio   = moodleStack.loadTex(TEX_BIO)
+    o.texWarn  = moodleStack.loadTex(TEX_WARN)
+    o.texReset = moodleStack.loadTex(TEX_RESET)
     if not o.texBio or not o.texWarn or not o.texReset then
         glog("texture missing bio=" .. tostring(o.texBio ~= nil)
             .. " warn=" .. tostring(o.texWarn ~= nil)
@@ -466,8 +476,9 @@ function Gauge:onMouseUpOutside(x, y)
 end
 
 -- ── 최소화 무들 ──────────────────────────────────────────────────────────────
--- 호드나이트(features/hordenight.lua) 인디케이터와 같은 방식: 바닐라 Bad 배경
--- 위에 아이콘을 겹쳐 그리고, 위치·크기·표시 여부는 moodleStack.sync() 가 맞춘다.
+-- 호드나이트(features/hordenight.lua) 인디케이터와 같은 방식: B42 무들 배경(Bad
+-- 색)·테두리 위에 아이콘을 겹쳐 그리고, 위치·크기·표시 여부는 moodleStack.sync()
+-- 가 맞춘다.
 local _osc = moodleStack.newOscillator()
 
 -- 배경 심각도: 초록 구간 1, 노랑 2, 빨강 3, 호드나이트 진행 중 4.
@@ -494,52 +505,45 @@ function DangerMoodle:new()
     self.__index = self
     o:noBackground()
     o.pressed = false
-    o.texBio = getTexture(TEX_BIO)
-    o.bkg = {}
-    for i = 1, #moodleStack.BKG_BAD do
-        o.bkg[i] = getTexture(moodleStack.BKG_BAD[i])
-    end
-    if not o.texBio or not o.bkg[1] then
+    o.texBio     = moodleStack.loadTex(TEX_BIO)
+    o.texOutline = moodleStack.loadTex(TEX_BIO_OUTLINE)
+    if not o.texBio or not o.texOutline then
         glog("moodle texture missing bio=" .. tostring(o.texBio ~= nil)
-            .. " bkg=" .. tostring(o.bkg[1] ~= nil))
+            .. " outline=" .. tostring(o.texOutline ~= nil))
     end
     return o
 end
 
 function DangerMoodle:iconSize()
-    local t = self.bkg[moodleLevel(clampedDanger())]
-    if t then
-        local w, h = t:getWidth(), t:getHeight()
-        if w and h and w > 0 and h > 0 then return w, h end
-    end
-    return MOODLE_FALLBACK, MOODLE_FALLBACK
+    return moodleStack.slotSize()
+end
+
+-- 아이콘 칸: 슬롯 정중앙, 한 변은 MOODLE_ICON_STEP 의 배수. 슬롯 크기(32~126)는
+-- 모두 짝수라 남는 폭이 짝수가 되어 좌우·상하 여백이 정확히 같다.
+-- 반환: x, y, 한 변
+local function bioRect(x, w, h)
+    local side = w
+    if h < side then side = h end
+    local s = math.floor(side * MOODLE_ICON_FILL / MOODLE_ICON_STEP + 0.5) * MOODLE_ICON_STEP
+    if s < MOODLE_ICON_STEP then s = MOODLE_ICON_STEP end
+    if (side - s) % 2 ~= 0 then s = s - 1 end
+    return x + math.floor((w - s) / 2), math.floor((h - s) / 2), s
 end
 
 function DangerMoodle:render()
-    local ox = _osc:offset()
-    local w, h = self:iconSize()
     local pct = clampedDanger()
-    local bkg = self.bkg[moodleLevel(pct)]
-    if bkg then
-        self:drawTexture(bkg, ox, 0, 1)
-    end
-    -- 생물재해 PNG 는 128px 흰색이라 배경 크기에 맞춰 줄이고 구간 색으로 물들인다
-    -- (게이지 패널 좌상단 아이콘과 같은 색). 먼저 검정 테두리를 깐다.
+    local ox, w, h = moodleStack.drawSlot(self, _osc:offset(), moodleLevel(pct))
+    -- 생물재해 PNG 는 128px 흰색이라 슬롯 크기에 맞춰 줄이고 구간 색으로 물들인다
+    -- (게이지 패널 좌상단 아이콘과 같은 색). 먼저 검정 테두리 텍스처를 깐다.
     if self.texBio then
         local col = bandColor(pct)
-        local iw = w * MOODLE_ICON_FILL
-        local ih = h * MOODLE_ICON_FILL
-        local ix = ox + (w - iw) / 2
-        local iy = (h - ih) / 2
-        local o = math.max(1, math.floor(MOODLE_OUTLINE * w / 32 + 0.5))
-        for dx = -o, o, o do
-            for dy = -o, o, o do
-                if dx ~= 0 or dy ~= 0 then
-                    self:drawTextureScaled(self.texBio, ix + dx, iy + dy, iw, ih, 1, 0, 0, 0)
-                end
-            end
+        local ix, iy, s = bioRect(ox, w, h)
+        if self.texOutline then
+            local op = OUTLINE_PAD * s / OUTLINE_SRC
+            local side = s + op * 2
+            self:drawTextureScaled(self.texOutline, ix - op, iy - op, side, side, 1, 0, 0, 0)
         end
-        self:drawTextureScaled(self.texBio, ix, iy, iw, ih, 1, col[1], col[2], col[3])
+        self:drawTextureScaled(self.texBio, ix, iy, s, s, 1, col[1], col[2], col[3])
     end
     if self:isMouseOver() then
         moodleStack.drawTooltip(self,
