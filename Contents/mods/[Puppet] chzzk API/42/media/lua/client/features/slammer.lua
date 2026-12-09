@@ -1264,10 +1264,14 @@ end
 Events.OnTick.Add(tailTick)
 
 -- 기합 (모든 클라): 해머링 클립은 thump 진입 순간 0프레임부터 돌므로, 같은 시계로 내려칠 때마다 기합을 낸다.
+--   [12-09] 도어슬램(attack 상태, AnimSets/zombie/attack/PongDuSlammer_DoorSlam.xml)도 같은 ZAttack 클립·속도라
+--   같은 시계로 낸다. attack 은 내려칠 때마다 ZombieBiteDone 으로 idle 로 끊겨 다음 공격에서 시계가 다시 시작한다.
+--   해머링 꼬리 클립(_tail, attack 폴더에도 깔림)이 도는 동안의 attack 은 도어슬램이 아니라 제외한다.
+--   기합은 타격 판정 전에 나므로 헛스윙에도 난다.
 --   첫 기합 = 진입 + S.THUMP_HIT_MS - S.THUMP_SHOUT_LEAD_MS (소리 최대가 주먹이 닿는 순간), 이후 S.THUMP_PERIOD_MS 마다.
 --   비소유 클라도 자기 화면의 thump 상태(소유 클라 상태를 따라감)에서 클립이 시작되므로 자기 시계로 맞춘다.
 --   돌진 단계 중 thump 는 해머링이 아니므로 내지 않는다. 바닐라 좀비 울음은 그 순간 끈다(warn 예고음과 같은 방식).
-local _shout = {}   -- [IsoZombie] = { t0, nextMs, n }
+local _shout = {}   -- [IsoZombie] = { t0, nextMs, n, state }
 
 function S.clientThumpShoutUpdate(z)
     if z:isDead() then _shout[z] = nil return end
@@ -1275,10 +1279,12 @@ function S.clientThumpShoutUpdate(z)
     local state = S.normState(z:getCurrentActionContextStateName())
     local ph = z:getVariableString(S.VAR_PHASE)
     local charging = ph ~= nil and ph ~= "" and ph ~= PH.NONE
-    if state ~= "thump" or charging then _shout[z] = nil return end
+    local door = state == "attack" and not _tail[z]
+    if (state ~= "thump" and not door) or charging then _shout[z] = nil return end
     local s = _shout[z]
+    if s and s.state ~= state then s = nil end   -- thump <-> attack 로 바로 넘어가면 새 클립이라 시계를 다시 잡는다
     if not s then
-        _shout[z] = { t0 = tnow, nextMs = tnow + S.THUMP_HIT_MS - S.THUMP_SHOUT_LEAD_MS, n = 0 }
+        _shout[z] = { t0 = tnow, nextMs = tnow + S.THUMP_HIT_MS - S.THUMP_SHOUT_LEAD_MS, n = 0, state = state }
         return
     end
     if tnow < s.nextMs then return end
@@ -1287,7 +1293,7 @@ function S.clientThumpShoutUpdate(z)
     if s.nextMs <= tnow then s.nextMs = tnow + S.THUMP_PERIOD_MS end
     muteVanillaVocal(z)
     local ok, h = pcall(function() return z:getEmitter():playVocals(S.THUMP_SHOUT_SOUND) end)
-    print(LOG .. "thump shout zid=" .. tostring(z:getOnlineID()) .. " n=" .. s.n .. " at=" .. tostring(tnow - s.t0)
+    print(LOG .. "thump shout zid=" .. tostring(z:getOnlineID()) .. " src=" .. (door and "door" or "thump") .. " n=" .. s.n .. " at=" .. tostring(tnow - s.t0)
         .. "ms owner=" .. tostring(isOwner(z)) .. " ok=" .. tostring(ok) .. " h=" .. tostring(h))
 end
 

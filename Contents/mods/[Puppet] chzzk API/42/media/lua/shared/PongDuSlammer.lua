@@ -201,6 +201,7 @@ S.VAR_THUMP         = "PongDuSlammerThump"
 S.THUMP_PERIOD_MS   = 3000     -- 클립 2.40초 / 노드 m_SpeedScale 0.80
 S.THUMP_HIT_PC      = 0.57     -- 노드 ThumpFrame (양 주먹이 문에 닿는 프레임 41/72)
 -- 기합: 모든 클라가 내려칠 때마다 슬래머 목소리 채널로 낸다(client/features/slammer.lua clientThumpShoutUpdate).
+--   해머링(thump)과 도어슬램(attack, 12-09) 둘 다. 같은 클립·속도라 같은 타이밍이다.
 --   소리(sound/PongDuSlammer_ThumpShout.ogg, 0.90초)는 바닐라 남자 기합 JL_MalePlayer_MeleeHeavySlow_06 을
 --   warn 포효의 거친 성대로 교차 합성하고 낮춘 것. 최대 음량이 0.15초에 오므로 주먹이 닿기 THUMP_SHOUT_LEAD_MS 전에 시작한다.
 S.THUMP_SHOUT_SOUND   = "PongDuSlammer_ThumpShout"
