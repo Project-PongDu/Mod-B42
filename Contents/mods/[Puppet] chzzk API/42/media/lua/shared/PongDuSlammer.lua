@@ -16,7 +16,7 @@
 --   확률 굴림은 전부 서버. 클라는 보고하고(관문·착지 위치·자기 상태), 서버가 재검사 후 넘어뜨림(Knock)을 방송한다.
 --   기획: 프로젝트 문서 퐁듀_슬래머_쓰러진플레이어공격_바닐라판정_20261208.md
 --   붙어 있어도 돌진한다(TRIGGER_MIN 0, 원본 레커와 같음).
---   돌진 거리 10칸은 소유 클라가 자기 쪽 위치로 잰다(서버 위치는 소유 클라 패킷이라 늦게 따라온다.
+--   돌진 거리 12칸은 소유 클라가 자기 쪽 위치로 잰다(서버 위치는 소유 클라 패킷이라 늦게 따라온다.
 --   서버만 재면 실측 18~26칸을 가서야 멈췄다). 소유 클라가 Arrive 를 보내고 바로 회복으로 넘어간다.
 --
 -- [원본 레커(The Mutants, PZM_Wrecker_*)와의 관계]
@@ -24,7 +24,7 @@
 --   anims_X 는 common/media/anims_X 가 없으면 Zombie·Bob·Kate 같은 메시 폴더만 읽힌다(ModelManager.java:1838~1865),
 --   sound/PongDuSlammer_ChargeWarn.ogg), 시간·거리·방향·파괴·취소 규칙도 원본 값을 따른다.
 --   원본과 다른 점은 요청으로 바꾼 것뿐이다: 랜덤 외형(원본 남자 고정),
---   피해(원본 차량충돌 공식 -> 전체 체력 20 + 부위 부상), 체력 샌드박스, 돌진 거리 10칸 상한,
+--   피해(원본 차량충돌 공식 -> 전체 체력 20 + 부위 부상), 체력 샌드박스, 돌진 거리 12칸 상한, 발동 거리 8칸(원본 5),
 --   돌진 속도 2배(m_SpeedScale 1.40 -> 2.80), 맞은 플레이어 넘어짐 클립, 돌진 후 헛공격 방지(client/features/slammer.lua resumeVanilla).
 --
 -- [바닐라 상태와의 공존] (원본 PZM_ActionStateAdapter 와 같은 방식)
@@ -162,10 +162,10 @@ S.CANCEL_RETRY_MS = 1000   -- 원본 60틱. 돌진이 중간에 취소되면 이
 
 -- 발동 거리 (칸). 붙어 있어도 돌진한다 (원본 TRIGGER_MIN_DISTANCE = 0).
 S.TRIGGER_MIN = 0
-S.TRIGGER_MAX = 5
+S.TRIGGER_MAX = 8       -- 12-09 사용자 지시: 5 -> 8
 
 -- 돌진 수치 (하드코딩)
-S.CHARGE_DISTANCE = 10    -- 한 번 돌진의 최대 거리 (칸). 원본은 검사 안 함. 소유 클라가 재서 Arrive 로 알린다
+S.CHARGE_DISTANCE = 12    -- 한 번 돌진의 최대 거리 (칸). 12-09 사용자 지시: 10 -> 12. 원본은 검사 안 함. 소유 클라가 재서 Arrive 로 알린다
 S.HIT_DAMAGE      = 20    -- 전체 체력(100) 기준으로 깎는 양
 -- 차량 충돌: 바닐라 BaseVehicle:crash(amount, front) 에 넘기는 값. 바닐라는 amount / CarDamageOnImpact 배율
 -- (기본 1.3)을 부품 피해로 쓴다 -> 80 이면 앞 범퍼 쪽 부품(후드·앞유리·엔진 등)이 한 번에 약 60 깎인다.
@@ -288,7 +288,7 @@ function S.sendPhase(args, zombie)
     end
 end
 
--- 클라 -> 서버: 명중(Hit)·충돌(Crash)·10칸 도달(Arrive)·해머링 타격(ThumpHit)·도어슬램 타격(DoorHit)·
+-- 클라 -> 서버: 명중(Hit)·충돌(Crash)·돌진 거리 도달(Arrive)·해머링 타격(ThumpHit)·도어슬램 타격(DoorHit)·
 --   그라운드슬램 착지 명중(GroundHit)·착지 파괴(GroundLand)·자기 슬램 상태(PState) 보고. args = { zid, seq, ... }
 -- 서버 -> 모든 클라: 이 플레이어가 맞아 넘어진다. args = { pid, src = charge|door|ground, zid, bx, by }
 --   맞은 클라는 직접 넘어지고(대쉬슬램은 이미 넘어졌으므로 무시), 다른 클라는 피격 클립 변수만 세운다.

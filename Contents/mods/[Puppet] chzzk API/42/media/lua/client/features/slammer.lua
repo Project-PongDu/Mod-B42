@@ -571,7 +571,7 @@ local function checkCrash(e, tnow)
     }, z)
 end
 
--- 10칸 도달 (소유 클라): 서버에 알리고 바로 회복으로 넘어간다. 서버 recovery 통지가 오면 같은 단계라 그대로 잇는다.
+-- 돌진 거리(S.CHARGE_DISTANCE) 도달 (소유 클라): 서버에 알리고 바로 회복으로 넘어간다. 서버 recovery 통지가 오면 같은 단계라 그대로 잇는다.
 local function checkArrive(e, tnow)
     if e.arriveSent or not e.sx then return end
     local z = e.z
