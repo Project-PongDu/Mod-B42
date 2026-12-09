@@ -49,7 +49,39 @@ module Base
         }
     }
 
-    /* Slammer ground slam impact: ElevenLabs SFX (giant monster jump landing). Mono 3.9 s, impact at 0.65 s (PongDuSlammer.lua GROUND_SOUND_LEAD_MS), peak -4 dB */
+    /* Slammer ground slam wind-up "hup": vanilla JL_MalePlayer_ExerciseGrunts_15 processed like ThumpShout (cross-synth with charge-warn roar). 0.79 s, peak at 0.41 s, peak -6 dB . 12-09: volume 0.75 (-2.5 dB) so it sits just under ThumpShout */
+    sound PongDuSlammer_GroundHup
+    {
+        category = Zombie,
+        is3D = true,
+        maxInstancesPerEmitter = 1,
+
+        clip
+        {
+            file = media/sound/PongDuSlammer_GroundHup.ogg,
+            volume = 0.75,
+            distanceMin = 2,
+            distanceMax = 80,
+        }
+    }
+
+    /* Slammer ground slam exhale "cha": vanilla JL_MalePlayer_MeleeStandardHit_13 processed like ThumpShout. 0.31 s, peak at 0.12 s, peak -6 dB . 12-09: volume 0.85 (-1.4 dB) so it sits just under ThumpShout */
+    sound PongDuSlammer_GroundCha
+    {
+        category = Zombie,
+        is3D = true,
+        maxInstancesPerEmitter = 1,
+
+        clip
+        {
+            file = media/sound/PongDuSlammer_GroundCha.ogg,
+            volume = 0.85,
+            distanceMin = 2,
+            distanceMax = 80,
+        }
+    }
+
+    /* Slammer ground slam impact: ElevenLabs SFX (giant monster jump landing). Mono 3.9 s, impact at 0.65 s (PongDuSlammer.lua GROUND_SOUND_LEAD_MS), peak -4 dB . 12-09: volume 0.8 (80 %, -1.9 dB) */
     sound PongDuSlammer_GroundSlam
     {
         category = Zombie,
@@ -59,7 +91,7 @@ module Base
         clip
         {
             file = media/sound/PongDuSlammer_GroundSlam.ogg,
-            volume = 1.0,
+            volume = 0.8,
             distanceMin = 2,
             distanceMax = 80,
         }

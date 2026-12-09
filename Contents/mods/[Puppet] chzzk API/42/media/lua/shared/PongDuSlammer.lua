@@ -115,6 +115,12 @@ S.GROUND_HIT_CHANCE  = { floor = 100, getup = 70, standing = 30 }
 --   파일을 바꾸면 LEAD 도 새 파일의 충격 위치로 바꿀 것.
 S.GROUND_SOUND         = "PongDuSlammer_GroundSlam"
 S.GROUND_SOUND_LEAD_MS = 650
+-- 기합 (12-09): 해머링 기합과 같은 방식(바닐라 JL 성우 음성 x warn 포효 교차 합성)으로 만든 두 소리. 좀비 목소리 채널(playVocals).
+--   흡(sound/PongDuSlammer_GroundHup.ogg, 0.79초, 최대 0.41초): 발동 순간 낸다 -> 도약(프레임 16 = 0.53초) 직전에 가장 커진다.
+--   챠(sound/PongDuSlammer_GroundCha.ogg, 0.31초, 최대 0.12초): GROUND_CHA_AT_MS 에 낸다 -> 착지(1.70초) 0.05초 전에 가장 커진다.
+S.GROUND_HUP_SOUND = "PongDuSlammer_GroundHup"
+S.GROUND_CHA_SOUND = "PongDuSlammer_GroundCha"
+S.GROUND_CHA_AT_MS = 1530
 S.GROUND_START_STATES = { walktoward = true, lunge = true, idle = true, ["face-target"] = true, attack = true,
                           pathfind = true }
 -- 원본 전진 곡선 (프레임 0~111, 칸). 착지 51 = 0.825

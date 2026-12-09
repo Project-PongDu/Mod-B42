@@ -665,7 +665,7 @@ end
 local function groundStart(e)
     local z = e.z
     e.gland, e.gpushed, e.gfrac, e.gblocked = false, 0, 0, false
-    e.gsnd, e.gsndH = false, nil
+    e.gsnd, e.gsndH, e.gcha = false, nil, false
     local t = warnTarget(e)
     local d, ux, uy = nil, nil, nil
     local aim = "now"
@@ -809,6 +809,19 @@ local function groundLand(e, owner)
     end
 end
 
+-- 그라운드슬램 기합 흡·챠 (모든 클라): 좀비 목소리 채널. 그동안 바닐라 좀비 울음은 끈다(warn 예고음과 같은 방식).
+--   단계가 바뀌거나 끝나면 clientHandler·finish 의 stopVocal 이 같이 멈춘다.
+local function groundVocal(e, name, tag, tnow)
+    local z = e.z
+    stopVocal(e)
+    e.muteVanilla = true
+    muteVanillaVocal(z)
+    local ok, h = pcall(function() return z:getEmitter():playVocals(name) end)
+    if ok and h ~= nil and h ~= 0 then e.vocal = h end
+    print(LOG .. "ground vocal " .. tag .. " zid=" .. tostring(e.zid) .. " seq=" .. tostring(e.seq)
+        .. " at=" .. tostring(tnow - e.t0) .. "ms owner=" .. tostring(isOwner(z)) .. " ok=" .. tostring(ok) .. " h=" .. tostring(h))
+end
+
 -- 내려찍는 소리 (모든 클라): 충격이 착지 순간에 오도록 S.GROUND_SOUND_LEAD_MS 먼저 낸다
 local function groundSound(e, tnow)
     e.gsnd = true
@@ -822,6 +835,10 @@ end
 local function groundTick(e, owner, policy, tnow)
     if owner and policy == "hold" then groundPush(e, tnow) end
     if not e.gsnd and tnow - e.t0 >= S.GROUND_LAND_MS - S.GROUND_SOUND_LEAD_MS then groundSound(e, tnow) end
+    if not e.gcha and tnow - e.t0 >= S.GROUND_CHA_AT_MS then
+        e.gcha = true
+        groundVocal(e, S.GROUND_CHA_SOUND, "cha", tnow)
+    end
     if not e.gland and tnow - e.t0 >= S.GROUND_LAND_MS then
         e.gland = true
         if owner and policy == "hold" then groundPush(e, tnow) end   -- 착지 순간 마지막 구간
@@ -909,6 +926,7 @@ S.clientHandler = function(args, zobj)
         e.fx, e.fy = f:getX(), f:getY()   -- 들어올 때 방향 유지 (LOCK_ON_ENTER)
     elseif ph == PH.GROUND then
         groundStart(e)
+        if changed then groundVocal(e, S.GROUND_HUP_SOUND, "hup", e.t0) end
     end
 end
 
