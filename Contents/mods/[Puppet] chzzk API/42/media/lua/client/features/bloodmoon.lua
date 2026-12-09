@@ -260,7 +260,6 @@ local SLOT_PRIORITY = 20
 
 local TEX_PATH          = "media/ui/Moodle_BloodMoon.png"
 local IND_SIZE_FALLBACK = 32   -- 텍스처 로드 실패 시에만 쓰는 값
-local BKG_PATHS         = moodleStack.BKG_BAD
 
 -- 남은 인게임 분. 서버 시계와 클라 시계를 비교하지 않고 "받은 시점 + 잔여"만
 -- 쓰므로 시계 오차 영향이 없다. 현실 ms 가 아니라 게임 시간을 쓰는 이유는
@@ -301,24 +300,13 @@ function BloodMoonIndicator:new()
     setmetatable(o, self)
     self.__index = self
     o:noBackground()
-    o.tex = getTexture(TEX_PATH)
-    o.bkg = {}
-    for i = 1, #BKG_PATHS do
-        o.bkg[i] = getTexture(BKG_PATHS[i])
-    end
+    o.tex = moodleStack.loadTex(TEX_PATH)
     return o
 end
 
--- 현재 프레임에 쓸 아이콘 크기. 바닐라 MoodlesUI 는 UIElement.DrawTexture 로
--- "텍스처 네이티브 크기"에 그리므로(UIElement.java:282) 상수로 박지 않고 매
--- 프레임 텍스처에서 읽는다. 텍스처팩 모드가 무들 아트를 바꿔도 자동 추종.
+-- 현재 프레임에 쓸 슬롯 크기 = 게임 옵션의 무들 크기(바닐라 배경 텍스처 크기).
 function BloodMoonIndicator:iconSize()
-    local t = (self.bkg and self.bkg[bkgLevel()]) or self.tex
-    if t then
-        local w, h = t:getWidth(), t:getHeight()
-        if w and h and w > 0 and h > 0 then return w, h end
-    end
-    return IND_SIZE_FALLBACK, IND_SIZE_FALLBACK
+    return moodleStack.slotSize()
 end
 
 local function fmtGameMinutes(totalMin)
@@ -335,18 +323,12 @@ end
 function BloodMoonIndicator:render()
     -- 바닐라와 동일하게 흔들림은 요소 위치가 아니라 "그리는 좌표"에만 먹인다
     -- (MoodlesUI.render 의 float1 과 같은 역할). 툴팁은 흔들지 않는다.
-    local ox = _osc:offset()
-
-    local bkg = self.bkg and self.bkg[bkgLevel()]
-    if bkg then
-        self:drawTexture(bkg, ox, 0, 1)
-    end
+    local ox, w, h = moodleStack.drawSlot(self, _osc:offset(), bkgLevel())
     if self.tex then
-        self:drawTexture(self.tex, ox, 0, 1)
+        moodleStack.drawIcon(self, self.tex, ox, w, h, 1)
     else
         -- 아이콘 에셋 미배치 폴백. 배경만 뜨면 무슨 무들인지 알 수 없으므로
         -- 최소한 식별 가능한 글자를 얹는다.
-        local w, h = self:iconSize()
         local col = colorMap.get("blood_moon")
         textOutline.drawCentre(self, "BM", w / 2 + ox, h / 2 - 8,
             col[1], col[2], col[3], 1, UIFont.Small)

@@ -6,8 +6,8 @@
 --    1) UIManager.getMoodleUI(0) 으로 무들박스 Java 객체를 잡는다
 --       (MoodlesUI/UIManager 둘 다 LuaManager.java:1494,1508 에서 노출됨.
 --        setX/setY 는 double 인자, getX/getY 는 Double 반환이라 Kahlua 안전)
---    2) 등록된 인디케이터 수 x MoodleDistY(36) 만큼 무들박스 전체를 아래로
---       민다 -> 바닐라 무들 전부가 그만큼 밀려난다
+--    2) 등록된 인디케이터 수 x 슬롯 간격(B42: 10 + 무들 크기) 만큼 무들박스
+--       전체를 아래로 민다 -> 바닐라 무들 전부가 그만큼 밀려난다
 --    3) 그렇게 비워진 위쪽 슬롯들을 우선순위 순으로 나눠 갖는다
 --       -> 결과적으로 퐁듀 인디케이터가 항상 바닐라 무들보다 위에 온다
 --  무들끼리의 압축/슬라이드 애니메이션은 MoodlesUI 내부(MoodleSlotsPos)에서
@@ -32,16 +32,141 @@
 
 local _a = {}
 
-local MOODLE_DIST_Y = 36    -- MoodlesUI.MoodleDistY (private 필드라 값만 복제)
 local SLIDE_LERP    = 0.15  -- MoodlesUI.update() 의 슬롯 보간 계수와 동일
 local SLIDE_SNAP    = 0.8   -- 같은 함수의 스냅 임계값
 local SLIDE_IN_FROM = 500   -- 신규 무들이 아래에서 올라오는 거리(바닐라와 동일)
 
-_a.DIST_Y = MOODLE_DIST_Y
+local function slog(msg)
+    print("[PongDu][MoodleStack] " .. msg)
+end
+
+-- ── B42 무들 크기·텍스처 ────────────────────────────────────────────────────
+-- B42 MoodlesUI 는 게임 옵션 "무들 크기"로 32/48/64/80/96/128 중 하나를 고르고,
+-- media/ui/Moodles/<크기>/ 의 배경(_Moodles_BGsolid)·테두리(_Moodles_BGoutline)·
+-- 아이콘을 그 크기 그대로 그린다(MoodlesUI.getTextureSizeForOption,
+-- MoodleTextureSet). 슬롯 간격은 10 + 크기(MoodlesUI.update 의 moodleDistY).
+-- 옵션 7 은 "글꼴 크기를 따름". 128 폴더의 PNG 는 실제로 126px 이지만 슬롯
+-- 간격 계산에는 옵션 크기(128)를 쓰는 것까지 바닐라와 같다.
+local SIZES      = { 32, 48, 64, 80, 96, 128 }
+local DIST_PAD   = 10
+local GRAY       = 0.5      -- zombie.core.Color.gray
+local FLAG_MIPMAP = 64      -- TextureID 플래그. 바닐라 MoodleTextureSet 과 같다.
+
+function _a.size()
+    local core = getCore()
+    local idx = core:getOptionMoodleSize()
+    if idx and idx >= 1 and idx <= #SIZES then return SIZES[idx] end
+    if idx == 7 then
+        local f = core:getOptionFontSizeReal()
+        if f and f >= 1 and f <= #SIZES then return SIZES[f] end
+    end
+    return 32
+end
+
+function _a.distY()
+    return DIST_PAD + _a.size()
+end
+
+-- 밉맵을 켜고 텍스처를 불러온다(크게 줄여 그려도 계단이 안 지게).
+-- 공유 텍스처 표는 경로당 처음 불러온 것을 그대로 돌려주므로, 퐁듀 무들
+-- 아이콘은 이 함수로만 불러야 밉맵이 적용된다. 실패하면 getTexture 로 대신한다.
+local _texCache = {}
+function _a.loadTex(path)
+    local c = _texCache[path]
+    if c ~= nil then
+        if c == false then return nil end
+        return c
+    end
+    local ok, t = pcall(Texture.getSharedTexture, path, FLAG_MIPMAP)
+    local how = "mipmap"
+    if not ok or not t then
+        t = getTexture(path)
+        how = "plain(ok=" .. tostring(ok) .. ")"
+    end
+    slog("texture load " .. path .. " via=" .. how .. " found=" .. tostring(t ~= nil))
+    _texCache[path] = t or false
+    return t
+end
+
+local _lastSize = nil
+local function textureSet()
+    local size = _a.size()
+    if size ~= _lastSize then
+        slog("moodle size=" .. tostring(size) .. " distY=" .. tostring(DIST_PAD + size))
+        _lastSize = size
+    end
+    local dir = "media/ui/Moodles/" .. tostring(size) .. "/"
+    return _a.loadTex(dir .. "_Moodles_BGsolid.png"),
+           _a.loadTex(dir .. "_Moodles_BGoutline.png"),
+           size
+end
+
+-- 지금 그릴 슬롯 한 칸의 크기(배경 텍스처 네이티브 크기). 바닐라도 배경을
+-- DrawTexture(네이티브 크기)로 그린다.
+function _a.slotSize()
+    local bg, _, size = textureSet()
+    if bg then
+        local w, h = bg:getWidth(), bg:getHeight()
+        if w and h and w > 0 and h > 0 then return w, h end
+    end
+    return size, size
+end
+
+-- 악재 심각도 1~4 의 배경색. 바닐라 MoodlesUI.render 의 goodBadNeutral == 2
+-- 분기와 같다: 회색에서 게임 옵션의 "나쁨 강조 색"으로 level/4 만큼 보간.
+function _a.badColor(level)
+    local t = (level or 0) / 4
+    if t < 0 then t = 0 end
+    if t > 1 then t = 1 end
+    local c = getCore():getBadHighlitedColor()
+    return GRAY + (c:getR() - GRAY) * t,
+           GRAY + (c:getG() - GRAY) * t,
+           GRAY + (c:getB() - GRAY) * t
+end
+
+-- 바닐라와 같게 소수 픽셀 좌표를 정수로 자른다((int) 캐스트 = 0 쪽으로 버림).
+local function trunc(v)
+    if v < 0 then return -math.floor(-v) end
+    return math.floor(v)
+end
+
+-- 슬롯 배경(심각도 색) + 테두리를 그리고 슬롯 크기를 돌려준다.
+-- ox 는 진동 오프셋. 반환: 정수화한 ox, 폭, 높이
+function _a.drawSlot(panel, ox, level)
+    local bg, border = textureSet()
+    local x = trunc(ox or 0)
+    if bg then
+        local r, g, b = _a.badColor(level)
+        panel:drawTexture(bg, x, 0, 1, r, g, b)
+    end
+    if border then
+        panel:drawTexture(border, x, 0, 1)
+    end
+    local w, h = _a.slotSize()
+    return x, w, h
+end
+
+-- 아이콘을 슬롯 정중앙에 그린다. fill 은 슬롯 대비 아이콘 캔버스 비율(1 = 슬롯 크기).
+-- 크기를 슬롯과 같은 짝/홀로 맞추고 좌표를 정수로 둬서 반 픽셀 치우침과 번짐을 막는다.
+-- 반환: 아이콘 x, y, 크기
+function _a.iconRect(x, w, h, fill)
+    local side = w
+    if h < side then side = h end
+    local s = math.floor(side * (fill or 1) + 0.5)
+    if (side - s) % 2 ~= 0 then s = s - 1 end
+    if s < 1 then s = 1 end
+    return x + (w - s) / 2, (h - s) / 2, s
+end
+
+function _a.drawIcon(panel, tex, x, w, h, fill, r, g, b)
+    if not tex then return end
+    local ix, iy, s = _a.iconRect(x, w, h, fill)
+    panel:drawTextureScaled(tex, ix, iy, s, s, 1, r or 1, g or 1, b or 1)
+end
 
 -- 등록 엔트리: { panel, priority, offset }
 --   priority : 작을수록 위(화면 상단). 같은 값이면 등록 순서.
---   offset   : 슬롯 기준선으로부터의 현재 Y 오프셋. 목표는 (슬롯인덱스 * 36).
+--   offset   : 슬롯 기준선으로부터의 현재 Y 오프셋. 목표는 (슬롯인덱스 * 슬롯 간격).
 --              등장 시 목표 + SLIDE_IN_FROM 에서 시작해 보간으로 올라온다.
 local _slots = {}
 local _shift = 0   -- 무들박스에 현재 우리가 넣고 있는 총 밀림량 (= 슬롯분 + 예약분)
@@ -120,7 +245,8 @@ function _a.sync()
     if _reserveBottom and _reserveBottom > base then
         extra = _reserveBottom - base
     end
-    _slotShift  = approach(_slotShift, #_slots * MOODLE_DIST_Y)
+    local distY = _a.distY()
+    _slotShift  = approach(_slotShift, #_slots * distY)
     _extraShift = approach(_extraShift, extra)
     _shift = _slotShift + _extraShift
     mui:setY(base + _shift)
@@ -131,7 +257,7 @@ function _a.sync()
     for i = 1, #_slots do
         local e      = _slots[i]
         local panel  = e.panel
-        local target = (i - 1) * MOODLE_DIST_Y
+        local target = (i - 1) * distY
 
         if e.offset == nil then
             -- 바닐라 신규 무들과 동일하게 아래에서 슬라이드해 올라온다.
@@ -219,15 +345,6 @@ function _a.newOscillator()
     return o
 end
 
--- 바닐라 무들 배경. 악재 계열은 Bad, 심각도 1~4.
--- (MoodlesUI.render 가 MoodleLevel 로 Bkg_Bad_1..4 를 고르는 것과 같은 방식)
-_a.BKG_BAD = {
-    "media/ui/Moodles/Moodle_Bkg_Bad_1.png",
-    "media/ui/Moodles/Moodle_Bkg_Bad_2.png",
-    "media/ui/Moodles/Moodle_Bkg_Bad_3.png",
-    "media/ui/Moodles/Moodle_Bkg_Bad_4.png",
-}
-
 -- 바닐라 무들 툴팁 레이아웃 (MoodlesUI.render 의 MouseOver 분기 그대로).
 -- 아이콘 왼쪽에 검은 반투명 박스를 깔고, 이름(흰색)/설명(회색) 2줄을
 -- 우측 정렬로 그린다. 좌표는 전부 슬롯 좌상단 기준.
@@ -241,11 +358,16 @@ function _a.drawTooltip(panel, title, desc)
     local w  = getTextManager():MeasureStringX(UIFont.Small, title)
     local w2 = getTextManager():MeasureStringX(UIFont.Small, desc)
     if w2 > w then w = w2 end
-    panel:drawRect(TIP_RIGHT - w - TIP_BOX_PAD, TIP_TOP - 2,
-        w + 12, (2 + lineH) * 2, 0.6, 0.0, 0.0, 0.0)
-    panel:drawTextRight(title, TIP_RIGHT, TIP_TOP,
+    -- B42: 무들이 툴팁 상자보다 크면 상자를 무들 세로 가운데로 내린다.
+    local boxH = (2 + lineH) * 2
+    local top = TIP_TOP
+    local size = _a.size()
+    if size > boxH then top = top + math.floor((size - boxH) / 2) end
+    panel:drawRect(TIP_RIGHT - w - TIP_BOX_PAD, top - 2,
+        w + 12, boxH, 0.6, 0.0, 0.0, 0.0)
+    panel:drawTextRight(title, TIP_RIGHT, top,
         1.0, 1.0, 1.0, 1.0, UIFont.Small)
-    panel:drawTextRight(desc, TIP_RIGHT, TIP_TOP + lineH,
+    panel:drawTextRight(desc, TIP_RIGHT, top + lineH,
         0.8, 0.8, 0.8, 1.0, UIFont.Small)
 end
 

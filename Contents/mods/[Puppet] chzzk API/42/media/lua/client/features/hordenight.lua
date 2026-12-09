@@ -26,19 +26,14 @@ local moodleStack = require("utils/moodleStack")
 -- 퐁듀 인디케이터 우선순위 (작을수록 화면 위):
 --   10 = 호드 나이트      20 = 블러드문
 local SLOT_PRIORITY = 10
--- 아이콘 크기는 상수로 박지 않는다. 바닐라 MoodlesUI는
--- UIElement.DrawTexture(tex, x, y, alpha)로 그리는데, 이 메서드가
--- tex.getWidth()/getHeight() 즉 "텍스처 네이티브 크기"로 렌더한다
--- (UIElement.java:282). 그래서 B41엔 무들 크기 옵션이 따로 없고(Core.java에
--- getOptionClockSize 같은 대응물이 없음), 크기는 전적으로 텍스처 해상도가
--- 정한다. 텍스처팩 모드가 무들 아트를 교체하면 바닐라가 자동으로 그 크기를
--- 따르므로, 우리도 매 프레임 텍스처에서 크기를 읽어 그대로 맞춘다.
-local IND_SIZE_FALLBACK = 32  -- 텍스처 로드 실패 시에만 쓰는 값
+-- 슬롯 크기는 상수로 박지 않는다. B42 바닐라는 게임 옵션 "무들 크기"로
+-- 32~128 중 하나를 고르고 그 크기의 배경 텍스처를 그대로 그린다. 크기 계산과
+-- 배경·테두리 그리기는 moodleStack.slotSize()/drawSlot() 이 맡는다.
+local IND_SIZE_FALLBACK = 32  -- 패널 생성 시 초기값(첫 sync 에서 슬롯 크기로 바뀜)
 local TEX_PATH      = "media/ui/Moodle_HNzombie.png"
--- 배경(Bkg_Bad_1..4)과 툴팁 레이아웃은 moodleStack 이 공용으로 들고 있다.
--- 호드나이트는 악재라 Bad 계열을 쓰고, 심각도(1~4)는 예약 수에 맞춰 올린다 --
--- 바닐라가 MoodleLevel로 Bkg_Bad_1..4를 고르는 것과 같은 방식이다.
-local BKG_PATHS = moodleStack.BKG_BAD
+-- 배경·테두리(B42 무들 크기별 텍스처)와 툴팁 레이아웃은 moodleStack 이 공용으로
+-- 들고 있다. 호드나이트는 악재라 Bad 색을 쓰고, 심각도(1~4)는 예약 수에 맞춰
+-- 올린다 -- 바닐라가 MoodleLevel 로 배경색을 고르는 것과 같은 방식이다.
 
 local SYNC_DELAY_TICKS = 300   -- 접속 직후 서버 상태 요청까지 대기 (~5초)
 
@@ -149,23 +144,13 @@ function HordeIndicator:new()
     setmetatable(o, self)
     self.__index = self
     o:noBackground()
-    o.tex = getTexture(TEX_PATH)
-    o.bkg = {}
-    for i = 1, #BKG_PATHS do
-        o.bkg[i] = getTexture(BKG_PATHS[i])
-    end
+    o.tex = moodleStack.loadTex(TEX_PATH)
     return o
 end
 
--- 현재 프레임에 쓸 아이콘 크기. 배경 텍스처 기준으로 잡고(바닐라도 배경과
--- 아이콘을 같은 좌표에 겹쳐 그린다), 없으면 아이콘 텍스처, 그것도 없으면 폴백.
+-- 현재 프레임에 쓸 슬롯 크기 = 게임 옵션의 무들 크기(바닐라 배경 텍스처 크기).
 function HordeIndicator:iconSize()
-    local t = (self.bkg and self.bkg[bkgLevel()]) or self.tex
-    if t then
-        local w, h = t:getWidth(), t:getHeight()
-        if w and h and w > 0 and h > 0 then return w, h end
-    end
-    return IND_SIZE_FALLBACK, IND_SIZE_FALLBACK
+    return moodleStack.slotSize()
 end
 
 -- ── 심각도 변화 진동 ────────────────────────────────────────────────────────
@@ -177,19 +162,10 @@ local _osc = moodleStack.newOscillator()
 function HordeIndicator:render()
     -- 바닐라와 동일하게 흔들림은 요소 위치가 아니라 "그리는 좌표"에만 먹인다
     -- (MoodlesUI.render의 float1과 같은 역할). 툴팁은 흔들지 않는다.
-    local ox = _osc:offset()
-    local w, h = self:iconSize()
-
-    -- drawTexture는 바닐라 MoodlesUI와 같은 UIElement.DrawTexture 경로라
-    -- 텍스처 네이티브 크기 + tex.offsetX/Y 보정까지 동일하게 적용된다.
-    -- 스케일링(drawTextureScaledAspect)을 쓰면 바닐라 무들과 크기가 어긋난다.
-    local bkg = self.bkg and self.bkg[bkgLevel()]
-    if bkg then
-        self:drawTexture(bkg, ox, 0, 1)
-    end
-    if self.tex then
-        self:drawTexture(self.tex, ox, 0, 1)
-    end
+    -- 배경(심각도 색)·테두리는 바닐라처럼 무들 크기 텍스처를 네이티브 크기로,
+    -- 아이콘(32px 원본)은 슬롯 크기에 맞춰 늘려 정중앙에 그린다.
+    local ox, w, h = moodleStack.drawSlot(self, _osc:offset(), bkgLevel())
+    moodleStack.drawIcon(self, self.tex, ox, w, h, 1)
     -- 예약이 2건 이상이면 우하단에 개수 표시 (큐박스 스택 카운트와 같은 기법).
     -- 배경 심각도는 4에서 포화되므로 그 이상은 이 숫자로만 구분된다.
     if _pending > 1 then
