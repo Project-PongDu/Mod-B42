@@ -142,6 +142,15 @@ S.DOOR_SHOVE_PASS   = 75        -- 옆에서 밀치는 중이면 이 % 로 통�
 -- AntiCheatHitShortDistance(10칸)만 본다. 서버 위치로 재면 걸어와서 첫 타격 때 서버 좀비 위치가
 -- 늦게 따라와 클라에서 맞은 타격을 버렸다(12/09 인게임).
 S.DOOR_CLAIM_MAX    = 10.0
+-- 속도 (12-09 사용자 지시): 플레이어를 노리는 도어슬램은 문 부수는 해머링보다 1.3배 빠르다.
+--   노드 m_SpeedScale 0.80 x 1.3 = 1.04 (AnimSets/zombie/attack(-network)/PongDuSlammer_DoorSlam.xml).
+--   한 번 = 2.40초 / 1.04 = 2.31초, 타격 = 프레임 41/72 = 1.32초. 노드 속도를 바꾸면 아래 셋도 같이 바꿀 것.
+S.DOOR_PERIOD_MS      = 2308    -- THUMP_PERIOD_MS / 1.3
+S.DOOR_HIT_MS         = 1315    -- THUMP_HIT_MS / 1.3 (관문 검사·기합 시각의 기준)
+S.DOOR_HIT_MIN_GAP_MS = 1500    -- 서버: 같은 슬래머의 DoorHit 최소 간격 (주기 2.31초, 지연 흔들림 허용)
+-- 도어슬램 중 차지 금지 (12-09): 소유 클라가 도어슬램(attack) 진입마다 DoorStart 를 보내면 서버가 이 시간 동안
+--   대쉬슬램 예고를 시작하지 않는다. 그 사이 이미 나간 예고는 소유 클라가 Reject 로 돌려보내고 서버가 취소한다.
+S.DOOR_BLOCK_MS       = 2500    -- 도어슬램 한 번(2.31초) + 여유
 
 -- ── 슬램 부상 (그라운드슬램·도어슬램 공통, server/PongDuSlammerServer.lua slamInjury) ──
 S.SLAM_HEALTH = 10              -- 전체 체력에서 깎는 양 (옷이 막으면 없음)
@@ -213,7 +222,7 @@ S.VAR_THUMP         = "PongDuSlammerThump"
 S.THUMP_PERIOD_MS   = 3000     -- 클립 2.40초 / 노드 m_SpeedScale 0.80
 S.THUMP_HIT_PC      = 0.57     -- 노드 ThumpFrame (양 주먹이 문에 닿는 프레임 41/72)
 -- 기합: 모든 클라가 내려칠 때마다 슬래머 목소리 채널로 낸다(client/features/slammer.lua clientThumpShoutUpdate).
---   해머링(thump)과 도어슬램(attack, 12-09) 둘 다. 같은 클립·속도라 같은 타이밍이다.
+--   해머링(thump)과 도어슬램(attack, 12-09) 둘 다. 클립은 같고 도어슬램이 1.3배 빨라 DOOR_HIT_MS·DOOR_PERIOD_MS 로 맞춘다.
 --   소리(sound/PongDuSlammer_ThumpShout.ogg, 0.90초)는 바닐라 남자 기합 JL_MalePlayer_MeleeHeavySlow_06 을
 --   warn 포효의 거친 성대로 교차 합성하고 낮춘 것. 최대 음량이 0.15초에 오므로 주먹이 닿기 THUMP_SHOUT_LEAD_MS 전에 시작한다.
 S.THUMP_SHOUT_SOUND   = "PongDuSlammer_ThumpShout"

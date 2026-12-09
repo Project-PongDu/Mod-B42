@@ -859,6 +859,17 @@ S.clientHandler = function(args, zobj)
     local k = keyOf(zid, z)
     local e = _act[k]
 
+    -- 도어슬램 중 예고 거절 (소유 클라): DoorStart 가 서버에 닿기 전에 나간 예고. 도어슬램을 계속하고 서버가 취소한다.
+    --   (해머링 꼬리 클립의 attack 은 도어슬램이 아니다. _tail 은 아래에서 선언되므로 꼬리 변수로 본다)
+    if ph == PH.WARN and isOwner(z) and (not e or e.ph == nil or e.ph == PH.NONE)
+        and S.normState(z:getCurrentActionContextStateName()) == "attack"
+        and not z:getVariableBoolean(S.VAR_THUMP_TAIL) then
+        local reporter = getSpecificPlayer(0) or getPlayer()
+        S.sendClaim(reporter, "Reject", { ["zid"] = zid, ["seq"] = args["seq"], ["why"] = "doorslam" }, z)
+        print(LOG .. "warn rejected (doorslam) zid=" .. tostring(zid) .. " seq=" .. tostring(args["seq"]))
+        return
+    end
+
     if ph == PH.NONE then
         if e then
             e.z = z
@@ -1320,14 +1331,17 @@ function S.clientThumpShoutUpdate(z)
     if (state ~= "thump" and not door) or charging then _shout[z] = nil return end
     local s = _shout[z]
     if s and s.state ~= state then s = nil end   -- thump <-> attack 로 바로 넘어가면 새 클립이라 시계를 다시 잡는다
+    -- 도어슬램은 1.3배 빠르다 (shared DOOR_HIT_MS·DOOR_PERIOD_MS)
+    local hitMs = door and S.DOOR_HIT_MS or S.THUMP_HIT_MS
+    local period = door and S.DOOR_PERIOD_MS or S.THUMP_PERIOD_MS
     if not s then
-        _shout[z] = { t0 = tnow, nextMs = tnow + S.THUMP_HIT_MS - S.THUMP_SHOUT_LEAD_MS, n = 0, state = state }
+        _shout[z] = { t0 = tnow, nextMs = tnow + hitMs - S.THUMP_SHOUT_LEAD_MS, n = 0, state = state }
         return
     end
     if tnow < s.nextMs then return end
     s.n = s.n + 1
-    s.nextMs = s.nextMs + S.THUMP_PERIOD_MS
-    if s.nextMs <= tnow then s.nextMs = tnow + S.THUMP_PERIOD_MS end
+    s.nextMs = s.nextMs + period
+    if s.nextMs <= tnow then s.nextMs = tnow + period end
     muteVanillaVocal(z)
     local ok, h = pcall(function() return z:getEmitter():playVocals(S.THUMP_SHOUT_SOUND) end)
     print(LOG .. "thump shout zid=" .. tostring(z:getOnlineID()) .. " src=" .. (door and "door" or "thump") .. " n=" .. s.n .. " at=" .. tostring(tnow - s.t0)
@@ -1336,7 +1350,7 @@ end
 
 -- ── 도어슬램 (shared/PongDuSlammer.lua DOOR_* 주석) ─────────────────────────────────
 -- 대상 플레이어의 클라(모든 클라가 자기 로컬 플레이어만)가 판정한다: 그 클라 화면에서 슬래머가 attack(-network)에
---   들어간 순간 도어슬램 노드가 ZAttack 을 0프레임부터 틀므로, 진입 + S.THUMP_HIT_MS 에 바닐라 물기 관문을 검사한다.
+--   들어간 순간 도어슬램 노드가 ZAttack 을 0프레임부터 틀므로, 진입 + S.DOOR_HIT_MS 에 바닐라 물기 관문을 검사한다.
 --   관문 실패 = 헛스윙(로그만). 통과 = 서버에 DoorHit (옆 밀치기 75%·무상처 굴림·부상은 서버).
 --   대상 = 슬래머의 target 이 이 클라 로컬 플레이어. 비어 있으면 1칸 안 가장 가까운 로컬 플레이어(로그에 fallback).
 -- 먹기 차단 (소유 클라): 바닐라 AttackState.exit 는 대상이 바닥이면 setEatBodyTarget(대상) 을 걸어 eatbody 로 간다.
@@ -1402,14 +1416,14 @@ local function doorUpdate(z, tnow, state, charging)
             .. " dist=" .. string.format("%.2f", z:DistTo(p)))
         return
     end
-    if c.done or tnow - c.t0 < S.THUMP_HIT_MS then return end
+    if c.done or tnow - c.t0 < S.DOOR_HIT_MS then return end
     c.done = true
     local p = c.p
     if not p or p:isDead() then return end
     local ok, why, shove, d, side = doorGate(z, p)
     print(LOG .. "doorslam hit zid=" .. tostring(z:getOnlineID()) .. " player=" .. tostring(p:getUsername())
         .. " gate=" .. why .. " shove=" .. shove .. " side=" .. tostring(side)
-        .. " dist=" .. string.format("%.2f", d) .. " late=" .. tostring(tnow - c.t0 - S.THUMP_HIT_MS) .. "ms"
+        .. " dist=" .. string.format("%.2f", d) .. " late=" .. tostring(tnow - c.t0 - S.DOOR_HIT_MS) .. "ms"
         .. (ok and "" or " -> whiff"))
     if ok then
         -- 자기 화면 좌표를 같이 보낸다: 서버는 이 좌표로만 거리를 본다(바닐라 ZombieHitPlayerPacket 방식)
@@ -1427,15 +1441,30 @@ local function eatGuard(z)
     end
 end
 
+-- 도어슬램 시작 보고 (소유 클라): attack 진입마다 한 번 DoorStart -> 서버가 S.DOOR_BLOCK_MS 동안 대쉬슬램 예고를 막는다.
+--   attack -> idle 로 한 번씩 끊기므로 매 내려치기마다 다시 보낸다. 해머링 꼬리 클립·돌진 단계의 attack 은 제외.
+local _doorSent = {}   -- [IsoZombie] = true
+local function doorStartReport(z, state, charging)
+    if state ~= "attack" or charging or _tail[z] then _doorSent[z] = nil return end
+    if _doorSent[z] then return end
+    _doorSent[z] = true
+    local reporter = getSpecificPlayer(0) or getPlayer()
+    S.sendClaim(reporter, "DoorStart", { ["zid"] = z:getOnlineID() }, z)
+    print(LOG .. "door start sent zid=" .. tostring(z:getOnlineID()))
+end
+
 -- client/features/mutantspawn.lua 의 슬래머 OnZombieUpdate 가 모든 클라에서 매 프레임 부른다.
 function S.clientSlammerUpdate(z)
-    if z:isDead() then _door[z] = nil return end
+    if z:isDead() then _door[z] = nil _doorSent[z] = nil return end
     local tnow = getTimestampMs()
     local state = S.normState(z:getCurrentActionContextStateName())
     local ph = z:getVariableString(S.VAR_PHASE)
     local charging = ph ~= nil and ph ~= "" and ph ~= PH.NONE
     doorUpdate(z, tnow, state, charging)
-    if isOwner(z) then eatGuard(z) end
+    if isOwner(z) then
+        eatGuard(z)
+        doorStartReport(z, state, charging)
+    end
 end
 
 -- ── 자기 슬램 상태 보고 (모든 클라, 로컬 플레이어) ──────────────────────────────────────

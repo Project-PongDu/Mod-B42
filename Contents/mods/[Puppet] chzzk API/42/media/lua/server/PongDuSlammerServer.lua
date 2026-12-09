@@ -1037,7 +1037,7 @@ local function doorHit(z, st, player, args, who)
             .. " client=" .. tostring(args["d"]) .. " zid=" .. tostring(zid) .. " from=" .. who)
         return
     end
-    if st.doorLastHit and tnow - st.doorLastHit < S.THUMP_HIT_MIN_GAP_MS then
+    if st.doorLastHit and tnow - st.doorLastHit < S.DOOR_HIT_MIN_GAP_MS then
         print(LOG .. "DoorHit ignored: too soon " .. tostring(tnow - st.doorLastHit) .. "ms zid=" .. tostring(zid) .. " from=" .. who)
         return
     end
@@ -1159,6 +1159,11 @@ S.serverHandler = function(command, player, args, zombieObj)
         doorHit(z, st, player, args, who)
         return
     end
+    if command == "DoorStart" then  -- 소유 클라: 도어슬램 시작. 그동안 대쉬슬램 예고 금지 (S.DOOR_BLOCK_MS)
+        st.doorUntil = now() + S.DOOR_BLOCK_MS
+        print(LOG .. "door start zid=" .. tostring(zidOf(z)) .. " phase=" .. tostring(st.phase) .. " from=" .. who)
+        return
+    end
     if tonumber(args["seq"]) ~= st.seq then
         print(LOG .. command .. " ignored: stale seq=" .. tostring(args["seq"]) .. " cur=" .. tostring(st.seq)
             .. " from=" .. who)
@@ -1210,6 +1215,14 @@ S.serverHandler = function(command, player, args, zombieObj)
         end
         -- 넘기에서 온 충돌도 부순 게 있든 없든 다른 충돌과 같이 crash (모든 충돌에 같은 넘어짐)
         toPhase(z, st, PH.CRASH, S.CRASH_MS, tnow, (climb and "climb-crash " or "crash ") .. who)
+    elseif command == "Reject" then
+        -- 소유 클라가 도어슬램 중이라 예고를 거절했다: 예고만 취소 (쿨다운은 돌진 시작에 걸리므로 소모 없음)
+        if st.phase ~= PH.WARN then
+            print(LOG .. "Reject ignored: phase=" .. tostring(st.phase) .. " from=" .. who)
+            return
+        end
+        st.doorUntil = tnow + S.DOOR_BLOCK_MS
+        cancel(z, st, tnow, "rejected " .. tostring(args["why"]) .. " by " .. who)
     elseif command == "GroundHit" then
         groundHit(z, st, player, args, who, tnow)
     elseif command == "GroundLand" then
@@ -1294,6 +1307,15 @@ local function step(z, st, tnow)
         if tnow < st.cooldownUntil then return end
         local t = chargeTarget(z)
         if not t then return end
+        -- 도어슬램 중엔 대쉬슬램 예고를 시작하지 않는다 (소유 클라 DoorStart, S.DOOR_BLOCK_MS)
+        if tnow < (st.doorUntil or 0) then
+            if not st.doorBlockLogged then
+                st.doorBlockLogged = true
+                print(LOG .. "charge blocked: doorslam zid=" .. tostring(zidOf(z)) .. " left=" .. tostring(st.doorUntil - tnow) .. "ms")
+            end
+            return
+        end
+        st.doorBlockLogged = nil
         -- 울타리 넘기·피격 경직 등 바닐라 상태 중엔 시작하지 않는다 (그 상태를 끊으면 굳는다)
         local state = S.stateOf(z)
         if not S.START_STATES[state or ""] then
