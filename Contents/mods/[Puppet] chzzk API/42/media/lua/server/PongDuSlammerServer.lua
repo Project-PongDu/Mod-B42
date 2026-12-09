@@ -48,6 +48,7 @@ local SPAWN_GRACE_MS = 2000    -- 처음 발견한 슬래머는 이만큼 기다
 local CLAIM_RANGE    = 40      -- Crash 보고자와 슬래머의 최대 거리 (칸)
 local THUMP_BIG      = 30000   -- IsoObject:Thump 이벤트 수 (short 범위 안)
 local MAX_DESTROY_PASSES = 32  -- 한 면에 겹친 장애물(바리케이드+문 등)을 차례로 벗기는 최대 횟수
+local SCRAP_SKILL_LEVEL = 0    -- 강제 제거한 가구의 재료 드롭 확률을 정하는 가상 분해 기술 레벨 (바닐라 10+레벨×10+baseChance %)
 
 
 local _st        = {}   -- [zombie] = { phase, seq, untilMs, cooldownUntil, dx, dy, sx, sy, hit, groundCooldownUntil, ... }
@@ -538,6 +539,31 @@ local function hpOf(o)
     return nil
 end
 
+-- [12-09] 강제 제거하는 맵 가구·담장은 바닐라 분해(Disassemble) 재료를 바닥에 떨군다.
+-- 바닐라 ISMoveableSpriteProps:getScrapItemsList(재질 Material/2/3별 ISMoveableDefinitions 스크랩 정의)로 목록을 만들고
+-- addAllScrapItemsToSquare 로 떨군다. 확률은 원래 분해하는 캐릭터의 기술(getChanceByDef)인데 슬래머엔 캐릭터가 없으므로
+-- 인스턴스에서 getChanceByDef 를 덮어 SCRAP_SKILL_LEVEL 기준 같은 공식을 쓴다. 다 실패하면 바닐라처럼 unusableItem(못 쓰는 나무 등).
+-- 분해 불가(CanScrap 없음) 타일은 떨구지 않는다. IsoThumpable(플레이어 건축물)은 destroy() 가 바닐라 onDestroy 로
+-- 건축 재료 절반을 떨구고, 문은 IsoDoor.destroy 가, 나무는 toppleTree 가, 부서지는 울타리는 destroyFence 가 각자 떨군다.
+-- 반환: 떨군 개수(usable, unusable), 실패 이유
+local function dropScrap(o, sq)
+    if not ISMoveableSpriteProps or not ISMoveableDefinitions then return 0, 0, "no-moveables" end
+    local props = ISMoveableSpriteProps.fromObject(o)
+    if not props or not props.canScrap then return 0, 0, "no-scrap" end
+    props.getChanceByDef = function(_, def)
+        local c = 10 + SCRAP_SKILL_LEVEL * 10 + ((def and def.baseChance) or 0)
+        if c < 0 then c = 0 end
+        if c > 100 then c = 100 end
+        return c
+    end
+    local list = props:getScrapItemsList(nil)
+    if not list then return 0, 0, "no-material" end
+    local nu, nx = #list.usable, #list.unusable
+    if nu + nx == 0 then return 0, 0, "empty" end
+    props:addAllScrapItemsToSquare(sq, list)
+    return nu, nx, nil
+end
+
 -- 반환: 결과 종류 (로그용)
 local function forceRemove(o)
     local sq = o:getSquare()
@@ -548,8 +574,17 @@ local function forceRemove(o)
         return "force-destroy" .. snd
     end
     local dropped = dropContents(o, sq)
+    local ok, nu, nx, why = pcall(dropScrap, o, sq)
+    local scrap
+    if not ok then
+        scrap = " scrap=error(" .. tostring(nu) .. ")"
+    elseif why then
+        scrap = " scrap=" .. why
+    else
+        scrap = " scrap=" .. nu .. "+" .. nx .. "junk"
+    end
     sq:transmitRemoveItemFromSquare(o)
-    return (dropped > 0 and ("force-remove(drop " .. dropped .. ")") or "force-remove") .. snd
+    return (dropped > 0 and ("force-remove(drop " .. dropped .. ")") or "force-remove") .. snd .. scrap
 end
 
 local function collect(face)
@@ -801,7 +836,18 @@ local function trampleSquare(sq, z)
             local snd = kind == "collapsed-fence" and breakSoundOf(o) or TRAMPLE_PLANT_SOUND
             playNamed(snd, sq)
             sq:transmitRemoveItemFromSquare(o)
-            done[#done + 1] = kind .. ":" .. tostring(spr)
+            local drop = ""
+            if kind ~= "collapsed-fence" then
+                -- [12-09] 바닐라 덤불 베기(ISRemoveBush:complete)와 같은 드롭: 나뭇가지 50%, 잔가지 100%
+                local n = 1
+                sq:AddWorldInventoryItem("Base.Twigs", ZombRandFloat(0.1, 0.9), ZombRandFloat(0.1, 0.9), 0)
+                if ZombRand(2) == 0 then
+                    sq:AddWorldInventoryItem("Base.TreeBranch2", ZombRandFloat(0.1, 0.9), ZombRandFloat(0.1, 0.9), 0)
+                    n = n + 1
+                end
+                drop = "(drop " .. n .. ")"
+            end
+            done[#done + 1] = kind .. drop .. ":" .. tostring(spr)
         end
     end
     return done
