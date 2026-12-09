@@ -1014,7 +1014,8 @@ local function groundBreak(z, lx, ly, lz)
 end
 
 -- ── 도어슬램 타격 (대상 클라 DoorHit: 바닐라 물기 관문 통과) ─────────────────────────────
--- 재검사: 돌진·그라운드 단계 아님, 서버 위치 거리 <= S.DOOR_REACH + S.DOOR_CLAIM_SLACK, 같은 층, 같은 슬래머 간격.
+-- 재검사: 돌진·그라운드 단계 아님, 클라가 보낸 좌표로 잰 거리 <= S.DOOR_CLAIM_MAX, 같은 층, 같은 슬래머 간격.
+--   보낸 클라 = 맞는 플레이어(클라는 자기 로컬 플레이어만 판정해 그 플레이어로 보낸다). 서버 위치는 로그용.
 -- 굴림: 옆 밀치기면 S.DOOR_SHOVE_PASS % 통과(실패 = 헛스윙) -> 넘어뜨림 방송 -> ① 무상처 굴림 -> 슬램 부상.
 local function doorHit(z, st, player, args, who)
     local tnow = now()
@@ -1024,10 +1025,16 @@ local function doorHit(z, st, player, args, who)
         print(LOG .. "DoorHit ignored: phase=" .. tostring(st.phase) .. " zid=" .. tostring(zid) .. " from=" .. who)
         return
     end
-    local d = player:DistTo(z)
-    if d > S.DOOR_REACH + S.DOOR_CLAIM_SLACK or math.floor(player:getZ()) ~= math.floor(z:getZ()) then
-        print(LOG .. "DoorHit ignored: too far server=" .. string.format("%.2f", d) .. " client=" .. tostring(args["d"])
-            .. " zid=" .. tostring(zid) .. " from=" .. who)
+    local ds = player:DistTo(z)
+    local zx, zy = tonumber(args["zx"]), tonumber(args["zy"])
+    local px, py = tonumber(args["px"]), tonumber(args["py"])
+    local d = ds
+    if zx and zy and px and py then
+        d = math.sqrt((px - zx) * (px - zx) + (py - zy) * (py - zy))
+    end
+    if d > S.DOOR_CLAIM_MAX or math.floor(player:getZ()) ~= math.floor(z:getZ()) then
+        print(LOG .. "DoorHit ignored: too far claim=" .. string.format("%.2f", d) .. " server=" .. string.format("%.2f", ds)
+            .. " client=" .. tostring(args["d"]) .. " zid=" .. tostring(zid) .. " from=" .. who)
         return
     end
     if st.doorLastHit and tnow - st.doorLastHit < S.THUMP_HIT_MIN_GAP_MS then
@@ -1056,7 +1063,7 @@ local function doorHit(z, st, player, args, who)
     print(LOG .. "doorslam hit zid=" .. tostring(zid) .. " victim=" .. who .. " gate=ok shove=" .. tostring(args["shove"])
         .. " side=" .. tostring(side) .. " attackers=" .. tostring(n)
         .. " injure=" .. iroll .. "/" .. tostring(chance) .. " " .. injLog
-        .. " dist=" .. string.format("%.2f", d) .. " client=" .. tostring(args["d"]))
+        .. " dist=" .. string.format("%.2f", d) .. " server=" .. string.format("%.2f", ds) .. " client=" .. tostring(args["d"]))
 end
 
 -- ── 그라운드슬램 착지 명중 (대상 클라 GroundHit: 자기 화면 착지점 반경 안 + 자기 상태) ─────────────

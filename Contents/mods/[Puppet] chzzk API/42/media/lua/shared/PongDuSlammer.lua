@@ -119,7 +119,11 @@ S.GROUND_CURVE = {
 S.DOOR_REACH        = 1.0       -- 바닐라 물기 거리
 S.DOOR_HEIGHT       = 0.2       -- 바닐라 높이차 상한 (미만이어야 통과)
 S.DOOR_SHOVE_PASS   = 75        -- 옆에서 밀치는 중이면 이 % 로 통과 (바닐라 Rand.Next(100) <= 75)
-S.DOOR_CLAIM_SLACK  = 1.0       -- 서버 재검사: 서버 위치로 잰 거리 허용 여유 (서버 좀비 위치가 늦게 따라온다)
+-- 서버 재검사 상한: 대상 클라가 DoorHit 에 실어 보낸 자기 화면 좌표(슬래머·플레이어)로 잰 거리.
+-- 바닐라 ZombieHitPlayerPacket 과 같은 방식이다: 서버는 위치를 다시 재지 않고, 패킷 좌표로
+-- AntiCheatHitShortDistance(10칸)만 본다. 서버 위치로 재면 걸어와서 첫 타격 때 서버 좀비 위치가
+-- 늦게 따라와 클라에서 맞은 타격을 버렸다(12/09 인게임).
+S.DOOR_CLAIM_MAX    = 10.0
 
 -- ── 슬램 부상 (그라운드슬램·도어슬램 공통, server/PongDuSlammerServer.lua slamInjury) ──
 S.SLAM_HEALTH = 10              -- 전체 체력에서 깎는 양 (옷이 막으면 없음)

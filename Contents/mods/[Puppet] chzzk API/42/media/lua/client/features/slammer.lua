@@ -1332,7 +1332,9 @@ local function doorUpdate(z, tnow, state, charging)
         .. " dist=" .. string.format("%.2f", d) .. " late=" .. tostring(tnow - c.t0 - S.THUMP_HIT_MS) .. "ms"
         .. (ok and "" or " -> whiff"))
     if ok then
-        S.sendClaim(p, "DoorHit", { ["zid"] = z:getOnlineID(), ["shove"] = shove, ["d"] = string.format("%.2f", d) }, z)
+        -- 자기 화면 좌표를 같이 보낸다: 서버는 이 좌표로만 거리를 본다(바닐라 ZombieHitPlayerPacket 방식)
+        S.sendClaim(p, "DoorHit", { ["zid"] = z:getOnlineID(), ["shove"] = shove, ["d"] = string.format("%.2f", d),
+            ["zx"] = z:getX(), ["zy"] = z:getY(), ["px"] = p:getX(), ["py"] = p:getY() }, z)
     end
 end
 
