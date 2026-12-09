@@ -1372,13 +1372,13 @@ local function doorTargetOf(z)
 end
 
 -- 바닐라 AttackState.triggerPlayerReaction 관문. 반환: 통과 여부, 이유, 밀치기("none"|"side"), 거리, 옆
+-- 바닐라는 바닥 대상을 물지 않지만(isOnFloor 면 먹기로 감) 도어슬램은 바닥·기상 중 대상도 때린다.
+--   그라운드슬램이 우선: 쿨타임이 끝나 있으면 서버가 attack 중에도 그라운드슬램을 먼저 시작하고, 그때 온 DoorHit 는
+--   단계(phase) 검사에서 버려진다. 그래서 바닥 대상에 도어슬램이 실제로 들어가는 건 그라운드슬램 쿨타임 중뿐이다.
 local function doorGate(z, p)
     local d = z:DistTo(p)
     local side = p:testDotSide(z)
     if d > S.DOOR_REACH then return false, "too-far", "none", d, side end
-    -- 바닥·기상 중이면 그라운드슬램 몫. isOnFloor 는 넘어지는 앞부분(착지 이벤트 전)과 기상 중에 false 라 쓰지 않는다
-    local ps = S.slamStateOf(p)
-    if S.isDown(ps) then return false, ps, "none", d, side end
     local isFront, isBack = side == "FRONT", side == "BEHIND"
     local shove = "none"
     if p:isDoShove() then
@@ -1424,7 +1424,7 @@ local function doorUpdate(z, tnow, state, charging)
     if not p or p:isDead() then return end
     local ok, why, shove, d, side = doorGate(z, p)
     print(LOG .. "doorslam hit zid=" .. tostring(z:getOnlineID()) .. " player=" .. tostring(p:getUsername())
-        .. " gate=" .. why .. " shove=" .. shove .. " side=" .. tostring(side)
+        .. " gate=" .. why .. " shove=" .. shove .. " side=" .. tostring(side) .. " pstate=" .. S.slamStateOf(p)
         .. " dist=" .. string.format("%.2f", d) .. " late=" .. tostring(tnow - c.t0 - S.DOOR_HIT_MS) .. "ms"
         .. (ok and "" or " -> whiff"))
     if ok then
