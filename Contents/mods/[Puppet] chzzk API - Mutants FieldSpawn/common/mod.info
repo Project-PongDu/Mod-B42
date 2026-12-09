@@ -1,0 +1,7 @@
+name=[PongDu] - Mutants FieldSpawn
+id=t3chzzkDonationB42_MutantsFieldSpawn
+require=\t3chzzkDonationB42
+loadModAfter=t3chzzkDonationB42
+description=PongDu add-on. Special zombies (banshee, brute, roach, tracer, slammer) also spawn naturally in the world. Spawn rate = vanilla "Random Sprinter Amount" (relabeled), per-kind weights in the Zombie sandbox page.
+versionMin=42.21
+modversion=0.1.0

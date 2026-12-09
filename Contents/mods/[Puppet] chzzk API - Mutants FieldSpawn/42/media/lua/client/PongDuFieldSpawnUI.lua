@@ -1,0 +1,115 @@
+-- ═══════════════════════════════════════════════════════════════════════════
+--  퐁듀 애드온: 특수좀비 필드 스폰 - 샌드박스 화면 배치
+--
+--  비중 6개를 바닐라 "좀비 설정" 페이지의 "표준 좀비 설정"과 "고급 좀비 설정" 사이에
+--  "특수 좀비 설정" 제목을 달아 넣는다.
+--   · 모드 옵션은 page = Zombie 로 그 페이지에 들어가지만 페이지 맨 끝에 붙는다
+--     (ServerSettingsScreen.lua: page.settings 끝에 table.insert).
+--   · 제목 = 설정 항목의 title 필드 -> getText("Sandbox_Title_" .. title)
+--     (바닐라 ZombieLore.Speed / ZombieConfig.PopulationMultiplier 와 같은 방식).
+--
+--  화면별 경로:
+--   · 메인 메뉴 서버 설정(호스트, ServerSettingsScreen Page3): 파일 내부 local SettingsTable 을 쓴다.
+--     Page3:create 가 카테고리마다 self.listbox:addItem(name, { category = ... }) 를 패널 생성보다
+--     먼저 부르고(listbox 는 바닐라 ISScrollingListBox) 그 category.pages 가 원본 테이블이라,
+--     ISScrollingListBox.addItem 을 감싸 그때 배치를 바꾼다.
+--   · 새 게임 샌드박스(SandboxOptionsScreen) / 인게임 관리자 샌드박스(ISServerSandboxOptionsUI):
+--     ServerSettingsScreen.getSandboxSettingsTable() 복사본을 쓴다 -> 그 함수를 감싼다.
+--     (관리자 샌드박스 화면은 바닐라가 제목 줄을 아예 안 그린다. 순서만 바뀐다)
+--  배치만 바꾸고 값 저장에는 영향 없다. 두 번 불러도 결과가 같다.
+-- ═══════════════════════════════════════════════════════════════════════════
+require "OptionScreens/ServerSettingsScreen"
+require "ISUI/ISScrollingListBox"
+
+local LOG = "[PongDu][FieldSpawnUI] "
+local TITLE = "PongDuFieldSpawn"                         -- Sandbox_Title_PongDuFieldSpawn
+local BEFORE = "ZombieConfig.PopulationMultiplier"       -- "고급 좀비 설정" 첫 항목
+local ORDER = {
+    "PongDuFieldSpawn.Weight_Sprinter",
+    "PongDuFieldSpawn.Weight_Banshee",
+    "PongDuFieldSpawn.Weight_Brute",
+    "PongDuFieldSpawn.Weight_Roach",
+    "PongDuFieldSpawn.Weight_Tracer",
+    "PongDuFieldSpawn.Weight_Slammer",
+}
+local OURS = {}
+for i = 1, #ORDER do OURS[ORDER[i]] = true end
+
+-- 반환: 옮긴 항목 수
+local function arrange(pages)
+    if type(pages) ~= "table" then return 0 end
+    local moved = 0
+    for _, page in pairs(pages) do
+        local s = type(page) == "table" and page.settings or nil
+        if type(s) == "table" then
+            local found, rest, nFound, beforeAt = {}, {}, 0, nil
+            for i = 1, #s do
+                local e = s[i]
+                local name = type(e) == "table" and e.name or nil
+                if name and OURS[name] then
+                    found[name] = e
+                    nFound = nFound + 1
+                else
+                    rest[#rest + 1] = e
+                    if name == BEFORE then beforeAt = #rest end
+                end
+            end
+            if nFound > 0 then
+                local mine, first = {}, true
+                for i = 1, #ORDER do
+                    local e = found[ORDER[i]]
+                    if e then
+                        if first then e.title = TITLE else e.title = nil end
+                        first = false
+                        mine[#mine + 1] = e
+                    end
+                end
+                local at = beforeAt or (#rest + 1)   -- 고급 설정을 못 찾으면 페이지 끝
+                local out = {}
+                for i = 1, at - 1 do out[#out + 1] = rest[i] end
+                for i = 1, #mine do out[#out + 1] = mine[i] end
+                for i = at, #rest do out[#out + 1] = rest[i] end
+                for i = #s, 1, -1 do s[i] = nil end
+                for i = 1, #out do s[i] = out[i] end
+                moved = moved + #mine
+            end
+        end
+    end
+    return moved
+end
+
+local function safeArrange(pages, where)
+    local ok, n = pcall(arrange, pages)
+    if not ok then
+        print(LOG .. "arrange failed (" .. where .. "): " .. tostring(n))
+    elseif n > 0 then
+        print(LOG .. "arranged " .. tostring(n) .. " weights (" .. where .. ")")
+    end
+end
+
+-- 새 게임 / 인게임 관리자 샌드박스
+if ServerSettingsScreen and ServerSettingsScreen.getSandboxSettingsTable and not ServerSettingsScreen._pongduFieldSpawnWrapped then
+    local orig = ServerSettingsScreen.getSandboxSettingsTable
+    ServerSettingsScreen.getSandboxSettingsTable = function(...)
+        local t = orig(...)
+        safeArrange(t, "sandbox table")
+        return t
+    end
+    ServerSettingsScreen._pongduFieldSpawnWrapped = true
+    print(LOG .. "sandbox table hook installed")
+else
+    print(LOG .. "ServerSettingsScreen.getSandboxSettingsTable missing - sandbox table hook skipped")
+end
+
+-- 메인 메뉴 서버 설정 (Page3:create -> listbox:addItem(category.name, { category = category }))
+if ISScrollingListBox and ISScrollingListBox.addItem and not ISScrollingListBox._pongduFieldSpawnWrapped then
+    local origAdd = ISScrollingListBox.addItem
+    ISScrollingListBox.addItem = function(self, name, item, ...)
+        if type(item) == "table" and type(item.category) == "table" and type(item.category.pages) == "table" then
+            safeArrange(item.category.pages, "server settings")
+        end
+        return origAdd(self, name, item, ...)
+    end
+    ISScrollingListBox._pongduFieldSpawnWrapped = true
+    print(LOG .. "server settings hook installed")
+end

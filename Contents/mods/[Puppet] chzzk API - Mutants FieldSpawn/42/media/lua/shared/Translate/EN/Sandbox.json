@@ -1,0 +1,17 @@
+{
+    "Sandbox_Title_PongDuFieldSpawn": "Special Zombie Settings",
+    "Sandbox_ZSprinterPercentage": "Special Zombie Spawn Rate",
+    "Sandbox_ZSprinterPercentage_tooltip": "If Random Speed is enabled, the percentage of zombies that become special zombies (normal sprinters included).\\nThe split between kinds is set by the 'Weight' options below (PongDu Field Spawn add-on).\\nHas no effect unless Speed is Random.",
+    "Sandbox_PongDuFieldSpawn_Weight_Sprinter": "Normal Sprinter Weight",
+    "Sandbox_PongDuFieldSpawn_Weight_Sprinter_tooltip": "Relative weight of normal sprinter among zombies picked by Special Zombie Spawn Rate.\\nCounted as a share of the six weights (they do not need to add up to 10).\\nExample: rate 10, weights 5/1/1/1/1/1 = per 100 zombies, 5 normal sprinters and 1 of each other kind.",
+    "Sandbox_PongDuFieldSpawn_Weight_Banshee": "Banshee Weight",
+    "Sandbox_PongDuFieldSpawn_Weight_Banshee_tooltip": "Relative weight of banshee among zombies picked by Special Zombie Spawn Rate.\\nCounted as a share of the six weights (they do not need to add up to 10).\\nExample: rate 10, weights 5/1/1/1/1/1 = per 100 zombies, 5 normal sprinters and 1 of each other kind.",
+    "Sandbox_PongDuFieldSpawn_Weight_Brute": "Brute Weight",
+    "Sandbox_PongDuFieldSpawn_Weight_Brute_tooltip": "Relative weight of brute among zombies picked by Special Zombie Spawn Rate.\\nCounted as a share of the six weights (they do not need to add up to 10).\\nExample: rate 10, weights 5/1/1/1/1/1 = per 100 zombies, 5 normal sprinters and 1 of each other kind.",
+    "Sandbox_PongDuFieldSpawn_Weight_Roach": "Roach Weight",
+    "Sandbox_PongDuFieldSpawn_Weight_Roach_tooltip": "Relative weight of roach among zombies picked by Special Zombie Spawn Rate.\\nCounted as a share of the six weights (they do not need to add up to 10).\\nExample: rate 10, weights 5/1/1/1/1/1 = per 100 zombies, 5 normal sprinters and 1 of each other kind.",
+    "Sandbox_PongDuFieldSpawn_Weight_Tracer": "Tracer Weight",
+    "Sandbox_PongDuFieldSpawn_Weight_Tracer_tooltip": "Relative weight of tracer among zombies picked by Special Zombie Spawn Rate.\\nCounted as a share of the six weights (they do not need to add up to 10).\\nExample: rate 10, weights 5/1/1/1/1/1 = per 100 zombies, 5 normal sprinters and 1 of each other kind.",
+    "Sandbox_PongDuFieldSpawn_Weight_Slammer": "Slammer Weight",
+    "Sandbox_PongDuFieldSpawn_Weight_Slammer_tooltip": "Relative weight of slammer among zombies picked by Special Zombie Spawn Rate.\\nCounted as a share of the six weights (they do not need to add up to 10).\\nExample: rate 10, weights 5/1/1/1/1/1 = per 100 zombies, 5 normal sprinters and 1 of each other kind."
+}
