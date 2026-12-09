@@ -109,6 +109,12 @@ S.GROUND_LAND_MS     = 1700
 S.GROUND_HAND_REACH  = 0.333
 S.GROUND_HIT_RADIUS  = 1.0      -- 착지점 ~ 대상 골반. 밖이면 아무 일 없음. 길이 막혔을 때 파괴 반경도 같다
 S.GROUND_HIT_CHANCE  = { floor = 100, getup = 70, standing = 30 }
+-- 내려찍는 소리 (12-09): ElevenLabs 로 만든 착지 충격음(sound/PongDuSlammer_GroundSlam.ogg, 모노 3.9초, 최대 -4 dB).
+--   파일 앞 0.65초는 도약 뒤 공중에서 깔리는 저음 상승이고, 0.65초에 충격이 온다. 그래서 착지(GROUND_LAND_MS)보다
+--   GROUND_SOUND_LEAD_MS 먼저 재생해 충격이 두 손 착지 프레임에 맞게 한다. 모든 클라가 자기 시계로 낸다.
+--   파일을 바꾸면 LEAD 도 새 파일의 충격 위치로 바꿀 것.
+S.GROUND_SOUND         = "PongDuSlammer_GroundSlam"
+S.GROUND_SOUND_LEAD_MS = 650
 S.GROUND_START_STATES = { walktoward = true, lunge = true, idle = true, ["face-target"] = true, attack = true,
                           pathfind = true }
 -- 원본 전진 곡선 (프레임 0~111, 칸). 착지 51 = 0.825

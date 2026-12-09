@@ -261,6 +261,13 @@ end
 
 local function finish(k, e, reason)
     stopVocal(e)
+    -- 착지 전에 그라운드슬램이 끊기면 내려찍는 소리도 끊는다 (충격만 따로 들리지 않게)
+    if e.gsndH and not e.gland and e.z then
+        local z, h = e.z, e.gsndH
+        pcall(function() z:getEmitter():stopSound(h) end)
+        print(LOG .. "ground sound stopped (interrupted) zid=" .. tostring(e.zid))
+    end
+    e.gsndH = nil
     release(e, "end")
     clearAnim(e.z)
     _act[k] = nil
@@ -658,6 +665,7 @@ end
 local function groundStart(e)
     local z = e.z
     e.gland, e.gpushed, e.gfrac, e.gblocked = false, 0, 0, false
+    e.gsnd, e.gsndH = false, nil
     local t = warnTarget(e)
     local d, ux, uy = nil, nil, nil
     local aim = "now"
@@ -801,8 +809,19 @@ local function groundLand(e, owner)
     end
 end
 
+-- 내려찍는 소리 (모든 클라): 충격이 착지 순간에 오도록 S.GROUND_SOUND_LEAD_MS 먼저 낸다
+local function groundSound(e, tnow)
+    e.gsnd = true
+    local z = e.z
+    local ok, h = pcall(function() return z:getEmitter():playSound(S.GROUND_SOUND) end)
+    if ok then e.gsndH = h end
+    print(LOG .. "ground sound zid=" .. tostring(e.zid) .. " seq=" .. tostring(e.seq) .. " at=" .. tostring(tnow - e.t0)
+        .. "ms owner=" .. tostring(isOwner(z)) .. " ok=" .. tostring(ok) .. " h=" .. tostring(h))
+end
+
 local function groundTick(e, owner, policy, tnow)
     if owner and policy == "hold" then groundPush(e, tnow) end
+    if not e.gsnd and tnow - e.t0 >= S.GROUND_LAND_MS - S.GROUND_SOUND_LEAD_MS then groundSound(e, tnow) end
     if not e.gland and tnow - e.t0 >= S.GROUND_LAND_MS then
         e.gland = true
         if owner and policy == "hold" then groundPush(e, tnow) end   -- 착지 순간 마지막 구간

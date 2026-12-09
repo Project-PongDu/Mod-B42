@@ -49,4 +49,20 @@ module Base
         }
     }
 
+    /* Slammer ground slam impact: ElevenLabs SFX (giant monster jump landing). Mono 3.9 s, impact at 0.65 s (PongDuSlammer.lua GROUND_SOUND_LEAD_MS), peak -4 dB */
+    sound PongDuSlammer_GroundSlam
+    {
+        category = Zombie,
+        is3D = true,
+        maxInstancesPerEmitter = 1,
+
+        clip
+        {
+            file = media/sound/PongDuSlammer_GroundSlam.ogg,
+            volume = 1.0,
+            distanceMin = 2,
+            distanceMax = 80,
+        }
+    }
+
 }
