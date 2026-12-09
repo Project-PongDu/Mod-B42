@@ -7,6 +7,11 @@ VERSION = 1,
     값은 상대 비중 (합이 얼마든 비율로 계산, 전부 0 이면 전부 일반 스프린터).
 **************************************************/
 
+option PongDuFieldSpawn.NameTag = {
+    type = boolean, default = true,
+    page = Zombie, translation = PongDuFieldSpawn_NameTag,
+}
+
 option PongDuFieldSpawn.Weight_Sprinter = {
     type = integer, min = 0, max = 1000, default = 5,
     page = Zombie, translation = PongDuFieldSpawn_Weight_Sprinter,

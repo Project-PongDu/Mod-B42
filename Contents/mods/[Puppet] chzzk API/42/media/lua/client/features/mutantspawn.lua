@@ -3103,7 +3103,14 @@ local _showTags = {}     -- [onlineID] = { zombie=, ttl=, tdo=TextDrawObject }
 
 -- 서버 샌드박스 스위치. 기존 Donation_ShowPanel과 동일하게
 -- 사용 시점에 읽는다 (SandboxVars는 파일 로드 시점엔 비어있음).
-local function nameTagEnabled()
+-- 애드온 훅: PongDuMutantTag.allow(zombie) 가 true/false 를 주면 그 값을 쓰고, nil 이면 이 설정을 따른다.
+--   (필드 스폰 애드온: 후원자 없는 특좀은 PongDuFieldSpawn.NameTag 를 따른다)
+local function nameTagEnabled(zombie)
+    local hook = PongDuMutantTag and PongDuMutantTag.allow
+    if zombie and hook then
+        local r = hook(zombie)
+        if r ~= nil then return r end
+    end
     return SandboxVars.PongDu.Mutant_NameTag
 end
 
@@ -3118,7 +3125,7 @@ local function screenXY(zombie, offY)
 end
 
 local function pokeTag(zombie)
-    if not nameTagEnabled() then return end
+    if not nameTagEnabled(zombie) then return end
     local zid = zkey(zombie)
     local t = _showTags[zid]
     if t then

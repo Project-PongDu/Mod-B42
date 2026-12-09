@@ -1,7 +1,7 @@
 -- ═══════════════════════════════════════════════════════════════════════════
 --  퐁듀 애드온: 특수좀비 필드 스폰 - 샌드박스 화면 배치
 --
---  비중 6개를 바닐라 "좀비 설정" 페이지의 "표준 좀비 설정"과 "고급 좀비 설정" 사이에
+--  이름표 체크박스 + 비중 6개를 바닐라 "좀비 설정" 페이지의 "표준 좀비 설정"과 "고급 좀비 설정" 사이에
 --  "특수 좀비 설정" 제목을 달아 넣는다.
 --   · 모드 옵션은 page = Zombie 로 그 페이지에 들어가지만 페이지 맨 끝에 붙는다
 --     (ServerSettingsScreen.lua: page.settings 끝에 table.insert).
@@ -25,6 +25,7 @@ local LOG = "[PongDu][FieldSpawnUI] "
 local TITLE = "PongDuFieldSpawn"                         -- Sandbox_Title_PongDuFieldSpawn
 local BEFORE = "ZombieConfig.PopulationMultiplier"       -- "고급 좀비 설정" 첫 항목
 local ORDER = {
+    "PongDuFieldSpawn.NameTag",
     "PongDuFieldSpawn.Weight_Sprinter",
     "PongDuFieldSpawn.Weight_Banshee",
     "PongDuFieldSpawn.Weight_Brute",

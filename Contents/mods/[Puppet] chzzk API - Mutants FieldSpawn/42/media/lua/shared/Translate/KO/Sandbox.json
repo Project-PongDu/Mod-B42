@@ -2,6 +2,8 @@
     "Sandbox_Title_PongDuFieldSpawn": "특수 좀비 설정",
     "Sandbox_ZSprinterPercentage": "특수좀비 스폰율",
     "Sandbox_ZSprinterPercentage_tooltip": "이동 속도가 무작위일 때 좀비가 특수좀비(일반 스프린터 포함)가 될 확률(%)입니다.\\n종류별 비율은 아래 '비중' 항목으로 정합니다 (퐁듀 필드 스폰 애드온).\\n이동 속도가 무작위가 아니면 적용되지 않습니다.",
+    "Sandbox_PongDuFieldSpawn_NameTag": "특수좀비 이름표 표시",
+    "Sandbox_PongDuFieldSpawn_NameTag_tooltip": "필드에서 자연 스폰된 특수좀비(후원자 없음) 머리 위에 종류 이름을 표시합니다 (예: '브루트').\\n조준·공격·피격 때 잠깐 뜹니다.\\n후원으로 소환된 특수좀비는 퐁듀 방해 효과의 '특수좀비 이름표 표시' 설정을 따릅니다.",
     "Sandbox_PongDuFieldSpawn_Weight_Sprinter": "일반 스프린터 비중",
     "Sandbox_PongDuFieldSpawn_Weight_Banshee": "밴시 비중",
     "Sandbox_PongDuFieldSpawn_Weight_Brute": "브루트 비중",
