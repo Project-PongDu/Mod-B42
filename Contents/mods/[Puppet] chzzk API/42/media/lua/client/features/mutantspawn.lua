@@ -291,6 +291,13 @@ local function initMutant(zombie, kind)
         zombie:doSprinter()
     elseif kind == "roach" then
         zombie:setVariable("PuppetRoach", true)
+        -- 로치: 빠른 걸음 고정 (speedType 2, 12-09 사용자 결정). 이동 속도는 크롤 노드 배속
+        -- (AnimSets/zombie-crawler/walktoward/roach_move.xml m_SpeedScale)이 정하므로 speedType 과 무관하다.
+        -- 고정하는 이유: 무작위 속도에서 speedType 1 이 걸리면 기는 좀비인데도 추격 중 넘어짐 판정
+        -- (IsoZombie.updateZombieTripping, crawling 을 안 봄)과 스프린터 울음 세트가 붙는다.
+        -- updateRoach 의 toggleCrawling -> DoZombieStats 는 speedType 이 -1 이 아니면 그대로 쓴다
+        -- (determineZombieSpeed) -> 기어도 2 가 유지된다.
+        zombie:doFastShambler()
     elseif kind == "sprinter" then
         -- 부활한 뛰좀 재적용 경로 (원 스폰은 서버 spawnZombies 가 처리)
         zombie:doSprinter()
@@ -366,9 +373,10 @@ end
 -- 적용되는 사고를 낸다(호드매니저 둔갑 버그와 동일 원인). OnZombieDead에서
 -- 항목을 지워 onlineID 재사용에도 오염되지 않게 한다.
 local _hpSnap = {}
-local SPRINT_KIND = { brute = true, tracer = true, sprinter = true }
+-- 밴시는 12-07 부터 뛰는 좀비(initMutant doSprinter)인데 여기서 빠져 있었다 (12-09 추가)
+local SPRINT_KIND = { brute = true, tracer = true, sprinter = true, banshee = true }
 -- 빠른 걸음이어야 하는 종류: walkType 이 숫자만("1"~"5")이어야 한다 (sprint*/slow* 면 덮어써진 것)
-local FAST_KIND = { slammer = true }
+local FAST_KIND = { slammer = true, roach = true }
 
 local function guardStats(zombie, kind)
     if not zombie:getVariableBoolean("PuppetMutantInit") then return end
