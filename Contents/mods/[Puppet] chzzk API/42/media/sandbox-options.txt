@@ -731,6 +731,11 @@ option PongDu.Mutant_Health_Brute = {
     page = PongDu_Debuff, translation = PongDu_Mutant_Health_Brute,
 }
 
+option PongDu.Brute_MaleChance = {
+    type = integer, min = 0, max = 100, default = 10,
+    page = PongDu_Debuff, translation = PongDu_Brute_MaleChance,
+}
+
 option PongDu.Mutant_Health_Roach = {
     type = double, min = 0.50, max = 30, default = 3.00,
     page = PongDu_Debuff, translation = PongDu_Mutant_Health_Roach,

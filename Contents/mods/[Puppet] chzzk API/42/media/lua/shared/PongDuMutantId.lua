@@ -142,6 +142,7 @@ M.FEMALE_CHANCE = {
     slammer  = 0,     -- 근육 상체 + 청바지 (남성 몸 전용 외형)
     roach    = 0,     -- 공사장 인부 (피투성이 남성 피부 + 남성 몸통 크롤러 메시만 맞춤)
     tracer   = 0,     -- 탈옥수 (남성 몸 UV 전신 문신 피부)
+    -- brute 는 femaleChance 가 샌드박스 Brute_MaleChance 로 정한다 (여성 고정 + 낮은 확률 남성)
 }
 
 M.DONOR_KEY  = "PongDuMutantDonors"
@@ -437,6 +438,12 @@ function M.applyFixedSkin(zombie, kind)
 end
 
 function M.femaleChance(kind)
+    -- 브루트: 여성 고정, 샌드박스 확률로만 남성(남성 브루트는 죽으면 퓨리로 진화). 사용 시점에 읽는다.
+    if kind == "brute" then
+        local male = SandboxVars.PongDu.Brute_MaleChance
+        M.log("brute femaleChance=" .. tostring(100 - male) .. " (Brute_MaleChance=" .. tostring(male) .. ")")
+        return 100 - male
+    end
     return M.FEMALE_CHANCE[kind] or 50
 end
 
