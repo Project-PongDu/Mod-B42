@@ -741,6 +741,60 @@ local function trFenceSide(zombie, target, object, properties)
     return "same"
 end
 
+-- trPassStart 는 아래(문 밀기·물체 넘기 블록)에 정의된다. 높은 담장 넘기(12-10)가 같은 경로 방식을 쓰므로 미리 이름만 잡는다.
+local trPassStartFwd = nil
+
+-- 12-10: 높은 담장을 경로 방식(TR_WallVault)으로 넘을 수 있는지 보고 넘긴다. 시작했으면 true.
+-- 담장 방향(북/서 변)을 읽어 담장 선·넘는 방향·좀비까지 거리를 구하고, 넘어간 쪽 2칸이 비어 있어야 한다
+-- (경로가 담장 너머 약 1.6타일까지 가고 그동안 충돌을 끈다). 못 쓰면 false -> 예전 ClimbWall 애님으로.
+local function trFenceVault(zombie, target, object, properties, via)
+    if not trPassStartFwd or not target then return false end
+    local sq = object:getSquare()
+    if not sq then return false end
+    local n = properties:has(IsoFlagType.TallHoppableN) or properties:has(IsoFlagType.WallN)
+        or properties:has(IsoFlagType.WallNTrans) or properties:has(IsoFlagType.collideN)
+    local w = properties:has(IsoFlagType.TallHoppableW) or properties:has(IsoFlagType.WallW)
+        or properties:has(IsoFlagType.WallWTrans) or properties:has(IsoFlagType.collideW)
+    if n == w then return false, "fence direction unknown" end
+    local line, pos, tpos, base, lat, dx, dy
+    if n then
+        line, pos, tpos, base, lat = sq:getY(), zombie:getY(), target:getY(), sq:getX(), zombie:getX()
+    else
+        line, pos, tpos, base, lat = sq:getX(), zombie:getX(), target:getX(), sq:getY(), zombie:getY()
+    end
+    local s = 1
+    if tpos < line then s = -1 end
+    if n then dx, dy = 0, s else dx, dy = s, 0 end
+    local dist = (line - pos) * s
+    if dist < -0.05 then return false, "already past fence line" end
+    if dist < 0 then dist = 0 end
+    if lat < base + 0.2 then lat = base + 0.2 elseif lat > base + 0.8 then lat = base + 0.8 end
+    -- 넘어간 쪽 2칸 확인
+    local cell = getCell()
+    local z = sq:getZ()
+    local prev = nil
+    for k = 1, 2 do
+        local along
+        if s > 0 then along = line + (k - 1) else along = line - k end
+        local S
+        if n then S = cell:getGridSquare(math.floor(lat), along, z) else S = cell:getGridSquare(along, math.floor(lat), z) end
+        if not S or not S:TreatAsSolidFloor() or S:isSolid() or S:isSolidTrans() or S:HasStairs() then
+            return false, "no room behind fence k=" .. tostring(k)
+        end
+        if prev and (prev:isWallTo(S) or prev:isWindowTo(S) or prev:isDoorTo(S)) then
+            return false, "wall behind fence k=" .. tostring(k)
+        end
+        prev = S
+    end
+    local nearX, nearY
+    if n then nearX, nearY = lat, line else nearX, nearY = line, lat end
+    trPassStartFwd(zombie, "WallVault", { nearX = nearX, nearY = nearY, dx = dx, dy = dy, dist = dist })
+    print("[Tracer] highfence vault start zid=" .. tostring(zombie:getOnlineID()) .. " via=" .. via
+        .. " fence=" .. tostring(sq:getX()) .. "," .. tostring(sq:getY()) .. " edge=" .. (n and "N" or "W")
+        .. " dir=(" .. tostring(dx) .. "," .. tostring(dy) .. ") dist=" .. string.format("%.2f", dist))
+    return true
+end
+
 -- 높은 담장 하나에 대한 처리. thumping = 지금 이 담장(또는 다른 높은 담장)을 두드리는 중
 local function trFenceHandle(zombie, object, properties, thumping)
     local k = zkey(zombie)
@@ -773,6 +827,10 @@ local function trFenceHandle(zombie, object, properties, thumping)
     if (thumping or zombie:isCollidedThisFrame())
         and zombie:isFacingObject(object, 0.5) then
         if thumping then zombie:setThumpTarget(nil) end
+        -- 12-10: 새 넘기 동작(경로 방식)을 먼저 시도하고, 못 쓰는 자리면 예전 ClimbWall 애님으로
+        local started, why = trFenceVault(zombie, target, object, properties, thumping and "thump" or "collide")
+        if started then return end
+        if why then trFenceLog(zombie, k, "vault fallback to climbwall: " .. why) end
         zombie:setVariable("hitreaction", "TRClimbWallReactionStart")
         trFence.active[k] = getTimestampMs()
         local sq = object:getSquare()
@@ -1996,6 +2054,16 @@ local trPassPaths = {
         -0.0576, -0.1501, -0.2494, -0.3557, -0.4701, -0.5948, -0.7300, -0.8733, -1.0217, -1.1730,
         -1.3259, -1.4796, -1.6335, -1.7874, -1.9414, -2.0954, -2.2493, -2.4033, -2.5573, -2.7113,
         -2.8653, -3.0192, -3.1732, -3.3272, -3.4804, -3.6297, -3.7663, -3.8777, -3.9580 } },
+    -- 12-10: 높은 담장 넘기(후보 B: WallRun -> ReverseVault -> FreeJump 를 이은 TR_WallVault.X, 30fps).
+    -- a = 담장 선까지 남은 거리(타일, + = 출발 쪽). 클립은 제자리이고 몸이 오르내리는 높이만 클립 안에 있다.
+    -- speed: 이 종류만의 재생 배속(사용자 지정 1.3).
+    WallVault = { dur = 1.7833, speed = 1.3, a = {
+        2.1183, 1.9699, 1.8240, 1.6835, 1.5523, 1.4354, 1.3095, 1.1906, 1.0706, 0.9528,
+        0.8353, 0.7205, 0.6222, 0.5415, 0.4795, 0.4309, 0.3852, 0.3396, 0.2962, 0.2584,
+        0.2286, 0.1907, 0.1516, 0.1097, 0.0689, 0.0390, 0.0262, 0.0179, 0.0101, 0.0042,
+        0.0004, -0.0032, -0.0352, -0.0962, -0.1592, -0.2247, -0.2937, -0.3662, -0.4405, -0.5148,
+        -0.5902, -0.6673, -0.7464, -0.8275, -0.9103, -0.9916, -1.0725, -1.1569, -1.2419, -1.3245,
+        -1.4031, -1.4778, -1.5498, -1.6205 } },
     HoodSlide = { dur = 1.6667, a = {
         0.4896, 0.4098, 0.3052, 0.1878, 0.0736, -0.0281, -0.1157, -0.1903, -0.2550, -0.3137,
         -0.3705, -0.4287, -0.4892, -0.5519, -0.6160, -0.6809, -0.7462, -0.8116, -0.8771, -0.9425,
@@ -2004,7 +2072,7 @@ local trPassPaths = {
         -2.0324, -2.1333, -2.2578, -2.4034, -2.5647, -2.7350, -2.9062, -3.0701, -3.2161, -3.3328,
         -3.4160 } },
 }
--- SPEED: 재생 배속(KJ 기본 1.3, 12-06 사용자 지정 1.7). ALIGN: 타일 방향과의 정렬 하한. DOOR_REACH/SLIDE_REACH: 발동 거리 상한(타일).
+-- SPEED: 재생 배속(KJ 기본 1.3, 12-06 사용자 지정 1.7). 경로 표에 speed 가 있으면 그 종류는 그 값을 쓴다. ALIGN: 타일 방향과의 정렬 하한. DOOR_REACH/SLIDE_REACH: 발동 거리 상한(타일).
 -- CLIP_W: HoodSlide 클립이 넘는 폭(타일), 실제 물체 깊이에 맞춰 늘이거나 줄인다. DOOR_HIT: 어깨가 문에 닿는 진행도.
 -- DOOR_CUT: 문을 지나 이만큼 가면 끊고 스프린트로 넘긴다(타일). SCAN_MS: 판정 주기. OPEN_MS: 문 직접 열기 재시도 간격.
 -- SLIDE_SURF_MAX: 넘을 수 있는 물체 윗면 높이 상한(타일 속성 Surface, 픽셀). 인게임 로그(surface=)를 보고 조정할 값.
@@ -2194,7 +2262,7 @@ local function trPassUpdate(zombie)
         if zombie:getVariableBoolean("TRPassActive") then zombie:setVariable("TRPassActive", false) end
         return false
     end
-    local pct = st.p0 + (getTimestampMs() - st.t0) / 1000 * trPass.SPEED / st.P.dur
+    local pct = st.p0 + (getTimestampMs() - st.t0) / 1000 * (st.P.speed or trPass.SPEED) / st.P.dur
     if st.door and not st.hit and pct >= trPass.DOOR_HIT then
         st.hit = true
         if not st.door:IsOpen() and not trPassOpenDoor(zombie, st.door) then
@@ -2262,6 +2330,8 @@ local function trPassStart(zombie, kind, o)
         .. " p0=" .. string.format("%.2f", st.p0) .. " cut=" .. string.format("%.2f", st.cutPct)
         .. " width=" .. tostring(st.width) .. " maxS=" .. tostring(o.maxS) .. " surface=" .. tostring(o.top))
 end
+
+trPassStartFwd = trPassStart
 
 -- 발동 판정. 시작했으면 true
 local function trPassTry(zombie)
