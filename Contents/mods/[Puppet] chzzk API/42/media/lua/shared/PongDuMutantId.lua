@@ -34,7 +34,8 @@ M.SLOT_KIND = {
     ["05"] = "slammer",
     ["06"] = "sprinter",
     ["07"] = "brute",      -- 폴백: 바닐라 진압경찰 복장 (SWAT 모드가 없을 때)
-    -- "08" : 예비 (아웃핏은 정의돼 있음, 종류 미배정)
+    ["08"] = "fury",       -- 퓨리(브루트 진화형) 기본: SWAT 하체·장갑만 (상의는 진화 때 찢겨 떨어짐)
+    ["09"] = "fury",       -- 퓨리 폴백: 바닐라 진압경찰 하체·장갑만
 }
 
 -- 다른 모드 아이템을 입는 아웃핏의 폴백. items 중 하나라도 스크립트에 없으면 slot 아웃핏으로 소환한다.
@@ -59,6 +60,28 @@ M.OUTFIT_FALLBACK = {
             "Base.SWAT_Boots",
         },
     },
+    fury = {
+        slot  = "09",
+        mods  = { "[J&G] SWAT Uniform", "KATTAJ1_ClothesCore" },
+        items = {
+            "Base.SWAT_Gloves",
+            "Base.SWAT_Pants_Tuck",
+            "Base.SWAT_Thigh_Pads",
+            "Base.SWAT_KneePads_Defender",
+            "Base.SWAT_Boots",
+        },
+    },
+}
+
+-- ── 퓨리 진화 (남성 브루트가 죽으면 그 자리에서 퓨리로 일어난다, PongDuFuryServer.lua) ──────────
+-- 처음 소환된 브루트 슬롯 -> 퓨리 슬롯. 강령술로 일어난 브루트(R02)는 진화하지 않는다.
+M.FURY_FROM = { ["02"] = "08", ["07"] = "09" }
+-- 진화할 때 찢겨 바닥에 떨어지는 상의 장비 (나머지 하체·장갑·허리띠·진압봉은 그대로 입고 일어난다)
+M.FURY_DROP = {
+    "Base.SWAT_Helmet_Rook_FaceShield", "Base.SWAT_Balaclava", "Base.SWAT_Jacket", "Base.SWAT_LightVest",
+    "Base.SWAT_ShoulderPads_Patriot", "Base.SWAT_Elbow_Pads", "Base.IceHockeyNeckGuard",
+    "Base.Hat_RiotHelmet", "Base.Shirt_PoliceBlue", "Base.Vest_BulletPolice",
+    "Base.ElbowPad_Left_Tactical", "Base.ElbowPad_Right_Tactical",
 }
 
 -- 종류 -> 기본 슬롯 (폴백 슬롯은 제외)
@@ -83,6 +106,7 @@ M.RISEN_BASE = {
     tracer   = "R04",
     slammer  = "R05",
     sprinter = "R06",
+    fury     = "R08",   -- 기본 08·폴백 09 공용 (장식 없음)
 }
 -- 종류 -> 숨김 장식 아이템 fullType (순서 = 슬롯 이름의 비트 순서. clothing.xml 생성과 같아야 한다)
 M.COSMETICS = {
@@ -142,6 +166,7 @@ M.FEMALE_CHANCE = {
     slammer  = 0,     -- 근육 상체 + 청바지 (남성 몸 전용 외형)
     roach    = 0,     -- 공사장 인부 (피투성이 남성 피부 + 남성 몸통 크롤러 메시만 맞춤)
     tracer   = 0,     -- 탈옥수 (남성 몸 UV 전신 문신 피부)
+    fury     = 0,     -- 남성 브루트의 진화형 (직접 소환도 남성)
     -- brute 는 femaleChance 가 샌드박스 Brute_MaleChance 로 정한다 (여성 고정 + 낮은 확률 남성)
 }
 
@@ -345,6 +370,17 @@ M.ATTACHED_WEAPONS = {
         ensureItem = "Base.Belt2",
         weapons = { "Base.Nightstick" },
     },
+    -- 퓨리: 브루트 진압봉을 그대로 찬다 (진화 때는 시체의 진압봉이 그대로 따라오고, 가상화 후 다시 입힐 때·직접 소환 때 붙는다)
+    fury = {
+        id = "pongduFuryNightstick",
+        chance = 100,
+        weaponLocation = { "Nightstick Left" },
+        bloodLocations = nil,
+        addHoles = false,
+        daySurvived = 0,
+        ensureItem = "Base.Belt2",
+        weapons = { "Base.Nightstick" },
+    },
 }
 
 local function registerAttachedWeapons()
@@ -383,6 +419,7 @@ M.FIXED_HAIR = {
     roach    = { maleHaircut = "CrewCut:100", beard = "null:100" },   -- 안전모(ChanceToFall 없음)에 거의 가려진다
     brute    = { maleHaircut = "Bald:100", femaleHaircut = "Bald:100" },   -- 성별 50%라 남녀 모두 대머리. 수염은 그대로
     tracer   = { maleHaircut = "Bald:100", beard = "null:100" },   -- 탈옥수: 빡빡이, 수염 없음(해골 얼굴 문신이 가려지지 않게)
+    fury     = { maleHaircut = "Bald:100" },   -- 브루트처럼 대머리. 수염은 그대로
 }
 
 local function registerFixedHair()
@@ -424,6 +461,7 @@ M.FIXED_SKIN = {
     banshee = "PongDu_BansheeBurn_F",   -- 전신 화상 붕대 + 양눈 가림 + 입술 없는 이빨 (여성 UV, 바닐라 F_ZedBody 알파 유지)
     roach    = "PongDu_RoachBlood_M",     -- 피투성이: 손·전완(반팔 밖) 끌린 피, 목 흘러내린 피, 몸통은 허리 쪽으로 흠뻑 (M_ZedBody02_level2 기반, 알파 유지)
     tracer   = "PongDu_TracerInk_M",      -- 탈옥수 전신 문신(치카노 블랙앤그레이, 바닐라 흰 눈을 살린 해골 얼굴). 1024px, M_ZedBody01_level1 기반, 알파 유지
+    fury     = "PongDu_FuryFlush_M",      -- 술 많이 마신 듯 붉게 달아오른 얼굴·목·가슴. M_ZedBody01_level1 기반, 알파 유지
 }
 
 --- 고정 피부가 있는 종류면 넣는다. 반환: 바뀌었으면 true

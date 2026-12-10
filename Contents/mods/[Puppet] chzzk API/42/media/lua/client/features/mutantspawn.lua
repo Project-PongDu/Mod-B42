@@ -55,10 +55,10 @@ end
 --  풀리면 PuppetMutantInit 가드가 리셋되므로 다음 틱에 자동 재적용된다.
 -- ═══════════════════════════════════════════════════════════════════════════
 
-local KINDS = { "banshee", "brute", "roach", "tracer", "slammer" }
+local KINDS = { "banshee", "brute", "roach", "tracer", "slammer", "fury" }
 
 -- 샌드박스 타입 필터: PongDu.Mutant_<종류> 체크된 것만 등장 풀에 포함.
--- 5종 전부 해제면 스프린터 1마리로 폴백
+-- 전부 해제면 스프린터 1마리로 폴백 (퓨리는 기본 꺼짐: 원래 남성 브루트의 진화로만 나온다)
 -- (서버 spawnSpecialZombie는 kind="sprinter"도 전용 아웃핏(슬롯 06)으로 소환,
 --  클라 initMutant가 walkType 적용).
 local KIND_OPTION = {
@@ -67,6 +67,7 @@ local KIND_OPTION = {
     roach    = "Mutant_Roach",
     tracer   = "Mutant_Tracer",
     slammer  = "Mutant_Slammer",
+    fury     = "Mutant_Fury",
 }
 
 local function pickKind()
@@ -88,6 +89,7 @@ local haloKey = {
     tracer   = "IGUI_mutant_name_tracer",
     slammer  = "IGUI_mutant_name_slammer",
     sprinter = "IGUI_mutant_name_sprinter",
+    fury     = "IGUI_mutant_name_fury",
 }
 
 -- 소환 외침: 욕(SWEAR) + 종류(mutateType) + 마무리(ENDMENT) 3파트를 랜덤 조합.
@@ -139,6 +141,7 @@ local HEALTH_OPT = {
     roach    = "PongDu.Mutant_Health_Roach",
     tracer   = "PongDu.Mutant_Health_Tracer",
     slammer  = "PongDu.Mutant_Health_Slammer",
+    fury     = "PongDu.Mutant_Health_Fury",
 }
 
 local function mutantHealth(kind)
@@ -216,7 +219,7 @@ end
 -- 선택으로 막는다. 노드 선택은 매 프레임 변수 값으로 결정돼 타이밍 경쟁이 없다.
 -- 뛰좀(sprinter)은 바닐라 뛰는 좀비와 같게 넘어짐을 그대로 둔다.
 -- 밴시 (2026-12-08): 전엔 banshee.lua 가 BumpType 을 Lua 로 지웠는데, bumped 진입 뒤에 지워져 상태에 갇혀 굳는 일이 있어 여기로 옮겼다.
-local NO_TRIP_KIND = { brute = true, tracer = true, banshee = true }
+local NO_TRIP_KIND = { brute = true, tracer = true, banshee = true, fury = true }
 
 -- 검증 로그: 넘어짐 판정이 걸린 뒤 PongDuNoTrip 노드가 돌았는지(=bumped 상태 중 넘어지지 않음)
 -- 확인용. 판정 1회당 한 번만 찍는다. 넘어졌다면 이 로그 뒤에 getup 이 보이고 onFloor=true 가 찍힌다.
@@ -280,7 +283,8 @@ local function initMutant(zombie, kind)
     zombie:setVariable(SLAM.VAR_THUMP, kind == "slammer")
     -- 밴시 느린 달리기·포효 노드 조건도 같은 이유로 다른 종류면 지운다
     if kind ~= "banshee" then banshee.clearVars(zombie) end
-    if kind == "brute" then
+    if kind == "brute" or kind == "fury" then
+        -- 퓨리(브루트 진화형)도 브루트처럼 뛰는 좀비. 짐승 질주·공격 배속은 이후 단계에서 클립으로 붙인다.
         -- 괴력(ZombieLore.Strength=1 스왑 + DoZombieStats)은 뺐다: B42 DoZombieStats 는
         -- strength == -1(최초 생성·재사용 리셋 직후)일 때만 근력을 정해 이 시점엔 효과가 없고,
         -- 근력은 문·창문·바리케이드·차량 공격 피해에만 쓰인다. 대신 시각·청각·인지·기억력만
@@ -374,7 +378,7 @@ end
 -- 항목을 지워 onlineID 재사용에도 오염되지 않게 한다.
 local _hpSnap = {}
 -- 밴시는 12-07 부터 뛰는 좀비(initMutant doSprinter)인데 여기서 빠져 있었다 (12-09 추가)
-local SPRINT_KIND = { brute = true, tracer = true, sprinter = true, banshee = true }
+local SPRINT_KIND = { brute = true, tracer = true, sprinter = true, banshee = true, fury = true }
 -- 빠른 걸음이어야 하는 종류: walkType 이 숫자만("1"~"5")이어야 한다 (sprint*/slow* 면 덮어써진 것)
 local FAST_KIND = { slammer = true, roach = true }
 
@@ -615,7 +619,7 @@ Events.OnWeaponHitCharacter.Add(function(attacker, target, _weapon, _damage)
     if not (attacker and instanceof(attacker, "IsoPlayer") and attacker:isLocalPlayer()) then return end
     if not attacker:isDoShove() then return end
     local kind = PongDuMutantId.kindOf(target)
-    if kind ~= "brute" and kind ~= "tracer" and kind ~= "slammer" then return end
+    if kind ~= "brute" and kind ~= "tracer" and kind ~= "slammer" and kind ~= "fury" then return end
     -- 엔진의 밀치기 넘어짐 판정 = 공격자 크리티컬(IsoZombie.hitConsequences: knockedDown = isCriticalHit ...).
     -- 밀치기 크리티컬 확률은 IsoPlayer.calculateCritChance: 기본 35% + 근력 레벨 x2 - 지침·과적·공포 무들, 뒤에서 치면 가산.
     local crit = attacker:isCriticalHit()
@@ -3008,6 +3012,7 @@ local SENSES = {
     roach   = { sight = 2, hearing = 2 },   -- 보통 / 보통
     tracer  = { sight = 1, hearing = 1 },   -- 매의 눈 / 귀신같이 들림
     brute   = { sight = 2, hearing = 1 },   -- 보통 / 귀신같이 들림
+    fury    = { sight = 2, hearing = 1 },   -- 브루트와 같음
     slammer = { sight = 1, hearing = 2 },   -- 매의 눈 / 보통
 }
 local VAR_SENSES = "PuppetSensesInit"
@@ -3096,8 +3101,8 @@ local function applyMutant(zombie)
     if NO_TRIP_KIND[kind] then logTripOnce(zombie, kind) end
     if kind == "banshee" then
         banshee.update(zombie)
-    elseif kind == "brute" then
-        updateBrute(zombie)
+    elseif kind == "brute" or kind == "fury" then
+        updateBrute(zombie)   -- 퓨리도 넉다운 면역 + 공격 시 밀쳐내기
     elseif kind == "roach" then
         updateRoach(zombie)
     elseif kind == "tracer" then
@@ -3140,6 +3145,7 @@ local NAME_KEY = {
     sprinter = "IGUI_mutant_name_sprinter",
     tracer   = "IGUI_mutant_name_tracer",
     slammer  = "IGUI_mutant_name_slammer",
+    fury     = "IGUI_mutant_name_fury",
 }
 
 local TAG_COLOR = {      -- 밴시/브루트는 CDDA 원본 색, 로치는 바퀴 갈색
@@ -3149,6 +3155,7 @@ local TAG_COLOR = {      -- 밴시/브루트는 CDDA 원본 색, 로치는 바�
     sprinter = {255, 165, 0},
     tracer   = {0, 200, 180},   -- 파쿠르 테마 청록
     slammer  = {230, 200, 0},   -- 중장비 노랑
+    fury     = {255, 90, 0},    -- 브루트 빨강보다 달아오른 주황빨강
 }
 
 local _showTags = {}     -- [onlineID] = { zombie=, ttl=, tdo=TextDrawObject }
