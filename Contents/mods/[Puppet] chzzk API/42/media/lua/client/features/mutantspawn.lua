@@ -743,6 +743,8 @@ end
 
 -- trPassStart 는 아래(문 밀기·물체 넘기 블록)에 정의된다. 높은 담장 넘기(12-10)가 같은 경로 방식을 쓰므로 미리 이름만 잡는다.
 local trPassStartFwd = nil
+-- 12-12: 3D 뷰어 확정 벽 오르기(1층 WallClimb1 / 2층 WallClimb2)도 trPass 경로 방식이라 정의가 아래에 있다. 이름만 먼저 잡는다.
+local trClimbTryFwd = nil
 
 -- 12-10: 높은 담장을 경로 방식(TR_WallVault)으로 넘을 수 있는지 보고 넘긴다. 시작했으면 true.
 -- 담장 방향(북/서 변)을 읽어 담장 선·넘는 방향·좀비까지 거리를 구하고, 넘어간 쪽 2칸이 비어 있어야 한다
@@ -1109,6 +1111,9 @@ local function updateTracerWallUp(zombie)
             and wallTarget:getZ() >= zombie:getZ()) then return end
         onLadder = true
     end
+    -- 12-12: 정면으로 벽에 다가오는 중이면 부딪히기 전(벽선 1.3타일 안)에 새 벽 오르기(경로 방식)를 시작한다.
+    -- 클립의 도움닫기가 그 거리에 맞는 프레임부터 재생된다. 벽에 이미 붙었으면(1층) 아래 예전 흐름으로.
+    if trClimbTryFwd and trClimbTryFwd(zombie, wallTarget) then return end
     if not zombie:isCollidedThisFrame() then return end
     local baseSq = zombie:getCurrentSquare()
     if not baseSq then return end
@@ -2064,6 +2069,30 @@ local trPassPaths = {
         0.0004, -0.0032, -0.0352, -0.0962, -0.1592, -0.2247, -0.2937, -0.3662, -0.4405, -0.5148,
         -0.5902, -0.6673, -0.7464, -0.8275, -0.9103, -0.9916, -1.0725, -1.1569, -1.2419, -1.3245,
         -1.4031, -1.4778, -1.5498, -1.6205 } },
+    -- 12-12 (3D 뷰어 확정, TR_WallClimb1.X / TR_WallClimb1Top.X): 1층 벽 클라임: 왼발 벽 디딤 -> 오른발로 옥상 모서리 밟고 박차기 -> 공중 앞구르기 착지(벽선 너머 1.12타일).
+    -- a = 벽선까지 남은 거리(타일, + = 출발 쪽). up = 올라가는 층수, upPct = 골반이 벽선을 넘는 진행도(여기서 텔레포트하고 Top 클립으로 하드컷).
+    -- shiftEnd = 첫 벽 디딤 진행도(도움닫기 보정이 여기서 끝난다), p0max = 벽 디딤 2프레임 전(이보다 늦게 시작하지 않는다),
+    -- minDist = 이보다 벽에 가까우면 발이 벽을 파고들어 이 흐름을 쓰지 않는다(1층은 예전 흐름으로).
+    WallClimb1 = { dur = 1.8667, speed = 1.75, up = 1, upPct = 0.5179, shiftEnd = 0.2143, p0max = 0.1786, minDist = 0.670, a = {
+        1.3700, 1.3433, 1.3000, 1.2400, 1.1800, 1.1233, 1.0700, 1.0167, 0.9667, 0.9200,
+        0.8667, 0.8167, 0.7700, 0.7300, 0.6867, 0.6400, 0.6000, 0.5600, 0.5200, 0.4933,
+        0.4933, 0.4933, 0.4733, 0.4067, 0.3400, 0.2600, 0.1767, 0.0900, -0.0100, -0.1100,
+        -0.2100, -0.3167, -0.4167, -0.5100, -0.5767, -0.6267, -0.6600, -0.6600, -0.6600, -0.6600,
+        -0.6600, -0.6600, -0.6600, -0.7133, -0.7633, -0.8100, -0.8567, -0.9000, -0.9400, -0.9600,
+        -0.9833, -1.0100, -1.0500, -1.0800, -1.1000, -1.1133, -1.1200 } },
+    -- 12-12 (3D 뷰어 확정, TR_WallClimb2.X / TR_WallClimb2Top.X): 2층 벽 오르기: 벽 세 번 디딤 -> 옥상 모서리 넘어 Webster 착지(벽선 너머 0.99타일).
+    -- a = 벽선까지 남은 거리(타일, + = 출발 쪽). up = 올라가는 층수, upPct = 골반이 벽선을 넘는 진행도(여기서 텔레포트하고 Top 클립으로 하드컷).
+    -- shiftEnd = 첫 벽 디딤 진행도(도움닫기 보정이 여기서 끝난다), p0max = 벽 디딤 2프레임 전(이보다 늦게 시작하지 않는다),
+    -- minDist = 이보다 벽에 가까우면 발이 벽을 파고들어 이 흐름을 쓰지 않는다(1층은 예전 흐름으로).
+    WallClimb2 = { dur = 2.3333, speed = 1.5, up = 2, upPct = 0.6000, shiftEnd = 0.1429, p0max = 0.1143, minDist = 0.489, a = {
+        1.3060, 1.2793, 1.2260, 1.1460, 1.0660, 0.9827, 0.8960, 0.8160, 0.7360, 0.6560,
+        0.5893, 0.5460, 0.5260, 0.5260, 0.5260, 0.5260, 0.5260, 0.5260, 0.5260, 0.5260,
+        0.5260, 0.5260, 0.5093, 0.4627, 0.4160, 0.3893, 0.3727, 0.3660, 0.3593, 0.3560,
+        0.3560, 0.3493, 0.3427, 0.3360, 0.3360, 0.3360, 0.3260, 0.3060, 0.2727, 0.2260,
+        0.1527, 0.0660, -0.0340, -0.1473, -0.2607, -0.3740, -0.4740, -0.5607, -0.6340, -0.6807,
+        -0.7073, -0.7140, -0.7140, -0.7140, -0.7140, -0.7140, -0.7140, -0.7140, -0.7140, -0.7340,
+        -0.7540, -0.7740, -0.7940, -0.8140, -0.8407, -0.8640, -0.8840, -0.9107, -0.9407, -0.9740,
+        -0.9940 } },
     HoodSlide = { dur = 1.6667, a = {
         0.4896, 0.4098, 0.3052, 0.1878, 0.0736, -0.0281, -0.1157, -0.1903, -0.2550, -0.3137,
         -0.3705, -0.4287, -0.4892, -0.5519, -0.6160, -0.6809, -0.7462, -0.8116, -0.8771, -0.9425,
@@ -2217,7 +2246,7 @@ local function trPassAt(st, pct)
     local i = math.floor(f)
     local a
     if i >= n then a = A[n] else a = A[i] + (A[i + 1] - A[i]) * (f - i) end
-    if st.shift ~= 0 and pct < st.takeoff then a = a + st.shift * (1 - pct / st.takeoff) end
+    if st.shift ~= 0 and pct < st.takeoff then a = a + st.shift * (1 - (pct - st.p0) / (st.takeoff - st.p0)) end
     return trPassAcross(st, a)
 end
 
@@ -2238,6 +2267,7 @@ local function trPassEnd(zombie, st, why)
     trPass.state[k] = nil
     zombie:setVariable("TRPassActive", false)
     zombie:setVariable("TRPassKind", "")
+    zombie:setVariable("TRPassTop", false)
     if zombie:isVariable("hitreaction", "TRPass") then
         zombie:setVariable("hitreaction", "")
     end
@@ -2248,6 +2278,25 @@ local function trPassEnd(zombie, st, why)
     print("[Tracer] pass end (" .. why .. ") kind=" .. tostring(st.kind) .. " zid=" .. tostring(zombie:getOnlineID())
         .. " at=(" .. string.format("%.2f,%.2f", zombie:getX(), zombie:getY())
         .. ") ms=" .. tostring(getTimestampMs() - st.t0))
+end
+
+-- 벽 오르기(12-12) 층 이동. trWallUpTeleport 와 같은 순서: setZ 만 하면 snapZToCurrentSquare 가
+-- 아래층 current 기준으로 z 를 깎으므로 current 를 먼저 위층 칸으로 잡고 setMovingSquareNow.
+local function trPassClimbUp(zombie, st)
+    local x, y = zombie:getX(), zombie:getY()
+    local tz = st.z0 + st.P.up
+    local destSq = getCell():getGridSquare(math.floor(x), math.floor(y), tz)
+    print("[Tracer] wallclimb teleport kind=" .. tostring(st.kind) .. " zid=" .. tostring(zombie:getOnlineID())
+        .. " at=(" .. string.format("%.2f,%.2f", x, y) .. ") z " .. tostring(st.z0) .. " -> " .. tostring(tz)
+        .. " sq=" .. tostring(destSq ~= nil))
+    if not destSq then return false end
+    st.top = true
+    zombie:setZ(tz)
+    zombie:setLastZ(tz)
+    zombie:setCurrent(destSq)
+    zombie:setMovingSquareNow()
+    zombie:setVariable("TRPassTop", true)
+    return true
 end
 
 -- 진행 중이면 true
@@ -2271,6 +2320,14 @@ local function trPassUpdate(zombie)
             return false
         end
         print("[Tracer] pass door opened zid=" .. tostring(zombie:getOnlineID()))
+    end
+    if st.P.up and not st.top and pct >= st.P.upPct then
+        -- 벽 오르기(12-12): 골반이 벽선을 넘는 순간 위층으로 올리고 Top 클립(같은 자세, 위층 기준 높이)으로 하드컷
+        trPassPlace(zombie, st, pct)
+        if not trPassClimbUp(zombie, st) then
+            trPassEnd(zombie, st, "no dest square")
+            return false
+        end
     end
     if pct >= st.cutPct then
         trPassPlace(zombie, st, st.cutPct)
@@ -2307,6 +2364,21 @@ local function trPassStart(zombie, kind, o)
             end
         end
     end
+    -- 벽 오르기(12-12): 너무 가까워 벽 디딤 뒤에서 시작하게 되면 디딤 2프레임 전(p0max)에서 틀고
+    -- 모자란 거리(음수)를 디딤 순간(shiftEnd)까지 줄인다. 도움닫기 보정 끝도 디딤 순간으로.
+    if P.shiftEnd then st.takeoff = P.shiftEnd end
+    if P.p0max and st.p0 > P.p0max then
+        local f = 1 + P.p0max * (n - 1)
+        local i = math.floor(f)
+        local aAt = A[i] + (A[i + 1] - A[i]) * (f - i)
+        st.p0 = P.p0max
+        st.shift = o.dist - aAt
+    end
+    if P.up then
+        st.z0 = math.floor(zombie:getZ())
+        st.top = false
+    end
+    zombie:setVariable("TRPassTop", false)
     -- 끊는 지점: 문은 DOOR_CUT 타일 지난 곳, 뒤가 막혀 있으면 그 앞(o.maxS)
     local limit = o.maxS
     if kind == "DoorBarge" and (not limit or limit > trPass.DOOR_CUT) then limit = trPass.DOOR_CUT end
@@ -2332,6 +2404,122 @@ local function trPassStart(zombie, kind, o)
 end
 
 trPassStartFwd = trPassStart
+
+-- ── 트레이서: 벽 오르기 1층/2층 (12-12, 3D 뷰어 확정 클립) ─────────────────────
+-- 표적이 위층에 있고 정면(동서남북, 정렬 ALIGN 이상)으로 벽에 다가오면 벽선까지 PROBE 타일 안에서 시작한다.
+-- 표적이 2층 이상 위면 2층(WallClimb2)을 먼저 보고, 안 되면 1층(WallClimb1). 판정 기하는 예전 벽 클라임(원본
+-- Climb.isClimbableWallInBounds 이식)과 같다: 착지 칸 바닥·점유·계단, 출발 칸 머리 위, 벽선의 모서리 플래그.
+-- 추가로 1층은 착지가 벽선 너머 1.12타일이라 두 번째 칸까지 본다.
+-- 벽 앞 칸 바닥(z)에서 앞으로 못 가는 경우(벽·막힘)만 오른다. 창문·문은 다른 동작(창문 다이빙·문 밀기)이 맡는다.
+local trClimb = { PROBE = 1.30, ALIGN = 0.85 }
+
+local function trClimbLandingOk(bx, by, z, dx, dy, levels, tiles)
+    local cell = getCell()
+    for l = 1, levels do
+        local up = cell:getGridSquare(bx, by, z + l)
+        if up and (up:TreatAsSolidFloor() or up:isSolid() or up:isSolidTrans()) then
+            return false, "blocked overhead l=" .. tostring(l)
+        end
+    end
+    local zt = z + levels
+    local B = cell:getGridSquare(bx, by, zt)
+    local prev = nil
+    for k = 1, tiles do
+        local S = cell:getGridSquare(bx + dx * k, by + dy * k, zt)
+        if not S or not S:TreatAsSolidFloor() then return false, "no floor k=" .. tostring(k) end
+        if S:isSolid() or S:isSolidTrans() or S:HasStairs() then return false, "occupied/stairs k=" .. tostring(k) end
+        if k == 1 then
+            -- 벽선의 모서리 플래그(원본 분기와 같음): 넘는 쪽 칸 또는 출발 쪽 위층 칸의 W/N 변
+            local blocked = false
+            if dx > 0 then blocked = trWallUpBlockedW(S)
+            elseif dx < 0 then blocked = B ~= nil and trWallUpBlockedW(B)
+            elseif dy > 0 then blocked = trWallUpBlockedN(S)
+            else blocked = B ~= nil and trWallUpBlockedN(B) end
+            if blocked then return false, "edge flag blocked" end
+        elseif prev and (prev:isWallTo(S) or prev:isWindowTo(S) or prev:isDoorTo(S)) then
+            return false, "wall on roof k=" .. tostring(k)
+        end
+        prev = S
+    end
+    return true
+end
+
+-- 시작했으면 true
+local function trClimbTry(zombie, wallTarget)
+    if zombie:isbFalling() then return false end
+    local sq = zombie:getCurrentSquare()
+    if not sq or sq:HasStairs() then return false end
+    local z = sq:getZ()
+    if zombie:getZ() - z > 0.1 or z >= 30 then return false end
+    local fwd = zombie:getForwardDirection()
+    local fx, fy = fwd:getX(), fwd:getY()
+    local dx, dy = 0, 0
+    if math.abs(fx) >= trClimb.ALIGN then
+        if fx > 0 then dx = 1 else dx = -1 end
+    elseif math.abs(fy) >= trClimb.ALIGN then
+        if fy > 0 then dy = 1 else dy = -1 end
+    else
+        return false
+    end
+    local x, y = zombie:getX(), zombie:getY()
+    local pos, lat
+    if dx ~= 0 then pos, lat = x, y else pos, lat = y, x end
+    local s = dx + dy
+    local line0
+    if s > 0 then line0 = math.floor(pos) + 1 else line0 = math.floor(pos) end
+    local cell = getCell()
+    local sx, sy = sq:getX(), sq:getY()
+    local tz = math.floor(wallTarget:getZ())
+    for k = 0, 1 do
+        local line = line0 + s * k
+        local dist = (line - pos) * s
+        if dist > trClimb.PROBE then return false end
+        local bx, by = sx + dx * k, sy + dy * k
+        local B = cell:getGridSquare(bx, by, z)
+        if not B then return false end
+        if k == 1 then
+            -- 한 칸 더 가서 벽이 있는 경우: 그 칸까지는 걸어갈 수 있어야 한다
+            if not B:TreatAsSolidFloor() or B:isSolid() or B:isSolidTrans() or B:HasStairs()
+                or sq:isBlockedTo(B) or sq:isWallTo(B) or sq:isWindowTo(B) or sq:isDoorTo(B) then return false end
+        end
+        local Ahead = cell:getGridSquare(bx + dx, by + dy, z)
+        local wall = Ahead == nil or Ahead:isSolid() or Ahead:isSolidTrans() or B:isWallTo(Ahead)
+        if wall and Ahead and (B:isWindowTo(Ahead) or B:isDoorTo(Ahead)) then wall = false end
+        if wall then
+            local first, last = 1, 1
+            if tz >= z + 2 then first, last = 2, 1 end
+            for lv = first, last, -1 do
+                local kind = "WallClimb" .. tostring(lv)
+                local P = trPassPaths[kind]
+                local tiles = 1
+                if lv == 1 then tiles = 2 end
+                local ok, why = trClimbLandingOk(bx, by, z, dx, dy, lv, tiles)
+                if not ok then
+                    trLog(zombie, "wallclimb" .. tostring(lv) .. ": " .. tostring(why))
+                elseif lv == 1 and dist < P.minDist then
+                    -- 벽에 이미 붙었다: 새 클립은 발이 벽을 파고든다 -> 부딪힘 판정의 예전 흐름에 맡긴다
+                    trLog(zombie, "wallclimb1: too close dist=" .. string.format("%.2f", dist))
+                    return false
+                else
+                    local base = math.floor(lat)
+                    if lat < base + 0.2 then lat = base + 0.2 elseif lat > base + 0.8 then lat = base + 0.8 end
+                    local nearX, nearY
+                    if dx ~= 0 then nearX, nearY = line, lat else nearX, nearY = lat, line end
+                    if dist < 0 then dist = 0 end
+                    trPassStart(zombie, kind, { nearX = nearX, nearY = nearY, dx = dx, dy = dy, dist = dist })
+                    print("[Tracer] wallclimb start kind=" .. kind .. " zid=" .. tostring(zombie:getOnlineID())
+                        .. " from=(" .. string.format("%.2f,%.2f", x, y) .. "," .. tostring(z) .. ") line=" .. tostring(line)
+                        .. " dir=(" .. tostring(dx) .. "," .. tostring(dy) .. ") dist=" .. string.format("%.2f", dist)
+                        .. " targetZ=" .. tostring(tz))
+                    return true
+                end
+            end
+            return false
+        end
+    end
+    return false
+end
+trClimbTryFwd = trClimbTry
 
 -- 발동 판정. 시작했으면 true
 local function trPassTry(zombie)

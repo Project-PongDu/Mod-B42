@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 트레이서 1층 벽 클라임 (B42, 12-12): 왼발로 벽 디딤 -> 오른발로 옥상 모서리 밟고 박차기 -> 공중 앞구르기 착지.
+     클립 TR_WallClimb1Top (1.8667초, 30fps). 3D 뷰어 확정 클립을 PZ 뼈대로 구운 것. 클립은 수평 제자리이고 몸 높이만 들어 있다.
+     전진은 Lua(mutantspawn.lua trPass, 종류 WallClimb1)가 경로 표로 매 틱 좌표를 놓는다. 재생 위치는 TRPassT(0~1), 배속 1.75 는 Lua 경로 표의 speed.
+     텔레포트 후(z+1 층 기준 높이 = 같은 자세에서 몸 높이만 1층 내림). 블렌드 0 하드컷: 블렌드를 주면 1층 기준 높은 자세가 위층 좌표에 얹혀 튄다. -->
+<animNode>
+	<m_Name>TRPass_WallClimb1Top</m_Name>
+	<m_AnimName>TR_WallClimb1Top</m_AnimName>
+	<m_ConditionPriority>1</m_ConditionPriority>
+	<m_Looped>false</m_Looped>
+	<m_SpeedScale>1.00</m_SpeedScale>
+	<m_BlendTime>0.00</m_BlendTime>
+	<m_useDeferredMovement>false</m_useDeferredMovement>
+	<m_TrackTimeToVariable>TRPassT</m_TrackTimeToVariable>
+	<m_Conditions>
+		<m_Name>hitreaction</m_Name>
+		<m_Type>STRING</m_Type>
+		<m_Value>TRPass</m_Value>
+	</m_Conditions>
+	<m_Conditions>
+		<m_Name>TRPassKind</m_Name>
+		<m_Type>STRING</m_Type>
+		<m_Value>WallClimb1</m_Value>
+	</m_Conditions>
+	<m_Conditions>
+		<m_Name>TRPassTop</m_Name>
+		<m_Type>BOOL</m_Type>
+		<m_Value>true</m_Value>
+	</m_Conditions>
+	<m_Events>
+		<m_EventName>PlaySound</m_EventName>
+		<m_TimePc>0.839</m_TimePc>
+		<m_ParameterValue>LandHeavy</m_ParameterValue>
+	</m_Events>
+</animNode>
