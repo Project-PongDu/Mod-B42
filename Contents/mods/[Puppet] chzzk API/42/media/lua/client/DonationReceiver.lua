@@ -21,7 +21,7 @@ local function saveUISettings()
 end
 
 local function loadUISettings()
-    if not fileExists("DonationUI.ini") then return end
+    if not getModStorage():exists("DonationUI.ini") then return end
     local r = getFileReader("DonationUI.ini", true)
     if not r then return end
     local line = r:readLine()

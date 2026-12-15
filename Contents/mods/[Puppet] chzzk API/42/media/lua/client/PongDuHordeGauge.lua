@@ -112,7 +112,7 @@ local function saveCfg()
 end
 
 local function loadCfg()
-    if not fileExists(CFG_FILE) then
+    if not getModStorage():exists(CFG_FILE) then
         glog("no saved layout, docking to top-right")
         return
     end
