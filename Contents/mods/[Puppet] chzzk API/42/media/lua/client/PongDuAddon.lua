@@ -133,8 +133,9 @@ function PongDuAddon.register(featureId, def)
 
     -- 큐박스 라벨 / 테스트 메뉴 표시명 / 큐박스 색은 퐁듀 공용 leaf 테이블을
     -- 그대로 참조하므로 여기서 같이 채워준다. 내장 기능 값은 덮어쓰지 않는다.
-    if labelKey[featureId] == nil then
-        labelKey[featureId] = def.labelKey
+    -- labelKey 모듈은 { map, resolve } 형태다. resolve()가 map만 찾으므로 map에 넣는다.
+    if labelKey.map[featureId] == nil then
+        labelKey.map[featureId] = def.labelKey
     end
     if def.color ~= nil then
         if isColor(def.color) then
