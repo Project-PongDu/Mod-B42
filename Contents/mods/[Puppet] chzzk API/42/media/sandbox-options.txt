@@ -927,6 +927,11 @@ option PongDu.Horde_ShowIndicator = {
     page = PongDu_Server, translation = PongDu_Horde_ShowIndicator,
 }
 
+option PongDu.Horde_ScreenTint = {
+    type = integer, min = 0, max = 100, default = 60,
+    page = PongDu_Server, translation = PongDu_Horde_ScreenTint,
+}
+
 option PongDu.Divider_HordeDanger = {
     type = boolean, default = false,
     page = PongDu_Server, translation = PongDu_Divider_HordeDanger,

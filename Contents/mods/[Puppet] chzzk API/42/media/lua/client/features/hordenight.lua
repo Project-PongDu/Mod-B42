@@ -204,6 +204,55 @@ local function refreshIndicator()
     moodleStack.sync()
 end
 
+-- ── 붉은 화면 ───────────────────────────────────────────────────────────────
+-- 호드 나이트가 진행되는 동안(_active) 접속자 전원의 화면을 붉게 물들인다.
+-- _active 는 서버 State 브로드캐스트로 전원에게 내려오므로, 세션이 열린
+-- 플레이어에게만 가는 Fire 와 달리 모든 클라가 같이 켜고 같이 끈다.
+--   ① 조명: shared/PongDuBloodMoonLight.lua 의 호드 나이트 층. 밝기·안개·날씨는
+--      그대로 두고 색만 붉게 민다(블러드문과 채널을 공유해 거기서 합성한다).
+--   ② 가장자리 틴트: 블러드문과 같은 텍스쳐(가운데 투명한 붉은 비네트)를
+--      OnPreUIDraw 에서 직접 그린다. UI 트리에 넣지 않는 이유는 bloodmoon.lua
+--      BloodMoonTint 주석 참조(전체화면 UI 엘리먼트가 월드 입력을 가로챈다).
+-- 세기는 샌드박스 Horde_ScreenTint(0 = 끔). 알파는 조명 모듈이 계산해 준다.
+local TINT_TEX_PATH = "media/ui/BloodMoon_Tint.png"
+
+local HordeTint = {}
+HordeTint.tex          = nil
+HordeTint.texTried     = false
+HordeTint.screenWidth  = getCore():getScreenWidth()
+HordeTint.screenHeight = getCore():getScreenHeight()
+
+Events.OnPreUIDraw.Add(function()
+    if not HordeTint.tex then return end
+    local a = PongDuBloodMoonLight.getHordeTintAlpha()
+    if a <= 0 then return end
+    UIManager.DrawTexture(HordeTint.tex, 0, 0,
+        HordeTint.screenWidth, HordeTint.screenHeight, a)
+end)
+
+Events.OnResolutionChange.Add(function(_, _, w, h)
+    HordeTint.screenWidth  = w
+    HordeTint.screenHeight = h
+end)
+
+-- _active 가 바뀌었을 때만 조명 모듈에 알린다. State 가 예약·위험도 변화로도
+-- 자주 오므로 값이 같으면 아무것도 하지 않는다.
+local _screenFxOn = false
+local function syncScreenFx()
+    if _active == _screenFxOn then return end
+    _screenFxOn = _active
+    if _active and not HordeTint.texTried then
+        HordeTint.texTried = true
+        HordeTint.tex = getTexture(TINT_TEX_PATH)
+        if not HordeTint.tex then
+            print("[PongDuHorde] WARNING: screen tint texture not found at " .. TINT_TEX_PATH)
+        end
+    end
+    PongDuBloodMoonLight.setHordeNight(_active)
+    print("[PongDuHorde] screen tint " .. (_active and "ON" or "OFF")
+        .. " strengthPct=" .. tostring(SandboxVars.PongDu.Horde_ScreenTint))
+end
+
 -- ── 위험도 (horde_danger) ────────────────────────────────────────────────────
 -- 후원 1건 = 받은 스트리머 본인에게 위험 효과 하나(랜덤) + 서버 공용 위험도 상승.
 -- 효과는 이 클라가 뽑아 자기 캐릭터에 걸고, 위험도는 서버가 굴린다.
@@ -366,6 +415,7 @@ Events.OnServerCommand.Add(function(module, command, args)
             .. " active=" .. tostring(_active)
             .. " remainGameMin=" .. tostring(remain))
         refreshIndicator()
+        syncScreenFx()
 
     elseif command == "Reserved" then
         -- 심박음 1회 + 대사 1줄. 발동음이 아니라 "오늘 밤 온다"는 예고라서
@@ -396,6 +446,7 @@ Events.OnServerCommand.Add(function(module, command, args)
             _activeTotalMin = dur
         end
         refreshIndicator()
+        syncScreenFx()
         print("[PongDuHorde] horde night fired countPerPlayer="
             .. tostring(args and args["cnt"])
             .. " durGameMin=" .. tostring(dur))
@@ -425,6 +476,14 @@ Events.OnServerCommand.Add(function(module, command, args)
             .. " hits=" .. tostring(args and args["hits"]))
         sayRandomLine("over", OVER_LINE_COUNT)
     end
+end)
+
+-- 접속 종료 시 붉은 화면이 남지 않게 그 자리에서 걷는다. 서서히 내리는 경로는
+-- 틱이 돌아야 하는데 종료 중에는 보장되지 않는다.
+Events.OnDisconnect.Add(function()
+    _active     = false
+    _screenFxOn = false
+    PongDuBloodMoonLight.setHordeNight(false, true)
 end)
 
 -- ── 접속 직후 상태 동기화 ────────────────────────────────────────────────────

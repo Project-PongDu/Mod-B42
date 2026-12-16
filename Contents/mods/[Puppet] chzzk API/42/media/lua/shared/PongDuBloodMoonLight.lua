@@ -132,6 +132,33 @@
 -- 동일한 패턴. 자세한 배경은 client/features/bloodmoon.lua 의 BloodMoonTint
 -- 주석 참조.)
 
+--
+-- ═══ 호드 나이트 붉은 화면 (setHordeNight) ═════════════════════════════════
+-- 블러드문과 같은 globalLight 채널을 쓰는 두 번째 층이다. 채널이 하나뿐이라
+-- 따로 모듈을 두면 서로의 base 추적을 깨므로 여기서 같이 합성한다.
+--
+-- 블러드문과 성격이 다르다 -- 저쪽은 "빛을 죽이고 핏빛을 얹는 일식"이고,
+-- 이쪽은 "밝기는 그대로 두고 색만 붉게"다. 그래서:
+--   · 안개 / 포화도 / 어두움 채널은 건드리지 않는다(시야 유지)
+--   · 고정색으로 보간하지 않고 자연광에서 G/B 만 깎는다
+--
+-- 화면에 실제로 곱해지는 값은 색 자체가 아니라
+--     mod = Lerp(1, color, alpha)          (RenderSettings.java rmod/gmod/bmod)
+-- 이므로 계산도 mod 기준으로 한다. 자연광 mod 에서 G/B 를 깎고, 그만큼 줄어든
+-- 휘도를 R 을 올려 메운 뒤(1 에서 clamp) { mod, alpha = 1 } 로 써넣는다.
+-- 엔진의 포화도 저하(ColorInfo.desaturate)는 가중치 합이 1 인 선형식이라
+-- { color, alpha } 와 { mod, 1 } 은 화면에서 같은 값이 된다 -- 세기 0 근처에서
+-- 조명이 튀지 않는다.
+--   낮 (mod ~1,1,1)        -> R 을 더 올릴 수 없어 그대로 붉은 필터
+--   밤 (mod 푸르고 어두움)  -> G/B 가 깎이고 R 이 올라가 자홍빛 (같은 밝기)
+--
+-- 합성 순서: 자연광 -> 호드 나이트 층 -> 블러드문 보간. 블러드문이 피크면
+-- 자연광이 12% 만 남으므로 호드 나이트 색도 거의 묻히고, 블러드문이 걷히면
+-- 다시 드러난다. 호드 나이트 UI 틴트도 블러드문 강도만큼 줄인다(이중 틴트 방지).
+--
+-- 강도는 게임 시간이 아니라 현실 시간으로 오르내린다. 종료 시각을 모른 채
+-- 서버 State(active) 만 보고 켜고 끄기 때문이다(client/features/hordenight.lua).
+
 PongDuBloodMoonLight = PongDuBloodMoonLight or {}
 local _m = PongDuBloodMoonLight
 
@@ -191,6 +218,21 @@ local TINT_PEAK = 0.3
 -- 게 아니라 한 구석의 장식 요소라 과해도 부담이 적다.
 local MOON_PEAK = 0.9
 
+-- ── 호드 나이트 층 ──────────────────────────────────────────────────────────
+-- G/B 를 깎는 최대 비율(샌드박스 Horde_ScreenTint = 100 일 때). 0.55 면 대낮
+-- 흰 빛이 (1, 0.45, 0.45) 가 된다. 1.0 에 가까울수록 순수 빨강이 되지만 녹색·
+-- 파란색 물체가 검게 죽어 식별이 어려워진다.
+local HORDE_GB_CUT = 0.55
+-- 휘도 가중치. 엔진 포화도 저하식(ColorInfo.desaturate)과 같은 값이다.
+local LUM_R, LUM_G, LUM_B = 0.3086, 0.6094, 0.082
+-- UI 틴트(가장자리 붉은 비네트) 알파 피크. 블러드문 TINT_PEAK 와 같은 텍스쳐를
+-- 쓴다. 조명 쪽은 폭설의 포화도 저하에 씻겨 옅어질 수 있어 이쪽이 "붉다"는
+-- 인상의 하한선 역할을 한다. 화면 중앙은 텍스쳐가 투명해 시야를 가리지 않는다.
+local HORDE_TINT_PEAK = 0.45
+-- 켜지고 꺼지는 데 걸리는 현실 초.
+local HORDE_FADE_IN_SEC  = 4
+local HORDE_FADE_OUT_SEC = 6
+
 -- ── 강도 곡선 ───────────────────────────────────────────────────────────────
 --   0% ~ 12.5%  : 자연광 -> 블러드문 (상승)
 --  12.5% ~ 87.5%  : 최대 유지
@@ -247,6 +289,13 @@ local _tintAlpha = 0
 -- 필요 없다 -- 둘 다 같은 _intensity 곡선을 공유하되 피크(MOON_PEAK)만 다르다.
 local _moonAlpha = 0
 
+-- 호드 나이트 층. 블러드문 상태(_armed 등)와 독립이다.
+local _hordeOn        = false   -- 목표 상태 (hordenight.lua 가 서버 active 로 세팅)
+local _hordeP         = 0       -- 현재 강도 0~1 (현실 시간으로 오르내림)
+local _hordeLastMs    = nil
+local _hordeTintAlpha = 0
+local _hordeAdminWarned = false
+
 local function gameHours()
     return getGameTime():getWorldAgeHours()
 end
@@ -290,6 +339,28 @@ local function writeBlend(info, base, t)
         PZMath.lerp(base.inr[2], BLOOD_INT[2], t),
         PZMath.lerp(base.inr[3], BLOOD_INT[3], t),
         PZMath.lerp(base.inr[4], BLOOD_INT[4], t))
+end
+
+-- 호드 나이트 층: 색 하나(실외 또는 실내)를 세기 s 만큼 붉게 민 값.
+-- 파일 상단 "호드 나이트 붉은 화면" 참조.
+local function hordeTintColor(c, s)
+    local a = c[4]
+    local r = 1 - a * (1 - c[1])
+    local g = 1 - a * (1 - c[2])
+    local b = 1 - a * (1 - c[3])
+    local lum = r * LUM_R + g * LUM_G + b * LUM_B
+    local keep = 1 - HORDE_GB_CUT * s
+    g = g * keep
+    b = b * keep
+    r = r + (lum - (r * LUM_R + g * LUM_G + b * LUM_B)) / LUM_R
+    if r > 1 then r = 1 end
+    return { r, g, b, 1 }
+end
+
+-- base 스냅샷에 호드 나이트 층을 얹은 스냅샷. s <= 0 이면 base 그대로 돌려준다.
+local function hordeTinted(base, s)
+    if s <= 0 then return base end
+    return { ex = hordeTintColor(base.ex, s), inr = hordeTintColor(base.inr, s) }
 end
 
 local function writeInfo(info, snap)
@@ -337,6 +408,26 @@ local function applySP(cc, t)
     cc:setEnableAdmin(true)
 end
 
+-- 호드 나이트 층이 켜져 있는 동안의 SP 경로. 호드 나이트 색은 자연광에 따라
+-- 달라지므로 위처럼 상수색 + interpolate 로는 못 건다. internalValue(SP 에서는
+-- 진짜 자연광)를 읽어 최종색을 직접 계산하고 interpolate = 1 로 통째로 써넣는다.
+-- 블러드문이 같이 걸려 있으면 그 위에 핏빛 보간(t)까지 여기서 합성한다.
+-- _appliedT 를 비워두므로 층이 꺼지면 applySP 가 다시 상수색 경로로 돌아간다.
+local function applySPHorde(cc, t, s)
+    _appliedT = nil
+    local ok, err = pcall(function()
+        local base = readInfo(cc:getInternalValue())
+        local ov = cc:getOverride()
+        writeBlend(ov, hordeTinted(base, s), t)
+        cc:setOverride(ov, 1.0)
+    end)
+    if ok then return true end
+    _mode = "admin"
+    llog("WARNING: override channel unavailable (" .. tostring(err) .. ")"
+        .. " -- horde night tint disabled on the light channel")
+    return false
+end
+
 -- ── MP 클라 적용 ────────────────────────────────────────────────────────────
 -- override 의 색만 우리가 계산해 덮어쓴다. interpolate 는 엔진이 networkLerp 로
 -- 관리하므로 건드리지 않는다 -- 어차피 매 프레임 덮어써지고, 실제로는 float
@@ -346,7 +437,11 @@ end
 -- finalValue 에도 같은 값을 써넣는다. 일시정지 중에는 calculate() 가 아예 안
 -- 돌아 finalValue 가 갱신되지 않으므로, override 만 써서는 정지 화면에서
 -- 조명이 풀린다.
-local function applyMP(cc, t)
+--
+-- s 는 호드 나이트 층 세기다. 자연광(_base)에 층을 얹은 값을 블러드문 보간의
+-- 출발점으로 쓴다. s = 0 이면 hordeTinted 가 _base 를 그대로 돌려주므로
+-- 블러드문 단독일 때의 계산은 이전과 완전히 같다.
+local function applyMP(cc, t, s)
     local ov = cc:getOverride()
     local cur = readInfo(ov)
 
@@ -356,11 +451,12 @@ local function applyMP(cc, t)
     end
     if not _base then _base = cur end
 
-    writeBlend(ov, _base, t)
+    local from = hordeTinted(_base, s)
+    writeBlend(ov, from, t)
     _written = readInfo(ov)
 
     -- 이번 프레임 렌더용. 다음 프레임 calculate() 가 어차피 재계산한다.
-    writeBlend(cc:getFinalValue(), _base, t)
+    writeBlend(cc:getFinalValue(), from, t)
 end
 
 -- ── 안개 / 포화도 저하 ──────────────────────────────────────────────────────
@@ -456,8 +552,9 @@ local function clearFx()
     end
 end
 
--- 이벤트 종료 시 복구.
-local function clearLight()
+-- 색 채널(globalLight)만 자연광으로 되돌린다. 블러드문 종료와 호드 나이트
+-- 층 종료가 같이 쓴다 -- 둘 다 꺼졌을 때만 불러야 한다.
+local function clearColor()
     local cc = globalLightColor()
     if cc then
         if _mode == "mp" then
@@ -474,10 +571,15 @@ local function clearLight()
             pcall(function() cc:setEnableAdmin(false) end)
         end
     end
-    clearFx()
     _appliedT  = nil
     _written   = nil
     _base      = nil
+end
+
+-- 이벤트 종료 시 복구.
+local function clearLight()
+    clearColor()
+    clearFx()
     _intensity = 0
     _tintAlpha = 0
     _moonAlpha = 0
@@ -532,22 +634,39 @@ local function toMoon(p)
     return p * MOON_PEAK * (SandboxVars.PongDu.BloodMoon_LightStrength / 100)
 end
 
+-- 호드 나이트 층 세기(0~1). 샌드박스 Horde_ScreenTint(0 = 끔)를 곱한다.
+local function hordeStrength()
+    return _hordeP * (SandboxVars.PongDu.Horde_ScreenTint / 100)
+end
+
 local function applyNow()
     local cc = globalLightColor()
     if not cc then return end
     local t = toBlend(_intensity)
     local k = toFx(_intensity)
+    local s = hordeStrength()
     if _mode == "mp" then
-        applyMP(cc, t)
-        applyFxMP(k)
+        applyMP(cc, t, s)
+    elseif s > 0 and _mode ~= "admin" then
+        if not applySPHorde(cc, t, s) then applySP(cc, t) end
     else
+        if s > 0 and not _hordeAdminWarned then
+            _hordeAdminWarned = true
+            llog("horde night tint skipped on the light channel (admin fallback mode)")
+        end
         applySP(cc, t)
-        applyFxSP(k)
+    end
+    -- 안개/포화도/어두움은 블러드문 전용이다. 호드 나이트 층만 켜져 있을 때
+    -- 돌리면 SP 에서 매 프레임 override 를 꺼버려 바닐라 폭풍 안개가 걷힌다.
+    if _armed then
+        if _mode == "mp" then applyFxMP(k) else applyFxSP(k) end
     end
     -- UI 틴트는 ClimateManager 채널이 아니라 값 하나만 있으면 되므로
     -- MP/SP 분기 없이 여기서 바로 계산한다.
     _tintAlpha = toTint(_intensity)
     _moonAlpha = toMoon(_intensity)
+    -- 블러드문 틴트와 같은 텍스쳐라 겹치면 이중으로 붉어진다. 블러드문 강도만큼 줄인다.
+    _hordeTintAlpha = s * HORDE_TINT_PEAK * (1 - _intensity)
 end
 
 -- ── 공개 API ────────────────────────────────────────────────────────────────
@@ -605,6 +724,16 @@ function _m.disarm()
     _armed    = false
     _endHours = 0
     _rampFrom = 0
+    if _hordeOn or _hordeP > 0 then
+        -- 호드 나이트 층이 아직 색 채널을 쓰고 있다. 블러드문 몫(안개/포화도/
+        -- 어두움, 틴트, 달)만 걷고 색 채널은 층만 남긴 값으로 다시 써넣는다.
+        clearFx()
+        _intensity = 0
+        _appliedT  = nil
+        llog("blood moon light cleared (horde night tint continues)")
+        applyNow()
+        return
+    end
     clearLight()
 end
 
@@ -628,6 +757,67 @@ function _m.getMoonAlpha()
     return _moonAlpha
 end
 
+-- ── 호드 나이트 층 공개 API ─────────────────────────────────────────────────
+-- on: 호드 나이트 진행 여부. 켜고 끌 때만 부르면 되고, 같은 값으로 다시 불러도
+-- 아무 일도 없다. 실제 색 변화는 틱이 현실 시간으로 서서히 올리고 내린다.
+-- immediate = true 면 서서히 내리지 않고 그 자리에서 걷는다(접속 종료용).
+function _m.setHordeNight(on, immediate)
+    if not hasScreen() then return end
+    on = on and true or false
+
+    if immediate and not on then
+        local was = _hordeOn or _hordeP > 0
+        _hordeOn, _hordeP, _hordeLastMs, _hordeTintAlpha = false, 0, nil, 0
+        if was then
+            if _armed then
+                _appliedT = nil
+                applyNow()
+            else
+                clearColor()
+            end
+            llog("horde night tint OFF (immediate) bloodMoonArmed=" .. tostring(_armed))
+        end
+        return
+    end
+
+    if on == _hordeOn then return end
+    if on and not _armed and _hordeP <= 0 and _mode ~= "admin" then
+        _mode = isClient() and "mp" or "sp"
+    end
+    _hordeOn     = on
+    _hordeLastMs = nil
+    llog("horde night tint " .. (on and "ON" or "OFF")
+        .. " channel=" .. tostring(_mode)
+        .. " strengthPct=" .. tostring(SandboxVars.PongDu.Horde_ScreenTint)
+        .. " from=" .. tostring(_hordeP)
+        .. " bloodMoonArmed=" .. tostring(_armed))
+end
+
+function _m.isHordeNight()
+    return _hordeOn
+end
+
+-- 호드 나이트 UI 틴트 알파. client/features/hordenight.lua 가 OnPreUIDraw 에서 읽는다.
+function _m.getHordeTintAlpha()
+    return _hordeTintAlpha
+end
+
+-- 호드 나이트 층 강도를 목표(_hordeOn)쪽으로 현실 시간만큼 움직인다.
+-- 프레임이 길게 끊겼을 때(로딩 등) 한 번에 튀지 않게 dt 를 조인다.
+local function hordeStep()
+    local now = getTimestampMs()
+    local dt = _hordeLastMs and (now - _hordeLastMs) / 1000 or 0
+    _hordeLastMs = now
+    if dt > 0.25 then dt = 0.25 end
+    if _hordeOn then
+        _hordeP = _hordeP + dt / HORDE_FADE_IN_SEC
+        if _hordeP > 1 then _hordeP = 1 end
+    else
+        _hordeP = _hordeP - dt / HORDE_FADE_OUT_SEC
+        if _hordeP < 0 then _hordeP = 0 end
+    end
+end
+
 -- ── 틱 ──────────────────────────────────────────────────────────────────────
 -- 매 프레임 돈다. 하는 일은 float 8개 읽기 / 비교 / 쓰기라 비용이 사실상 없고,
 -- 이 주기가 곧 곡선의 해상도다.
@@ -637,11 +827,27 @@ end
 -- 이라서, 서버가 밀어넣은 자연광 override 가 화면에 도달하기 전에 덮을 수 있다.
 -- 일시정지 중에도 발화하지만 gameHours() 가 멈춰 있어 강도는 그대로 유지된다.
 local function lightTick()
-    if not _armed then return end
+    local hordeBusy = _hordeOn or _hordeP > 0
+    if not _armed and not hordeBusy then return end
     if not hasScreen() then return end
 
-    _intensity = intensityNow()
+    if hordeBusy then hordeStep() end
+    if _armed then _intensity = intensityNow() end
     applyNow()
+
+    -- 호드 나이트 층이 다 내려갔다. 블러드문도 없으면 색 채널을 자연광으로 돌린다.
+    if hordeBusy and not _hordeOn and _hordeP <= 0 then
+        _hordeLastMs    = nil
+        _hordeTintAlpha = 0
+        if _armed then
+            llog("horde night tint faded out (blood moon still armed)")
+        else
+            clearColor()
+            llog("horde night tint faded out (natural light restored)")
+        end
+    end
+
+    if not _armed then return end
 
     -- 종료 판정은 이벤트 쪽(클라 타임아웃 / 서버 End 브로드캐스트)이 하지만,
     -- 그게 유실돼도 조명이 영구히 남지 않게 여기서도 걷어낸다.
