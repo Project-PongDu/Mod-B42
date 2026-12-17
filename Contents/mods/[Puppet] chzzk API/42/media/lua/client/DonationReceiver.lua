@@ -271,10 +271,10 @@ function DonationEntryPanel:initialise()
     ISPanel.initialise(self)
 end
 
--- PDA 테마(샌드박스 PongDu.UI_Theme = 2) 슬롯. 상태 판정·배치·스택 숫자·호버 라벨 위치는
+-- 레트로퓨처 테마(샌드박스 PongDu.UI_Theme = 2) 슬롯. 상태 판정·배치·스택 숫자·호버 라벨 위치는
 -- 기본 테마와 같고 모양만 다르다: 화면 바탕 + featureId 색 틴트 + 스캔라인,
 -- 테두리와 모서리 브래킷은 featureId 색. 둥근 마스크 없이 drawRect 만 쓴다.
-function DonationEntryPanel:renderPDA(e, prog, col, w, h, tex)
+function DonationEntryPanel:renderRetro(e, prog, col, w, h, tex)
     local P = theme.P
     self:drawRect(0, 0, w, h, 0.97, P.screen[1], P.screen[2], P.screen[3])
     self:drawRect(0, 0, w, h, theme.SLOT_TINT, col[1], col[2], col[3])
@@ -337,8 +337,8 @@ function DonationEntryPanel:render()
     local w, h  = self.width, self.height
     local tex   = getIconTexture(e.featureId)
 
-    if theme.isPDA() then
-        self:renderPDA(e, prog, col, w, h, tex)
+    if theme.isRetro() then
+        self:renderRetro(e, prog, col, w, h, tex)
         ISPanel.render(self)
         return
     end
@@ -582,7 +582,7 @@ function DonationSettingsPanel:new()
     self.__index = self
     o.backgroundColor = {r=0.07, g=0.07, b=0.09, a=0.96}
     o.borderColor     = {r=0.45, g=0.45, b=0.45, a=1.0}
-    if theme.isPDA() then
+    if theme.isRetro() then
         local P = theme.P
         o.backgroundColor = {r=P.screen[1], g=P.screen[2], b=P.screen[3], a=0.96}
         o.borderColor     = {r=P.edge[1], g=P.edge[2], b=P.edge[3], a=1.0}

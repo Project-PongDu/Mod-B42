@@ -314,10 +314,10 @@ function Gauge:render()
 
     -- 바탕: 거의 검정. 테두리는 틀 색으로 바깥이 진하고 안쪽으로 옅어지게
     -- 세 겹을 그려 은은하게 빛나는 느낌을 낸다.
-    -- PDA 테마: 바탕만 기기 프레임으로 바꾼다. 배치·구간 색·버튼 판정은 그대로.
-    local pda = theme.isPDA()
+    -- 레트로퓨처 테마: 바탕만 기기 프레임으로 바꾼다. 배치·구간 색·버튼 판정은 그대로.
+    local retro = theme.isRetro()
     local tP = theme.P
-    if pda then
+    if retro then
         theme.shell(self, 0, 0, w, h, frame)
     else
         self:drawRect(0, 0, w, h, 0.88, 0.05, 0.04, 0.05)
@@ -334,7 +334,7 @@ function Gauge:render()
             iconSize, iconSize, 1, r, g, b)
     end
     local tr, tg, tb = 1, 1, 1
-    if pda then tr, tg, tb = tP.text[1], tP.text[2], tP.text[3] end
+    if retro then tr, tg, tb = tP.text[1], tP.text[2], tP.text[3] end
     self:drawTextZoomed(getText("IGUI_donation_horde_danger"),
         pad + (ICON + ICON_GAP) * s, pad + (row1 - fhM) * s / 2, s,
         tr, tg, tb, 1, UIFont.Medium)
@@ -365,7 +365,7 @@ function Gauge:render()
     local by = y2 + (fhL + GAP) * s
     local bw = w - pad * 2
     local bh = BAR_H * s
-    if pda then
+    if retro then
         self:drawRect(bx, by, bw, bh, 0.95, tP.well[1], tP.well[2], tP.well[3])
     else
         self:drawRect(bx, by, bw, bh, 0.9, 0.17, 0.17, 0.19)
@@ -373,13 +373,13 @@ function Gauge:render()
     if pct > 0 then
         local fw = bw * pct / 100
         self:drawRect(bx, by, fw, bh, 1, r, g, b)
-        if pda then
+        if retro then
             theme.scanlines(self, bx, by, fw, bh, 0.38)
         else
             self:drawRect(bx, by, fw, bh * 0.35, 0.22, 1, 1, 1)   -- 윗면 하이라이트
         end
     end
-    if pda then
+    if retro then
         self:drawRectBorder(bx, by, bw, bh, 0.9, tP.edge[1], tP.edge[2], tP.edge[3])
     end
     -- 구간 경계 눈금 (노랑·빨강이 시작되는 지점)
@@ -397,7 +397,7 @@ function Gauge:render()
             WARN * s, WARN * s, 1, fr, fg, fb)
     end
     local sr, sg, sb = 0.92, 0.92, 0.92
-    if pda then sr, sg, sb = tP.muted[1], tP.muted[2], tP.muted[3] end
+    if retro then sr, sg, sb = tP.muted[1], tP.muted[2], tP.muted[3] end
     self:drawTextZoomed(getText(statusKey(pct)),
         pad + (WARN + WARN_GAP) * s, y4 + (row4 - fhS) * s / 2, s,
         sr, sg, sb, 1, UIFont.Small)

@@ -366,8 +366,8 @@ function _a.drawTooltip(panel, title, desc)
     local top = TIP_TOP
     local size = _a.size()
     if size > boxH then top = top + math.floor((size - boxH) / 2) end
-    -- PDA 테마: 상자 색과 글자색만 바꾼다(위치·크기 동일).
-    if theme.isPDA() then
+    -- 레트로퓨처 테마: 상자 색과 글자색만 바꾼다(위치·크기 동일).
+    if theme.isRetro() then
         local P = theme.P
         local bx = TIP_RIGHT - w - TIP_BOX_PAD
         panel:drawRect(bx, top - 2, w + 12, boxH, 0.92, P.screen[1], P.screen[2], P.screen[3])

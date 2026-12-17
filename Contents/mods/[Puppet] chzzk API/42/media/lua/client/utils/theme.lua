@@ -3,7 +3,7 @@
 --
 --  샌드박스 PongDu.UI_Theme (서버 공통) 값으로 화면 모양만 바꾼다.
 --   1 = 퐁듀 기본 테마 (기존 그리기 코드 그대로)
---   2 = PDA 테마 (인광 녹색 화면 + 스캔라인 + 모서리 브래킷)
+--   2 = 레트로퓨처 테마 (인광 녹색 화면 + 스캔라인 + 모서리 브래킷)
 --  기능·배치·판정은 테마와 무관하다. featureId 색(utils/colorMap)과 위험도 구간 색은
 --  테마가 덮지 않고, 바탕·테두리·장식·안내 글자색만 바꾼다.
 --
@@ -17,9 +17,9 @@ local LOG = "[PongDu][Theme] "
 local _a = {}
 
 _a.DEFAULT = 1
-_a.PDA     = 2
+_a.RETRO     = 2
 
--- PDA 테마 팔레트 (0~1 RGB)
+-- 레트로퓨처 테마 팔레트 (0~1 RGB)
 _a.P = {
     screen  = {0.010, 0.030, 0.021},   -- 화면 바탕
     well    = {0.006, 0.020, 0.014},   -- 움푹한 칸 (게이지 바 바탕)
@@ -47,8 +47,8 @@ function _a.current()
     return v
 end
 
-function _a.isPDA()
-    return _a.current() == _a.PDA
+function _a.isRetro()
+    return _a.current() == _a.RETRO
 end
 
 -- c 를 흰색 쪽으로 k 만큼 밝힌 r, g, b
