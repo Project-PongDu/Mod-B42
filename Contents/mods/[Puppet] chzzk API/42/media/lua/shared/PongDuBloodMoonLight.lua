@@ -634,8 +634,14 @@ local function toMoon(p)
     return p * MOON_PEAK * (SandboxVars.PongDu.BloodMoon_LightStrength / 100)
 end
 
--- 호드 나이트 층 세기(0~1). 샌드박스 Horde_ScreenTint(0 = 끔)를 곱한다.
+-- 호드 나이트 화면 테마(샌드박스 Horde_ScreenTheme). 1 = 기본(색감 변화 없음),
+-- 2 = 붉은 색감. 조명 층과 UI 틴트 알파가 모두 hordeStrength() 를 거치므로
+-- 여기서 0 을 돌려주면 둘 다 꺼진다.
+local HORDE_THEME_RED = 2
+
+-- 호드 나이트 층 세기(0~1). 붉은 색감 테마일 때만 샌드박스 Horde_ScreenTint 를 곱한다.
 local function hordeStrength()
+    if SandboxVars.PongDu.Horde_ScreenTheme ~= HORDE_THEME_RED then return 0 end
     return _hordeP * (SandboxVars.PongDu.Horde_ScreenTint / 100)
 end
 
@@ -788,6 +794,7 @@ function _m.setHordeNight(on, immediate)
     _hordeLastMs = nil
     llog("horde night tint " .. (on and "ON" or "OFF")
         .. " channel=" .. tostring(_mode)
+        .. " theme=" .. tostring(SandboxVars.PongDu.Horde_ScreenTheme)
         .. " strengthPct=" .. tostring(SandboxVars.PongDu.Horde_ScreenTint)
         .. " from=" .. tostring(_hordeP)
         .. " bloodMoonArmed=" .. tostring(_armed))

@@ -934,6 +934,13 @@ option PongDu.Horde_ShowIndicator = {
     page = PongDu_Server, translation = PongDu_Horde_ShowIndicator,
 }
 
+option PongDu.Horde_ScreenTheme = {
+    type = enum, numValues = 2, default = 1,
+    page = PongDu_Server,
+    translation = PongDu_Horde_ScreenTheme,
+    valueTranslation = PongDu_Horde_ScreenTheme,
+}
+
 option PongDu.Horde_ScreenTint = {
     type = integer, min = 0, max = 100, default = 60,
     page = PongDu_Server, translation = PongDu_Horde_ScreenTint,

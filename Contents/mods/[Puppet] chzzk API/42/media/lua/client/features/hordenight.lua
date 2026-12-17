@@ -213,7 +213,8 @@ end
 --   ② 가장자리 틴트: 블러드문과 같은 텍스쳐(가운데 투명한 붉은 비네트)를
 --      OnPreUIDraw 에서 직접 그린다. UI 트리에 넣지 않는 이유는 bloodmoon.lua
 --      BloodMoonTint 주석 참조(전체화면 UI 엘리먼트가 월드 입력을 가로챈다).
--- 세기는 샌드박스 Horde_ScreenTint(0 = 끔). 알파는 조명 모듈이 계산해 준다.
+-- 켜고 끄기는 샌드박스 Horde_ScreenTheme(1 = 기본, 2 = 붉은 색감), 세기는
+-- Horde_ScreenTint. 둘 다 조명 모듈이 읽어 알파까지 계산해 준다.
 local TINT_TEX_PATH = "media/ui/BloodMoon_Tint.png"
 
 local HordeTint = {}
@@ -250,6 +251,7 @@ local function syncScreenFx()
     end
     PongDuBloodMoonLight.setHordeNight(_active)
     print("[PongDuHorde] screen tint " .. (_active and "ON" or "OFF")
+        .. " theme=" .. tostring(SandboxVars.PongDu.Horde_ScreenTheme)
         .. " strengthPct=" .. tostring(SandboxVars.PongDu.Horde_ScreenTint))
 end
 
