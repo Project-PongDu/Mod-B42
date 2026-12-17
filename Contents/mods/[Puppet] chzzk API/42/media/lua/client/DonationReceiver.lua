@@ -582,11 +582,6 @@ function DonationSettingsPanel:new()
     self.__index = self
     o.backgroundColor = {r=0.07, g=0.07, b=0.09, a=0.96}
     o.borderColor     = {r=0.45, g=0.45, b=0.45, a=1.0}
-    if theme.isRetro() then
-        local P = theme.P
-        o.backgroundColor = {r=P.screen[1], g=P.screen[2], b=P.screen[3], a=0.96}
-        o.borderColor     = {r=P.edge[1], g=P.edge[2], b=P.edge[3], a=1.0}
-    end
     return o
 end
 
