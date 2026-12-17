@@ -26,9 +26,12 @@
 --  이러면 우리는 남이 정한 Y 위에 얹히는 순수 가산 오프셋이 되고, 다른 모드가
 --  박스를 어디로 옮기든 그대로 따라간다.
 --
---  ※ 이 파일은 의존성이 없어야 한다(require 금지). colorMap/textOutline 과
+--  ※ 이 파일은 기능 파일을 require 하면 안 된다. colorMap/textOutline 과
 --    같은 이유로 leaf 로 둔다 -- features/* 가 서로를 require 하면 순환이 된다.
+--    utils/theme 은 의존성이 없는 leaf 라 예외로 쓴다(툴팁 색).
 -- ═══════════════════════════════════════════════════════════════════════════
+
+local theme = require("utils/theme")
 
 local _a = {}
 
@@ -363,6 +366,18 @@ function _a.drawTooltip(panel, title, desc)
     local top = TIP_TOP
     local size = _a.size()
     if size > boxH then top = top + math.floor((size - boxH) / 2) end
+    -- PDA 테마: 상자 색과 글자색만 바꾼다(위치·크기 동일).
+    if theme.isPDA() then
+        local P = theme.P
+        local bx = TIP_RIGHT - w - TIP_BOX_PAD
+        panel:drawRect(bx, top - 2, w + 12, boxH, 0.92, P.screen[1], P.screen[2], P.screen[3])
+        panel:drawRectBorder(bx, top - 2, w + 12, boxH, 0.6, P.edge[1], P.edge[2], P.edge[3])
+        panel:drawTextRight(title, TIP_RIGHT, top,
+            P.text[1], P.text[2], P.text[3], 1.0, UIFont.Small)
+        panel:drawTextRight(desc, TIP_RIGHT, top + lineH,
+            P.muted[1], P.muted[2], P.muted[3], 1.0, UIFont.Small)
+        return
+    end
     panel:drawRect(TIP_RIGHT - w - TIP_BOX_PAD, top - 2,
         w + 12, boxH, 0.6, 0.0, 0.0, 0.0)
     panel:drawTextRight(title, TIP_RIGHT, top,

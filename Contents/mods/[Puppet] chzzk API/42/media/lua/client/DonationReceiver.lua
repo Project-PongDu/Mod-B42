@@ -92,6 +92,7 @@ local labelKey = require("utils/labelKey")
 
 local colorMap = require("utils/colorMap")
 local textOutline = require("utils/textOutline")
+local theme = require("utils/theme")
 local PongDuAddon = require("PongDuAddon")
 
 -- featureId -> 도네 큐박스 색상. 봄바드/좀비레인/화력지원/랜텔 등 타이머큐 UI가
@@ -270,6 +271,62 @@ function DonationEntryPanel:initialise()
     ISPanel.initialise(self)
 end
 
+-- PDA 테마(샌드박스 PongDu.UI_Theme = 2) 슬롯. 상태 판정·배치·스택 숫자·호버 라벨 위치는
+-- 기본 테마와 같고 모양만 다르다: 화면 바탕 + featureId 색 틴트 + 스캔라인,
+-- 테두리와 모서리 브래킷은 featureId 색. 둥근 마스크 없이 drawRect 만 쓴다.
+function DonationEntryPanel:renderPDA(e, prog, col, w, h, tex)
+    local P = theme.P
+    self:drawRect(0, 0, w, h, 0.97, P.screen[1], P.screen[2], P.screen[3])
+    self:drawRect(0, 0, w, h, theme.SLOT_TINT, col[1], col[2], col[3])
+    if tex then
+        self:drawTextureScaledAspect(tex, 0, 0, w, h, 1, 1, 1, 1)
+    end
+    theme.scanlines(self, 0, 0, w, h, 0.38)
+
+    if e.locked then
+        self:drawRect(0, 0, w, h, 0.6, 0, 0, 0)
+        local cx    = math.floor(w / 2)
+        local bodyW = sc(14)
+        local bodyH = sc(10)
+        local bodyY = math.floor(h / 2) - sc(1)
+        self:drawRectBorder(cx - sc(4), bodyY - sc(7), sc(8), sc(8), 0.95, 0.95, 0.85, 0.4)
+        self:drawRect(cx - math.floor(bodyW / 2), bodyY, bodyW, bodyH, 0.95, 0.95, 0.85, 0.4)
+    elseif e.counting then
+        local overlayH = math.floor(h * prog)
+        if overlayH > 0 then
+            self:drawRect(0, 0, w, overlayH, 0.55, 0, 0, 0)
+        end
+    else
+        self:drawRect(0, 0, w, h, 0.6, 0, 0, 0)
+    end
+
+    self:drawRectBorder(0, 0, w, h, 0.85, col[1], col[2], col[3])
+    theme.brackets(self, 2, 2, w - 4, h - 4, sc(10), 2, 1, col)
+
+    drawTextOutlined(self, getText("IGUI_donation_stack_count", e.stack or 1),
+    sc(3), h - sc(16), 1, 0.95, 0.35, 1, UIFont.Medium)
+
+    -- 호버 라벨. ty 공식은 기본 테마와 같아야 한다(라벨 높이 계산이 이 값을 쓴다).
+    if self:isMouseOver() then
+        local label  = effectName(e.featureId)
+        local prefix = "> "
+        local lr, lg, lb = theme.lighten(col, 0.55)
+        local tm = getTextManager()
+        local pw = tm:MeasureStringX(UIFont.Medium, prefix)
+        local tw = tm:MeasureStringX(UIFont.Medium, label)
+        local fh = tm:getFontHeight(UIFont.Medium)
+        local padX, padY = sc(7), sc(3)
+        local boxW = pw + tw + padX * 2
+        local boxH = fh + padY * 2
+        local tx = math.floor(w / 2 - boxW / 2)
+        local ty = -boxH - sc(4)
+        self:drawRect(tx, ty, boxW, boxH, 0.95, P.screen[1], P.screen[2], P.screen[3])
+        self:drawRectBorder(tx, ty, boxW, boxH, 0.85, col[1], col[2], col[3])
+        self:drawText(prefix, tx + padX, ty + padY, P.muted[1], P.muted[2], P.muted[3], 1, UIFont.Medium)
+        self:drawText(label, tx + padX + pw, ty + padY, lr, lg, lb, 1, UIFont.Medium)
+    end
+end
+
 function DonationEntryPanel:render()
     local e     = self.entry
     local rem   = math.max(0, e.remaining_ms)
@@ -279,6 +336,13 @@ function DonationEntryPanel:render()
     local col   = colorMap.get(e.featureId)
     local w, h  = self.width, self.height
     local tex   = getIconTexture(e.featureId)
+
+    if theme.isPDA() then
+        self:renderPDA(e, prog, col, w, h, tex)
+        ISPanel.render(self)
+        return
+    end
+
     local fillMask, borderMask = getSlotMasks()
 
     -- 슬롯 베이스: 효과색으로 꽉 채움 (둥근모서리 마스크 사용, 마스크 없으면 각진 사각형 폴백)
@@ -518,6 +582,11 @@ function DonationSettingsPanel:new()
     self.__index = self
     o.backgroundColor = {r=0.07, g=0.07, b=0.09, a=0.96}
     o.borderColor     = {r=0.45, g=0.45, b=0.45, a=1.0}
+    if theme.isPDA() then
+        local P = theme.P
+        o.backgroundColor = {r=P.screen[1], g=P.screen[2], b=P.screen[3], a=0.96}
+        o.borderColor     = {r=P.edge[1], g=P.edge[2], b=P.edge[3], a=1.0}
+    end
     return o
 end
 

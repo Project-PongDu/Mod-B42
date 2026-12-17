@@ -24,6 +24,7 @@
 require("ISUI/ISPanel")
 local hordenight  = require("features/hordenight")
 local moodleStack = require("utils/moodleStack")
+local theme       = require("utils/theme")
 
 local CFG_FILE   = "PongDuHordeGauge.ini"
 local TEX_BIO    = "media/ui/PongDuHordeGauge_Biohazard.png"
@@ -313,11 +314,18 @@ function Gauge:render()
 
     -- 바탕: 거의 검정. 테두리는 틀 색으로 바깥이 진하고 안쪽으로 옅어지게
     -- 세 겹을 그려 은은하게 빛나는 느낌을 낸다.
-    self:drawRect(0, 0, w, h, 0.88, 0.05, 0.04, 0.05)
-    self:drawRect(0, 0, w, (PAD + row1 + GAP / 2) * s, 0.10, fr, fg, fb)
-    self:drawRectBorder(0, 0, w, h, 0.85, fr, fg, fb)
-    self:drawRectBorder(1, 1, w - 2, h - 2, 0.35, fr, fg, fb)
-    self:drawRectBorder(2, 2, w - 4, h - 4, 0.14, fr, fg, fb)
+    -- PDA 테마: 바탕만 기기 프레임으로 바꾼다. 배치·구간 색·버튼 판정은 그대로.
+    local pda = theme.isPDA()
+    local tP = theme.P
+    if pda then
+        theme.shell(self, 0, 0, w, h, frame)
+    else
+        self:drawRect(0, 0, w, h, 0.88, 0.05, 0.04, 0.05)
+        self:drawRect(0, 0, w, (PAD + row1 + GAP / 2) * s, 0.10, fr, fg, fb)
+        self:drawRectBorder(0, 0, w, h, 0.85, fr, fg, fb)
+        self:drawRectBorder(1, 1, w - 2, h - 2, 0.35, fr, fg, fb)
+        self:drawRectBorder(2, 2, w - 4, h - 4, 0.14, fr, fg, fb)
+    end
 
     -- 1행: 아이콘 + 제목 + 초기화 버튼
     local iconSize = ICON * s
@@ -325,9 +333,11 @@ function Gauge:render()
         self:drawTextureScaled(self.texBio, pad, pad + (row1 - ICON) * s / 2,
             iconSize, iconSize, 1, r, g, b)
     end
+    local tr, tg, tb = 1, 1, 1
+    if pda then tr, tg, tb = tP.text[1], tP.text[2], tP.text[3] end
     self:drawTextZoomed(getText("IGUI_donation_horde_danger"),
         pad + (ICON + ICON_GAP) * s, pad + (row1 - fhM) * s / 2, s,
-        1, 1, 1, 1, UIFont.Medium)
+        tr, tg, tb, 1, UIFont.Medium)
     if self.texReset then
         local rx, ry, rsize = self:resetRect()
         local over = self:isMouseOver() and self:inReset(self:getMouseX(), self:getMouseY())
@@ -355,11 +365,22 @@ function Gauge:render()
     local by = y2 + (fhL + GAP) * s
     local bw = w - pad * 2
     local bh = BAR_H * s
-    self:drawRect(bx, by, bw, bh, 0.9, 0.17, 0.17, 0.19)
+    if pda then
+        self:drawRect(bx, by, bw, bh, 0.95, tP.well[1], tP.well[2], tP.well[3])
+    else
+        self:drawRect(bx, by, bw, bh, 0.9, 0.17, 0.17, 0.19)
+    end
     if pct > 0 then
         local fw = bw * pct / 100
         self:drawRect(bx, by, fw, bh, 1, r, g, b)
-        self:drawRect(bx, by, fw, bh * 0.35, 0.22, 1, 1, 1)   -- 윗면 하이라이트
+        if pda then
+            theme.scanlines(self, bx, by, fw, bh, 0.38)
+        else
+            self:drawRect(bx, by, fw, bh * 0.35, 0.22, 1, 1, 1)   -- 윗면 하이라이트
+        end
+    end
+    if pda then
+        self:drawRectBorder(bx, by, bw, bh, 0.9, tP.edge[1], tP.edge[2], tP.edge[3])
     end
     -- 구간 경계 눈금 (노랑·빨강이 시작되는 지점)
     local warn = hordenight.WARN_PCT
@@ -375,9 +396,11 @@ function Gauge:render()
         self:drawTextureScaled(self.texWarn, pad, y4 + (row4 - WARN) * s / 2,
             WARN * s, WARN * s, 1, fr, fg, fb)
     end
+    local sr, sg, sb = 0.92, 0.92, 0.92
+    if pda then sr, sg, sb = tP.muted[1], tP.muted[2], tP.muted[3] end
     self:drawTextZoomed(getText(statusKey(pct)),
         pad + (WARN + WARN_GAP) * s, y4 + (row4 - fhS) * s / 2, s,
-        0.92, 0.92, 0.92, 1, UIFont.Small)
+        sr, sg, sb, 1, UIFont.Small)
 
     -- 크기 조절 손잡이: 마우스를 올렸을 때만 모서리에 표시
     if self.resizing or self:isMouseOver() then

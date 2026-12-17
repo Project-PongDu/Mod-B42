@@ -13,6 +13,13 @@ option PongDu.Donation_ShowPanel = {
     page = PongDu_Main, translation = PongDu_Donation_ShowPanel,
 }
 
+option PongDu.UI_Theme = {
+    type = enum, numValues = 2, default = 1,
+    page = PongDu_Main,
+    translation = PongDu_UI_Theme,
+    valueTranslation = PongDu_UI_Theme,
+}
+
 option PongDu.Host_SteamID = {
     type = string, default = ,
     page = PongDu_Main, translation = PongDu_Host_SteamID,
