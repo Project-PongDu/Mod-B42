@@ -57,6 +57,7 @@ local FALL_VAR_MIN_MS  = 500    -- 넘어짐 변수는 최소 이만큼 유지 (
 local FALL_VAR_MAX_MS  = 6000   -- 넘어짐 변수 최대 유지 시간
 
 local _fallVar = {}   -- [IsoPlayer] = 켠 시각 (넘어짐 변수 정리용)
+local _knockPush = {} -- [IsoPlayer] = { t0, x0, y0, dx, dy, dist, kind, done }  knockeddown 경로 넉백 직접 밀기 (knockPush)
 local _knockEnd = {}  -- [IsoPlayer] = { t, x, y, dx, dy, dist, kind }  넘어진 순간 위치·날아가는 방향 (그라운드슬램 콤보 조준)
 local _pendingKnock = {}  -- [IsoZombie] = { zid, t } 넘기(climbfence)를 끝낸 뒤 넘어뜨릴 슬래머
 local _pendingChase = {}  -- [IsoZombie] = { t = 등록 시각, from = "attack"|"face-target" }  해제 뒤 idle 로 떨어지면 다시 쫓게 할 슬래머
@@ -350,6 +351,49 @@ local function recordKnockEnd(player, kind, dx, dy)
                           dist = dist, kind = base }
 end
 
+-- knockeddown 경로 넉백: 엔진이 그 상태의 클립 루트모션을 버리므로(S.KNOCK_CURVE 주석) 로컬 플레이어를 직접 민다.
+-- 이동은 엔진 루트모션과 같은 moveUnmodded 로 넣어 벽·오브젝트 충돌을 엔진이 처리하게 한다.
+-- 원격 플레이어는 밀지 않는다(그 플레이어의 클라가 밀고 위치가 동기화된다).
+local KNOCK_PUSH_GRACE_MS = 500   -- knockeddown 진입 전(getup 등)에는 상태로 끊지 않는다
+
+local function knockPushStart(player, kind, dx, dy)
+    local base = kind and string.gsub(kind, "_r$", "") or nil
+    local dist = base and S.KNOCK_DIST[base]
+    if not dist or not S.KNOCK_CURVE[base] or not dx or not dy then
+        print(LOG .. "knock push skipped player=" .. tostring(player:getUsername()) .. " kind=" .. tostring(kind))
+        return
+    end
+    _knockPush[player] = { t0 = getTimestampMs(), x0 = player:getX(), y0 = player:getY(), dx = dx, dy = dy,
+                           dist = dist, kind = base, done = 0 }
+    print(LOG .. "knock push start player=" .. tostring(player:getUsername()) .. " kind=" .. tostring(base)
+        .. string.format(" dist=%.2f dir=%.2f,%.2f at %.2f,%.2f", dist, dx, dy, player:getX(), player:getY()))
+end
+
+local function knockPushEnd(player, e, why)
+    _knockPush[player] = nil
+    local mx, my = player:getX() - e.x0, player:getY() - e.y0
+    print(LOG .. "knock push end player=" .. tostring(player:getUsername()) .. " kind=" .. tostring(e.kind)
+        .. " why=" .. tostring(why) .. string.format(" pushed=%.2f/%.2f moved=%.2f", e.done, e.dist, math.sqrt(mx * mx + my * my))
+        .. " age=" .. tostring(getTimestampMs() - e.t0))
+end
+
+-- OnPlayerUpdate (로컬 플레이어): 엔진이 루트모션을 넣는 것과 같은 갱신 단계에서 이번 틱 몫만큼 민다
+local function knockPushTick(player)
+    local e = _knockPush[player]
+    if not e then return end
+    if player:isDead() or player:getVehicle() then knockPushEnd(player, e, "dead/vehicle") return end
+    local age = getTimestampMs() - e.t0
+    local st = S.normState(player:getCurrentActionContextStateName())
+    if age > KNOCK_PUSH_GRACE_MS and st ~= "knockeddown" then knockPushEnd(player, e, "state=" .. tostring(st)) return end
+    local want = e.dist * S.knockFrac(e.kind, age)
+    local step = want - e.done
+    if step > 0 then
+        player:moveUnmodded(e.dx * step, e.dy * step)
+        e.done = want
+    end
+    if e.done >= e.dist then knockPushEnd(player, e, "done") end
+end
+
 local function kindOf(src, side)
     if src == "charge" then return "charge_" .. side end
     return "ground_" .. side   -- 그라운드슬램·도어슬램은 같은 클립
@@ -389,19 +433,23 @@ local function knockLocal(player, z, src, bx, by)
     local st = S.normState(player:getCurrentActionContextStateName()) or ""
     local kind = markFall(player, kindOf(src, side))
     local route
+    local push = false   -- knockeddown 경로: 엔진이 루트모션을 버리므로 직접 민다(knockPush)
     if player:isSittingOnFurniture() or st == "sitonfurniture" then
         -- 가구 앉기: 바닐라 sitonfurniture -> knockeddown 전이의 exit 는 HitReaction 이 비면 의자 점유(setSatChair)를
         -- 안 푼다(PlayerSitOnFurnitureState.exit). 바닐라 피격 경로와 같은 abortSitting 으로 먼저 푼다.
         PlayerSitOnFurnitureState.instance():abortSitting(player)
         player:setKnockedDown(true)
         route = "knockeddown(furniture)"
+        push = true
     elseif KNOCKDOWN_ROUTE[st] then
         -- 앉아 있던 채로 일어나면 getup 이 앉기에서 일어나는 클립(fromSitOnGround)을 고르므로 앉기를 끈다
         if player:isSitOnGround() then player:setSitOnGround(false) end
         player:setKnockedDown(true)
         route = "knockeddown(" .. st .. ")"
+        push = true
     elseif st == "knockeddown" then
         route = "restart(knockeddown)"   -- 변수만 바뀌어 노드가 바뀐다
+        push = true
     elseif st == "onground" then
         route = "skip(onground)"
     else
@@ -419,12 +467,18 @@ local function knockLocal(player, z, src, bx, by)
         end
     end
     if route ~= "skip(onground)" then recordKnockEnd(player, kind, dx, dy) end
+    if push then
+        knockPushStart(player, kind, dx, dy)
+    elseif _knockPush[player] then
+        knockPushEnd(player, _knockPush[player], "rerouted")   -- bumped 로 다시 맞음: 엔진 루트모션에 맡긴다
+    end
     print(LOG .. "knock zid=" .. tostring(zid) .. " src=" .. tostring(src) .. " player=" .. tostring(player:getUsername())
         .. " kind=" .. tostring(kind) .. " route=" .. route
         .. string.format(" fly=%.2f,%.2f", dx, dy))
     return kind
 end
 S.knockLocal = knockLocal
+Events.OnPlayerUpdate.Add(knockPushTick)
 
 local function playerByOnlineID(pid)
     if not pid then return nil end

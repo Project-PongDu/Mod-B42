@@ -76,6 +76,32 @@ S.FALL_KIND = {
 }
 -- 피격 클립별 넉백 거리(칸) = 클립 Translation_Data 끝값 x MotionScale 1.6
 S.KNOCK_DIST = { charge_front = 5.0, charge_back = 5.04, ground_front = 3.0, ground_back = 3.0 }
+-- knockeddown 경로 전용 넉백 곡선. 엔진은 PlayerKnockedDown 상태에서 클립 루트모션을 버린다
+-- (IsoGameCharacter.doDeferredMovement: isCurrentState(PlayerKnockedDown) -> resetDeferredMovementAccum).
+-- 그래서 일어나는 중·앉은 채로 맞으면 클립만 돌고 제자리에 남는다(12/19 인게임). 그 경로에서는
+-- client/features/slammer.lua knockPush 가 이 곡선대로 직접 민다. bumped 경로는 엔진 루트모션 그대로.
+--   ms = 클립 길이, f = 클립 Translation_Data 누적 이동 비율(0~1)을 길이 16등분 지점에서 뽑은 값(17개).
+--   charge_back 은 바닐라 클립(Bob_ValultOver_SprintFail)이라 곡선을 못 뽑아 charge_front 값을 쓴다(근사).
+--   클립을 바꾸면 이 표도 다시 뽑을 것.
+S.KNOCK_CURVE = {
+    ground_front = { ms = 1600, f = { 0.0, 0.161, 0.205, 0.209, 0.319, 0.491, 0.69, 0.796, 0.886, 0.976, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0 } },
+    ground_back  = { ms = 2400, f = { 0.0, 0.169, 0.353, 0.519, 0.649, 0.765, 0.848, 0.944, 0.991, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0 } },
+    charge_front = { ms = 1400, f = { 0.0, 0.158, 0.382, 0.554, 0.668, 0.75, 0.817, 0.871, 0.919, 0.958, 0.975, 0.988, 1.0, 1.0, 1.0, 1.0, 1.0 } },
+    charge_back  = { ms = 1400, f = { 0.0, 0.158, 0.382, 0.554, 0.668, 0.75, 0.817, 0.871, 0.919, 0.958, 0.975, 0.988, 1.0, 1.0, 1.0, 1.0, 1.0 } },
+}
+-- 피격 뒤 ms 가 지났을 때의 누적 이동 비율(0~1). 표 사이는 직선 보간
+function S.knockFrac(kind, ms)
+    local c = S.KNOCK_CURVE[kind]
+    if not c then return 1 end
+    if ms <= 0 then return 0 end
+    if ms >= c.ms then return 1 end
+    local n = #c.f - 1
+    local pos = ms / c.ms * n
+    local i = math.floor(pos)
+    local a = c.f[i + 1]
+    local b = c.f[i + 2] or a
+    return a + (b - a) * (pos - i)
+end
 -- 콤보 조준: 넘어뜨린 뒤 이 시간 안에 그라운드슬램이 발동하면 지금 위치가 아니라 날아가서 멈출 지점
 -- (넘어진 순간 위치 + 날아가는 방향 x KNOCK_DIST)을 찍는다. 도어슬램 -> 즉시 그라운드슬램 콤보가
 -- 날아가기 전 거리로 뛰어 빗나가던 문제(12/09 인게임). 벽에 막혀 덜 날아가면 슬래머도 그 벽에서 멈춘다.
