@@ -5,7 +5,7 @@
 // scale (pongdu_slammerscale.vert) was missing from the outline. Slammer meshes mark themselves with
 // vertex normals of length 2 (every other mesh: 1); marked vertices get the same scale here.
 // Keep the PONGDU_ constants and the formula identical to pongdu_slammerscale.vert.
-const float PONGDU_SCALE = 1.1;
+const float PONGDU_SCALE = 1.2;
 const vec4 PONGDU_SPINE1_BIND = vec4(0.0, 0.663, 0.0174, 1.0);
 const float PONGDU_Y_LO = 0.62;
 const float PONGDU_Y_HI = 0.70;
