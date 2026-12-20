@@ -9,6 +9,9 @@
 //  - Upper-body factor: taken from the bind position (height band at the waist, arms by |x|),
 //    so the waist stays at 1.0 and matches vanilla jeans and legs.
 // Used by m_Shader on slammer clothing items only. Meshes exported without the Spine1-first rule break this.
+// Slammer meshes also carry vertex normals of length 2 (the frag normalizes them). That is the marker
+// aim_outline_solid.vert (mod override) reads to apply the same scale to the aim outline. Keep the
+// PONGDU_ constants and the formula identical in both files; new meshes must be exported with length-2 normals.
 const float PONGDU_SCALE = 1.1;
 const vec4 PONGDU_SPINE1_BIND = vec4(0.0, 0.663, 0.0174, 1.0); // bind position from MaleBody.x offset matrix
 const float PONGDU_Y_LO = 0.62;   // bind height where scaling starts (belt top, stays 1.0 below)
