@@ -48,6 +48,8 @@ end
 --               벽·문·울타리에 막히면 문·창문·바리케이드를 부수거나 울타리를 휘고 자기가 넘어진다.
 --               단계 결정은 서버(server/PongDuSlammerServer.lua), 연출·이동은 features/slammer.lua.
 --               여기서는 종류 등록·체력·이름표만 한다.
+--    럼블러     : 공처럼 굴러와 들이받고, 죽거나 막히면 산성으로 터지는 자폭형. 지금은 1단계(전용 외형·체력·이름표)만
+--               들어가 있어 빠른 걸음으로 걷고 물지 못한다. 구르기·들이받기·폭발은 아직 없다.
 --
 --  권한 구조: 좀비는 클라이언트 권한이므로 서버는 전용 아웃핏 소환 + 후원자 번호만 하고
 --  (server.lua MutantSpawn 핸들러), 실제 스탯/행동은 각 클라이언트의
@@ -55,10 +57,10 @@ end
 --  풀리면 PuppetMutantInit 가드가 리셋되므로 다음 틱에 자동 재적용된다.
 -- ═══════════════════════════════════════════════════════════════════════════
 
-local KINDS = { "banshee", "brute", "roach", "tracer", "slammer" }
+local KINDS = { "banshee", "brute", "roach", "tracer", "slammer", "rumbler" }
 
 -- 샌드박스 타입 필터: PongDu.Mutant_<종류> 체크된 것만 등장 풀에 포함.
--- 5종 전부 해제면 스프린터 1마리로 폴백
+-- 6종 전부 해제면 스프린터 1마리로 폴백
 -- (서버 spawnSpecialZombie는 kind="sprinter"도 전용 아웃핏(슬롯 06)으로 소환,
 --  클라 initMutant가 walkType 적용).
 local KIND_OPTION = {
@@ -67,6 +69,7 @@ local KIND_OPTION = {
     roach    = "Mutant_Roach",
     tracer   = "Mutant_Tracer",
     slammer  = "Mutant_Slammer",
+    rumbler  = "Mutant_Rumbler",   -- 기본 꺼짐 (필드 스폰 전용으로 쓰는 게 기본)
 }
 
 local function pickKind()
@@ -87,6 +90,7 @@ local haloKey = {
     roach    = "IGUI_mutant_name_roach",
     tracer   = "IGUI_mutant_name_tracer",
     slammer  = "IGUI_mutant_name_slammer",
+    rumbler  = "IGUI_mutant_name_rumbler",
     sprinter = "IGUI_mutant_name_sprinter",
 }
 
@@ -139,6 +143,7 @@ local HEALTH_OPT = {
     roach    = "PongDu.Mutant_Health_Roach",
     tracer   = "PongDu.Mutant_Health_Tracer",
     slammer  = "PongDu.Mutant_Health_Slammer",
+    rumbler  = "PongDu.Mutant_Health_Rumbler",
 }
 
 local function mutantHealth(kind)
@@ -318,6 +323,11 @@ local function initMutant(zombie, kind)
         -- (AnimSets/zombie/attack/PongDuSlammer_DoorSlam.xml)이 대신한다. 차량 안 대상 공격(AttackVehicleState)은
         -- noTeeth 를 안 보지만 물림만은 cantBite(= noTeeth)로 빠진다.
         zombie:setNoTeeth(true)
+    elseif kind == "rumbler" then
+        -- 럼블러: 빠른 걸음 고정 (speedType 2). 스프린터(1)로 두면 추격 중 스스로 넘어지는 판정과 공격 때 플레이어
+        -- 감속이 붙는다. 구르기 속도는 나중에 넣을 구르기 노드가 정한다. 양팔이 없고 얼굴이 뭉개져 물지 못한다.
+        zombie:doFastShambler()
+        zombie:setNoTeeth(true)
     end
     -- 체력은 분기 뒤에 일괄 적용한다.
     local hp = mutantHealth(kind)
@@ -376,7 +386,7 @@ local _hpSnap = {}
 -- 밴시는 12-07 부터 뛰는 좀비(initMutant doSprinter)인데 여기서 빠져 있었다 (12-09 추가)
 local SPRINT_KIND = { brute = true, tracer = true, sprinter = true, banshee = true }
 -- 빠른 걸음이어야 하는 종류: walkType 이 숫자만("1"~"5")이어야 한다 (sprint*/slow* 면 덮어써진 것)
-local FAST_KIND = { slammer = true, roach = true }
+local FAST_KIND = { slammer = true, roach = true, rumbler = true }
 
 local function guardStats(zombie, kind)
     if not zombie:getVariableBoolean("PuppetMutantInit") then return end
@@ -598,7 +608,7 @@ Events.OnTick.Add(function()
     end
 end)
 
--- 브루트·트레이서·슬래머 밀치기 넉다운 면역 (CDDA_FuncOnHit 의 keepstand 처리 이식).
+-- 브루트·트레이서·슬래머·럼블러 밀치기 넉다운 면역 (CDDA_FuncOnHit 의 keepstand 처리 이식).
 -- 슬래머(12-09): 브루트처럼 밀치기에 넘어지지 않는다(비틀거림은 그대로). 크리티컬 끄기만 쓰고 브루트의
 -- 매 틱 setKnockedDown(false) 는 안 쓴다: 돌진 충돌 넘어짐(slammer.lua knockDownNow -> z:knockDown)까지 지워지기 때문.
 -- updateBrute/updateTracer 의 매 틱 setKnockedDown(false) 만으로는 막히지 않는 경우가 있다:
@@ -615,7 +625,7 @@ Events.OnWeaponHitCharacter.Add(function(attacker, target, _weapon, _damage)
     if not (attacker and instanceof(attacker, "IsoPlayer") and attacker:isLocalPlayer()) then return end
     if not attacker:isDoShove() then return end
     local kind = PongDuMutantId.kindOf(target)
-    if kind ~= "brute" and kind ~= "tracer" and kind ~= "slammer" then return end
+    if kind ~= "brute" and kind ~= "tracer" and kind ~= "slammer" and kind ~= "rumbler" then return end
     -- 엔진의 밀치기 넘어짐 판정 = 공격자 크리티컬(IsoZombie.hitConsequences: knockedDown = isCriticalHit ...).
     -- 밀치기 크리티컬 확률은 IsoPlayer.calculateCritChance: 기본 35% + 근력 레벨 x2 - 지침·과적·공포 무들, 뒤에서 치면 가산.
     local crit = attacker:isCriticalHit()
@@ -3264,6 +3274,7 @@ local SENSES = {
     tracer  = { sight = 1, hearing = 1 },   -- 매의 눈 / 귀신같이 들림
     brute   = { sight = 2, hearing = 1 },   -- 보통 / 귀신같이 들림
     slammer = { sight = 1, hearing = 2 },   -- 매의 눈 / 보통
+    rumbler = { sight = 2, hearing = 1 },   -- 보통 / 귀신같이 들림
 }
 local VAR_SENSES = "PuppetSensesInit"
 
@@ -3395,6 +3406,7 @@ local NAME_KEY = {
     sprinter = "IGUI_mutant_name_sprinter",
     tracer   = "IGUI_mutant_name_tracer",
     slammer  = "IGUI_mutant_name_slammer",
+    rumbler  = "IGUI_mutant_name_rumbler",
 }
 
 local TAG_COLOR = {      -- 밴시/브루트는 CDDA 원본 색, 로치는 바퀴 갈색
@@ -3404,6 +3416,7 @@ local TAG_COLOR = {      -- 밴시/브루트는 CDDA 원본 색, 로치는 바�
     sprinter = {255, 165, 0},
     tracer   = {0, 200, 180},   -- 파쿠르 테마 청록
     slammer  = {230, 200, 0},   -- 중장비 노랑
+    rumbler  = {160, 190, 70},  -- 고름 황록
 }
 
 local _showTags = {}     -- [onlineID] = { zombie=, ttl=, tdo=TextDrawObject }

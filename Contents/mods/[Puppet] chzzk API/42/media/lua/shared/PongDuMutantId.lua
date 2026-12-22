@@ -34,7 +34,7 @@ M.SLOT_KIND = {
     ["05"] = "slammer",
     ["06"] = "sprinter",
     ["07"] = "brute",      -- 폴백: 바닐라 진압경찰 복장 (SWAT 모드가 없을 때)
-    -- "08" : 예비 (아웃핏은 정의돼 있음, 종류 미배정)
+    ["08"] = "rumbler",    -- 예비 슬롯이었다 (이름은 그대로라 아웃핏 번호가 안 밀린다)
 }
 
 -- 다른 모드 아이템을 입는 아웃핏의 폴백. items 중 하나라도 스크립트에 없으면 slot 아웃핏으로 소환한다.
@@ -142,6 +142,7 @@ M.FEMALE_CHANCE = {
     slammer  = 0,     -- 근육 상체 + 청바지 (남성 몸 전용 외형)
     roach    = 0,     -- 공사장 인부 (피투성이 남성 피부 + 남성 몸통 크롤러 메시만 맞춤)
     tracer   = 0,     -- 탈옥수 (남성 몸 UV 전신 문신 피부)
+    rumbler  = 0,     -- 전신 전용 메시 (남성 몸 기준)
 }
 
 M.DONOR_KEY  = "PongDuMutantDonors"
@@ -382,6 +383,7 @@ M.FIXED_HAIR = {
     roach    = { maleHaircut = "CrewCut:100", beard = "null:100" },   -- 안전모(ChanceToFall 없음)에 거의 가려진다
     brute    = { maleHaircut = "Bald:100", femaleHaircut = "Bald:100" },   -- 성별 50%라 남녀 모두 대머리. 수염은 그대로
     tracer   = { maleHaircut = "Bald:100", beard = "null:100" },   -- 탈옥수: 빡빡이, 수염 없음(해골 얼굴 문신이 가려지지 않게)
+    rumbler  = { maleHaircut = "Bald:100", beard = "null:100" },   -- 머리까지 전용 메시라 머리카락·수염이 뚫고 나오지 않게
 }
 
 local function registerFixedHair()

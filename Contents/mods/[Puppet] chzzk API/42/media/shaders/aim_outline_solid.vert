@@ -1,16 +1,18 @@
 #version 330
 
-// PongDu override of the vanilla aim outline shader (skinned variant). Vanilla 42.23 copy + one block.
+// PongDu override of the vanilla aim outline shader (skinned variant). Vanilla 42.23 copy + two blocks.
 // The outline pass swaps every character model's shader for this one, so the slammer's upper-body
 // scale (pongdu_slammerscale.vert) was missing from the outline. Slammer meshes mark themselves with
 // vertex normals of length 2 (every other mesh: 1); marked vertices get the same scale here.
 // Keep the PONGDU_ constants and the formula identical to pongdu_slammerscale.vert.
+// The rumbler mesh uses normals of length 3 and is scaled as a whole; keep PONGDU_RUMBLER_SCALE identical to pongdu_rumblerscale.vert.
 const float PONGDU_SCALE = 1.2;
 const vec4 PONGDU_SPINE1_BIND = vec4(0.0, 0.663, 0.0174, 1.0);
 const float PONGDU_Y_LO = 0.62;
 const float PONGDU_Y_HI = 0.70;
 const float PONGDU_ARM_LO = 0.20;
 const float PONGDU_ARM_HI = 0.25;
+const float PONGDU_RUMBLER_SCALE = 1.2;
 
 float pongduUpperWeight(vec3 bindPos)
 {
@@ -59,6 +61,8 @@ void main()
 		float pongduK = 1.0 + (PONGDU_SCALE - 1.0) * pongduUpperWeight(vertex.xyz);
 		position.xyz = pongduPivot + (position.xyz - pongduPivot) * pongduK;
 	}
+	else if(pongduN2 > 7.29 && pongduN2 < 10.89) // normal length 2.7..3.3 = rumbler mesh
+		position.xyz *= PONGDU_RUMBLER_SCALE;
 	position.xyz = position.xyz * FinalScale;
 
 	vec4 o = ModelViewProjection * position;
