@@ -1,7 +1,7 @@
 -- ═══════════════════════════════════════════════════════════════════════════
 --  퐁듀 애드온: 특수좀비 필드 스폰 - 샌드박스 화면 배치
 --
---  이름표 체크박스 + 비중 6개를 바닐라 "좀비 설정" 페이지의 "표준 좀비 설정"과 "고급 좀비 설정" 사이에
+--  이름표 체크박스 + 비중 7개를 바닐라 "좀비 설정" 페이지의 "표준 좀비 설정"과 "고급 좀비 설정" 사이에
 --  "특수 좀비 설정" 제목을 달아 넣는다.
 --   · 모드 옵션은 page = Zombie 로 그 페이지에 들어가지만 페이지 맨 끝에 붙는다
 --     (ServerSettingsScreen.lua: page.settings 끝에 table.insert).
@@ -20,6 +20,7 @@
 -- ═══════════════════════════════════════════════════════════════════════════
 require "OptionScreens/ServerSettingsScreen"
 require "ISUI/ISScrollingListBox"
+require "PongDuFieldSpawnDefaults"
 
 local LOG = "[PongDu][FieldSpawnUI] "
 local TITLE = "PongDuFieldSpawn"                         -- Sandbox_Title_PongDuFieldSpawn
@@ -37,6 +38,19 @@ local ORDER = {
 local OURS = {}
 for i = 1, #ORDER do OURS[ORDER[i]] = true end
 
+-- 새 게임 샌드박스의 스폰율 콤보에는 3 이 없어서 기본값이 "사용자 지정"으로 보인다 -> 항목을 하나 끼운다.
+-- ("없음"(0) 바로 앞. 앞쪽 번호가 안 밀려서 바닐라 advancedCombo.default 는 그대로 맞다)
+local RATE_OPTION = "ZombieLore.SprinterPercentage"
+local RATE_LABEL = "Sandbox_PongDuFieldSpawn_RateDefault"
+local function addRateChoice(e)
+    local values = type(e.advancedCombo) == "table" and e.advancedCombo.values or nil
+    if type(values) ~= "table" then return end
+    for i = 1, #values do
+        if values[i].name == RATE_LABEL then return end
+    end
+    table.insert(values, math.max(#values, 1), { name = RATE_LABEL, text = tostring(PongDuFieldSpawnDefaults.RATE) })
+end
+
 -- 반환: 옮긴 항목 수
 local function arrange(pages)
     if type(pages) ~= "table" then return 0 end
@@ -48,6 +62,7 @@ local function arrange(pages)
             for i = 1, #s do
                 local e = s[i]
                 local name = type(e) == "table" and e.name or nil
+                if name == RATE_OPTION then addRateChoice(e) end
                 if name and OURS[name] then
                     found[name] = e
                     nFound = nFound + 1
@@ -114,4 +129,18 @@ if ISScrollingListBox and ISScrollingListBox.addItem and not ISScrollingListBox.
     end
     ISScrollingListBox._pongduFieldSpawnWrapped = true
     print(LOG .. "server settings hook installed")
+end
+
+-- 새 서버 설정 만들기 (호스트): settings:resetToDefault() 가 자바에서 SandboxOptions 를 새로 만들어
+-- shared/PongDuFieldSpawnDefaults.lua 의 훅을 안 거친다 -> 만든 직후 한 번 넣는다. 기존 서버 설정은 이 경로를 안 탄다.
+if DefaultServerSettings and DefaultServerSettings.setDefaultsFromSingleplayer and not DefaultServerSettings._pongduFieldSpawnWrapped then
+    local origDefaults = DefaultServerSettings.setDefaultsFromSingleplayer
+    DefaultServerSettings.setDefaultsFromSingleplayer = function(self, settings, ...)
+        origDefaults(self, settings, ...)
+        PongDuFieldSpawnDefaults.apply(settings:getSandboxOptions(), "new server settings")
+    end
+    DefaultServerSettings._pongduFieldSpawnWrapped = true
+    print(LOG .. "new server settings hook installed")
+else
+    print(LOG .. "DefaultServerSettings.setDefaultsFromSingleplayer missing - new server settings hook skipped")
 end
