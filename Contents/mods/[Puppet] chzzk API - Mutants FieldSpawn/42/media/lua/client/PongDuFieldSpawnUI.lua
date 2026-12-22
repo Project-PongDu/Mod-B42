@@ -32,6 +32,7 @@ local ORDER = {
     "PongDuFieldSpawn.Weight_Roach",
     "PongDuFieldSpawn.Weight_Tracer",
     "PongDuFieldSpawn.Weight_Slammer",
+    "PongDuFieldSpawn.Weight_Rumbler",
 }
 local OURS = {}
 for i = 1, #ORDER do OURS[ORDER[i]] = true end

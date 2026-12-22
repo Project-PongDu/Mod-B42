@@ -41,6 +41,7 @@ local KINDS = {
     { kind = "roach",    key = "Weight_Roach" },
     { kind = "tracer",   key = "Weight_Tracer" },
     { kind = "slammer",  key = "Weight_Slammer" },
+    { kind = "rumbler",  key = "Weight_Rumbler" },
 }
 
 local _scriptDepth = 0

@@ -1,0 +1,476 @@
+-- 럼블러(자폭형 특수좀비) 클라 처리. 설계는 shared/PongDuRumbler.lua 머리 주석 참고.
+--
+--   * 모든 클라: 서버가 방송한 단계(Phase)를 받아 자기 쪽 좀비에 애니메이션 변수를 세우고 소리를 낸다.
+--     roll 단계에서 자기 로컬 플레이어가 R.RAM_DIST 안이면 비틀거리게 하고 서버에 Ram 을 보고한다.
+--   * 소유 클라: roll 은 바닐라 AI(walktoward·pathfind·lunge)가 방향을 잡고 구르기 클립이 이동을 낸다.
+--     over 는 AI 를 멈추고(S.holdAI) 들이받은 방향으로 굴린 뒤 OverEnd 를 보고한다. down 은 바닐라 넉다운에 넘긴다.
+--     swell 은 AI 를 멈춘다. 그 밖에 넘기·두드리기·먹기 등 바닐라 동작을 막는다(clientUpdate).
+--   * 폭발(Burst): 럼블러를 안 그리고, 피·고름을 뿌리고, 고름 장판을 깐다. 장판은 클라마다 자기 화면에 깔고
+--     자기 로컬 플레이어의 달리기만 막는다.
+
+require "PongDuRumbler"
+
+local R   = PongDuRumbler
+local S   = PongDuSlammer
+local PH  = R.PH
+local LOG = "[PongDu][Rumbler] "
+
+local SAFETY_MS    = 15000    -- 단계 통지가 끊겼을 때 스스로 풀리는 시간 (서버가 2초마다 다시 보낸다)
+local THUMP_HOLD   = 1000     -- 두드리기 타이머: 0보다 크면 바닐라가 두드리기 대상을 스스로 버린다
+local BITE_OUT_MS  = 250      -- 구르다 물기 상태에 들어가면 이만큼 뒤 물기를 끝낸 것으로 한다
+local FALL_WAIT_MS = 700
+local PUDDLE_TICK_MS = 150
+
+-- 구르기가 실제로 나아가는 애니메이션 상태. 그 밖(멈춤·돌아보기 등)에서는 각도를 멈춘다
+local MOVE_STATES  = { walktoward = true, pathfind = true, lunge = true, attack = true }
+local FLOOR_STATES = { onground = true, ["getup-fromonback"] = true, ["getup-fromonfront"] = true, getup = true }
+
+local _act     = {}   -- [키] = { z, zid, ph, seq, t0, ms, dx, dy, ... }
+local _atkAt   = {}   -- [IsoZombie] = 물기 상태에 들어간 시각
+local _puddles = {}   -- { untilMs, keys, objs, x, y, z }
+local _slow    = {}   -- [IsoPlayer] = true  장판 위라 달리기를 막은 플레이어
+local _lastTick, _lastPuddle = nil, 0
+
+local function keyOf(zid, z)
+    if isClient() then return zid end
+    return z
+end
+
+local function isOwner(z)
+    if isClient() then return not z:isRemoteZombie() end
+    return true
+end
+
+local function findZombie(zid)
+    local cell = getCell()
+    local list = cell and cell:getZombieList()
+    if not list then return nil end
+    for i = 0, list:size() - 1 do
+        local z = list:get(i)
+        if z and z:getOnlineID() == zid then return z end
+    end
+    return nil
+end
+
+local function stateOf(z) return S.normState(z:getCurrentActionContextStateName()) or "" end
+
+-- ── 소리 ────────────────────────────────────────────────────────────────────
+local function playOn(z, name)
+    local ok, h = pcall(function() return z:getEmitter():playSound(name) end)
+    if not ok or not h or h == 0 then
+        print(LOG .. "sound failed name=" .. name .. " ok=" .. tostring(ok) .. " ret=" .. tostring(h))
+        return nil
+    end
+    return h
+end
+
+local function stopOn(z, h)
+    if z and h then pcall(function() z:getEmitter():stopSound(h) end) end
+end
+
+local function playAt(name, x, y, zf)
+    local ok, h = pcall(function() return getWorld():getFreeEmitter(x, y, zf):playSound(name) end)
+    if not ok then print(LOG .. "sound failed name=" .. name .. " err=" .. tostring(h)) end
+end
+
+-- ── 단계 ────────────────────────────────────────────────────────────────────
+local function clearVars(z)
+    z:setVariable(R.VAR_PHASE, "")
+    z:clearVariable(R.VAR_CURL)
+    z:clearVariable(R.VAR_ROLL)
+    z:clearVariable(R.VAR_SWELL)
+end
+
+local function resume(z)
+    if S.resumeVanilla and not z:isDead() and not z:isOnFloor() and not z:isKnockedDown() then
+        local raw, how = S.resumeVanilla(z)
+        print(LOG .. "resume zid=" .. tostring(z:getOnlineID()) .. " anim=" .. tostring(raw) .. " how=" .. tostring(how))
+    end
+end
+
+local function drop(k, e, why)
+    stopOn(e.z, e.rollSnd)
+    e.rollSnd = nil
+    if e.z and not e.z:isDead() then
+        if e.held and isOwner(e.z) then resume(e.z) end
+        clearVars(e.z)
+    end
+    _act[k] = nil
+    print(LOG .. "end zid=" .. tostring(e.zid) .. " ph=" .. tostring(e.ph) .. " why=" .. tostring(why))
+end
+
+-- 넘어뜨리기 (소유 클라). 플레이어 공격으로는 안 넘어지게 막으므로(clientUpdate) selfDown 으로 구분한다
+local function fall(e)
+    local z = e.z
+    e.selfDown = true
+    if e.held then
+        e.held = false
+        resume(z)
+    end
+    if stateOf(z) == "climbfence" then z:setVariable("ClimbFenceFinished", true) end
+    z:setUsePhysicHitReaction(false)   -- 앞서 맞은 무기의 랙돌 표시가 남아 있으면 랙돌로 넘어진다
+    z:setIgnoreMovement(false)
+    z:setFallOnFront(false)
+    z:knockDown(false)
+    print(LOG .. "fall zid=" .. tostring(e.zid) .. " state=" .. tostring(z:getCurrentActionContextStateName()))
+end
+
+local function enter(e, tnow)
+    local z, ph = e.z, e.ph
+    if ph == PH.ROLL then
+        e.curl, e.roll, e.ramSent = 0, nil, false
+        z:setVariable(R.VAR_CURL, 0)
+        z:setVariable(R.VAR_PHASE, "curl")
+    elseif ph == PH.OVER then
+        e.roll = e.roll or R.CURL_END_ROLL
+        e.sx, e.sy = z:getX(), z:getY()
+        z:setVariable(R.VAR_ROLL, e.roll)
+        z:setVariable(R.VAR_PHASE, "roll")
+        playOn(z, R.SND_RAM)
+    elseif ph == PH.DOWN then
+        z:setVariable(R.VAR_PHASE, "fall")
+        if isOwner(z) then fall(e) end
+    elseif ph == PH.SWELL then
+        z:setVariable(R.VAR_SWELL, 0)
+        z:setVariable(R.VAR_PHASE, "swell")
+        playOn(z, R.SND_SWELL)
+    end
+    if ph == PH.ROLL or ph == PH.OVER then
+        if not e.rollSnd then e.rollSnd = playOn(z, R.SND_ROLL) end
+    else
+        stopOn(z, e.rollSnd)
+        e.rollSnd = nil
+    end
+end
+
+local function onPhase(args, zobj)
+    local zid = tonumber(args["zid"])
+    local z = zobj or findZombie(zid)
+    if not z or z:isDead() then return end   -- 아직 안 보이는 좀비: 서버가 2초마다 다시 보낸다
+    local k, ph, seq = keyOf(zid, z), args["ph"], tonumber(args["seq"])
+    local e, tnow = _act[k], getTimestampMs()
+    if ph == PH.NONE then
+        if e then drop(k, e, "server none") end
+        return
+    end
+    if e and e.z == z and e.seq == seq then
+        e.heard = tnow
+        return
+    end
+    local prev = e and e.z == z and e or nil
+    e = { z = z, zid = zid, ph = ph, seq = seq, t0 = tnow, heard = tnow, ms = tonumber(args["ms"]) or 0,
+          dx = tonumber(args["dx"]) or 0, dy = tonumber(args["dy"]) or 0,
+          roll = prev and prev.roll, rollSnd = prev and prev.rollSnd, held = prev and prev.held }
+    _act[k] = e
+    print(LOG .. "phase zid=" .. tostring(zid) .. " seq=" .. tostring(seq) .. " -> " .. tostring(ph)
+        .. " owner=" .. tostring(isOwner(z)) .. " state=" .. tostring(z:getCurrentActionContextStateName()))
+    enter(e, tnow)
+end
+
+-- ── 들이받기 (맞은 사람 클라) ─────────────────────────────────────────────────
+-- 몸 충돌 이벤트가 아니라 거리로 본다: 바닐라는 0.72칸에서 물기 상태로 들어가 멈춰 서므로 몸이 안 닿을 수 있다
+local function canRam(e, p)
+    local z = e.z
+    if p:isDead() or p:getVehicle() or p:isGhostMode() then return false end
+    if math.abs(p:getZ() - z:getZ()) > 0.3 then return false end
+    local dx, dy = p:getX() - z:getX(), p:getY() - z:getY()
+    if dx * dx + dy * dy > R.RAM_DIST * R.RAM_DIST then return false end
+    local a, b = z:getCurrentSquare(), p:getCurrentSquare()
+    if not a or not b then return false end
+    return a == b or not a:isBlockedTo(b)
+end
+
+local function stagger(p, z)
+    local st = S.slamStateOf(p)
+    if st ~= "standing" or p:isClimbing() then return "none(" .. st .. ")" end
+    p:clearVariable("BumpFallType")
+    p:setBumpType("stagger")
+    p:setBumpDone(false)
+    p:setBumpFall(false)
+    p:setBumpedChr(z)
+    p:reportEvent("wasBumped")
+    return "stagger"
+end
+
+local function ramCheck(e)
+    if e.ramSent then return end
+    for i = 0, getNumActivePlayers() - 1 do
+        local p = getSpecificPlayer(i)
+        if p and canRam(e, p) then
+            e.ramSent = true
+            local f = e.z:getForwardDirection()
+            local how = stagger(p, e.z)
+            print(LOG .. "ram local player=" .. tostring(p:getUsername()) .. " zid=" .. tostring(e.zid) .. " seq=" .. tostring(e.seq)
+                .. " pose=" .. how .. " state=" .. tostring(e.z:getCurrentActionContextStateName()))
+            R.sendClaim(p, "Ram", { ["zid"] = e.zid, ["seq"] = e.seq, ["dx"] = f:getX(), ["dy"] = f:getY() }, e.z)
+            return
+        end
+    end
+end
+
+-- ── 들이받은 뒤 더 구르기 (소유 클라) ───────────────────────────────────────────
+local function overTick(e, tnow, state)
+    local z = e.z
+    if e.endSent then return end
+    if state == "bumped" then
+        if e.held then e.held = false resume(z) end
+        z:setBumpDone(true)
+        z:reportEvent("ActiveAnimFinishing")
+    elseif S.HOLD_STATES.sprint[state] == "hold" or state == "pathfind" then
+        if S.holdAI and S.holdAI(z) then e.held = true end
+    end
+    if e.dx ~= 0 or e.dy ~= 0 then z:setTargetAndCurrentDirection(e.dx, e.dy) end
+    local mx, my = z:getX() - e.sx, z:getY() - e.sy
+    local d = math.sqrt(mx * mx + my * my)
+    local why = nil
+    if tnow - e.t0 > 60 and (z:isCollidedThisFrame() or z:isCollidedWithVehicle() or state == "climbfence" or state == "climbwindow") then
+        why = "blocked"
+    elseif d >= R.OVER_DIST_MAX then
+        why = "distance"
+    elseif d >= R.OVER_DIST_MIN and e.roll >= R.OVER_FALL_FROM and e.roll <= R.OVER_FALL_TO then
+        why = "angle"
+    end
+    if not why then return end
+    e.endSent = true
+    local reporter = getSpecificPlayer(0) or getPlayer()
+    print(LOG .. "over end zid=" .. tostring(e.zid) .. " why=" .. why .. string.format(" d=%.2f roll=%.2f", d, e.roll))
+    R.sendClaim(reporter, "OverEnd", { ["zid"] = e.zid, ["seq"] = e.seq, ["d"] = string.format("%.1f", d), ["why"] = why }, z)
+end
+
+local function advance(e, dt, period)
+    e.roll = (e.roll or R.CURL_END_ROLL) + dt / period
+    while e.roll >= 1 do e.roll = e.roll - 1 end
+    e.z:setVariable(R.VAR_ROLL, e.roll)
+end
+
+local function tickOne(k, e, tnow, dt, gdt)
+    local z = e.z
+    if not z or z:isDead() or not R.isRumbler(z) then
+        stopOn(z, e.rollSnd)
+        _act[k] = nil
+        return
+    end
+    if tnow - e.heard > SAFETY_MS then
+        drop(k, e, "safety timeout")
+        return
+    end
+    local owner, state = isOwner(z), stateOf(z)
+    if e.ph == PH.ROLL then
+        if e.curl then
+            e.curl = e.curl + gdt / R.CURL_MS
+            if e.curl >= 0.999 then
+                e.curl, e.roll = nil, R.CURL_END_ROLL
+                z:setVariable(R.VAR_CURL, 0.999)
+                z:setVariable(R.VAR_ROLL, e.roll)
+                z:setVariable(R.VAR_PHASE, "roll")
+            else
+                z:setVariable(R.VAR_CURL, e.curl)
+            end
+        else
+            if MOVE_STATES[state] then advance(e, gdt, state == "lunge" and R.ROLL_LUNGE_MS or R.ROLL_MS) end
+            ramCheck(e)
+        end
+        -- 재로드·재초기화로 변수가 지워졌으면 다시 세운다
+        if _act[k] == e and e.ph == PH.ROLL and z:getVariableString(R.VAR_PHASE) ~= (e.curl and "curl" or "roll") then
+            z:setVariable(R.VAR_PHASE, e.curl and "curl" or "roll")
+        end
+    elseif e.ph == PH.OVER then
+        if not e.endSent then advance(e, gdt, R.ROLL_MS) end
+        if owner then overTick(e, tnow, state) end
+    elseif e.ph == PH.DOWN then
+        if FLOOR_STATES[state] then
+            if z:getVariableString(R.VAR_PHASE) ~= "" then z:setVariable(R.VAR_PHASE, "") end
+            e.landed = true
+        elseif owner and not e.landed and not e.retried and tnow - e.t0 > FALL_WAIT_MS
+            and state ~= "falldown" and state ~= "staggerback-knockeddown" then
+            e.retried = true
+            print(LOG .. "fall retry zid=" .. tostring(e.zid) .. " state=" .. state)
+            fall(e)
+        end
+    elseif e.ph == PH.SWELL then
+        local pr = math.min((tnow - e.t0) / math.max(e.ms, 1), 0.999)
+        z:setVariable(R.VAR_SWELL, pr)
+        if z:getVariableString(R.VAR_PHASE) ~= "swell" then z:setVariable(R.VAR_PHASE, "swell") end
+        if owner then
+            if S.HOLD_STATES.sprint[state] == "hold" or state == "pathfind" then
+                if S.holdAI and S.holdAI(z) then e.held = true end
+            end
+            -- 부푸는 동안 맞아도 여유분이 바닥나 먼저 죽지 않게 한다 (체력 스냅샷 감시와 안 싸우는 통로)
+            if z:getHealth() < R.HP_BUFFER - 1 and R.restoreHealth then R.restoreHealth(z, R.HP_BUFFER) end
+        end
+    end
+end
+
+-- ── 바닐라 동작 차단 (client/features/mutantspawn.lua 가 모든 클라에서 매 프레임 부른다) ─────────
+function R.clientUpdate(z)
+    if z:isDead() then _atkAt[z] = nil return end
+    if not z:isNoTeeth() then z:setNoTeeth(true) end
+    z:setThumpTimer(THUMP_HOLD)                      -- 두드리기·문 열기·창문 깨기
+    if not isOwner(z) then return end
+    local e = _act[keyOf(z:getOnlineID(), z)]
+    local state = stateOf(z)
+    z:setBecomeCrawler(false)
+    z:setCanCrawlUnderVehicle(false)
+    if z:getEatBodyTarget() then z:setEatBodyTarget(nil, false) end
+    if state == "climbfence" then z:setVariable("ClimbFenceFinished", true)
+    elseif state == "climbwindow" then z:setVariable("ClimbWindowFinished", true) end
+    -- 플레이어 공격으로는 안 넘어진다 (들이받은 뒤 스스로 넘어지는 것만 허용)
+    if z:isKnockedDown() and not z:isOnFloor() and not (e and e.selfDown) then
+        z:setKnockedDown(false)
+        print(LOG .. "knockdown cancelled zid=" .. tostring(z:getOnlineID()) .. " state=" .. state)
+    end
+    -- 우리 노드가 물기 클립을 덮어 물기가 끝나는 신호가 안 나온다. 직접 끝낸다
+    if state == "attack" then
+        local t = getTimestampMs()
+        _atkAt[z] = _atkAt[z] or t
+        if t - _atkAt[z] >= BITE_OUT_MS and not (e and e.held) then
+            z:setVariable("ZombieBiteDone", true)
+            _atkAt[z] = t
+        end
+    else
+        _atkAt[z] = nil
+    end
+end
+
+-- ── 고름 장판 ─────────────────────────────────────────────────────────────────
+local PUS_TEX = { "media/textures/PongDu/RumblerPus_1.png", "media/textures/PongDu/RumblerPus_2.png",
+                  "media/textures/PongDu/RumblerPus_3.png", "media/textures/PongDu/RumblerPus_4.png" }
+
+local function sqKey(x, y, z) return x .. "," .. y .. "," .. z end
+
+local function puddle(x, y, zf)
+    local cell = getCell()
+    local ix, iy, r = math.floor(x), math.floor(y), R.PUDDLE_R
+    local pd = { untilMs = getTimestampMs() + R.PUDDLE_MS, keys = {}, objs = {}, x = ix, y = iy, z = zf }
+    local n = 0
+    for dy = -r, r do
+        for dx = -r, r do
+            local sq = dx * dx + dy * dy <= r * r + 1.5 and cell:getGridSquare(ix + dx, iy + dy, zf) or nil
+            if sq and sq:TreatAsSolidFloor() and not LosUtil.lineClearCollide(ix, iy, zf, ix + dx, iy + dy, zf, false) then
+                local o = IsoObject.new(sq, "floors_burnt_01_1", "")
+                local rim = dx * dx + dy * dy > 2      -- 바깥쪽은 가장자리가 뜯긴 그림(3, 4)
+                o:setSprite(PUS_TEX[(rim and 3 or 1) + ZombRand(2)])
+                sq:AddTileObject(o)   -- 이 클라 화면에만. 전송하지 않는다
+                pd.objs[#pd.objs + 1] = { sq = sq, o = o }
+                pd.keys[sqKey(ix + dx, iy + dy, zf)] = true
+                n = n + 1
+            end
+        end
+    end
+    _puddles[#_puddles + 1] = pd
+    print(LOG .. "puddle at " .. ix .. "," .. iy .. "," .. zf .. " squares=" .. n)
+end
+
+local function setSlow(p, on, why)
+    if on == (_slow[p] == true) then return end
+    _slow[p] = on or nil
+    p:setAllowRun(not on)
+    p:setAllowSprint(not on)
+    print(LOG .. "run " .. (on and "blocked" or "restored") .. " player=" .. tostring(p:getUsername()) .. " why=" .. why)
+end
+
+local function puddleTick(tnow)
+    for i = #_puddles, 1, -1 do
+        local pd = _puddles[i]
+        if tnow >= pd.untilMs then
+            for _, v in ipairs(pd.objs) do
+                if v.o:getObjectIndex() ~= -1 then v.sq:RemoveTileObject(v.o) end
+            end
+            table.remove(_puddles, i)
+            print(LOG .. "puddle gone at " .. pd.x .. "," .. pd.y .. "," .. pd.z)
+        end
+    end
+    for i = 0, getNumActivePlayers() - 1 do
+        local p = getSpecificPlayer(i)
+        if p then
+            local inside = false
+            if #_puddles > 0 and not p:isDead() and not p:getVehicle() then
+                local key = sqKey(math.floor(p:getX()), math.floor(p:getY()), math.floor(p:getZ()))
+                for _, pd in ipairs(_puddles) do
+                    if pd.keys[key] then inside = true break end
+                end
+            end
+            setSlow(p, inside, inside and "in puddle" or "left puddle")
+        end
+    end
+end
+
+-- ── 폭발 연출 ─────────────────────────────────────────────────────────────────
+local function onBurst(args, zobj)
+    local zid = tonumber(args["zid"])
+    local x, y, zf = tonumber(args["x"]), tonumber(args["y"]), tonumber(args["z"])
+    local z = zobj or findZombie(zid)
+    if z then
+        local k = keyOf(zid, z)
+        local e = _act[k]
+        if e then
+            stopOn(z, e.rollSnd)
+            _act[k] = nil
+        end
+        -- 변수를 지워야 바닐라 쓰러짐이 끝까지 돌아 시체로 바뀐다(시체는 서버가 지운다). 그동안은 그리지 않는다
+        clearVars(z)
+        z:setDoRender(false)
+    end
+    local cell = getCell()
+    local home = cell and cell:getGridSquare(math.floor(x), math.floor(y), zf)
+    if not home then return end
+    playAt(R.SND_BURST, x, y, zf)
+    playAt(R.SND_PUDDLE, x, y, zf)
+    for dy = -1, 1 do
+        for dx = -1, 1 do
+            local sq = cell:getGridSquare(math.floor(x) + dx, math.floor(y) + dy, zf)
+            if sq then addBloodSplat(sq, (dx == 0 and dy == 0) and 20 or 8) end
+        end
+    end
+    local ok, err = pcall(puddle, x, y, zf)
+    if not ok then print(LOG .. "puddle failed err=" .. tostring(err)) end
+    print(LOG .. "burst zid=" .. tostring(zid) .. " hidden=" .. tostring(z ~= nil) .. string.format(" at %.1f,%.1f,%d", x, y, zf))
+end
+
+R.clientHandler = function(command, args, zobj)
+    args = args or {}
+    if command == "Phase" then onPhase(args, zobj)
+    elseif command == "Burst" then onBurst(args, zobj)
+    elseif command == "DeadSwell" then
+        playAt(R.SND_SWELL, tonumber(args["x"]), tonumber(args["y"]), tonumber(args["z"]))
+    end
+end
+
+Events.OnServerCommand.Add(function(module, command, args)
+    if module ~= R.NET then return end
+    R.clientHandler(command, args, nil)
+end)
+
+Events.OnTick.Add(function()
+    local tnow = getTimestampMs()
+    local dt = _lastTick and math.min(tnow - _lastTick, 100) or 0
+    _lastTick = tnow
+    if tnow - _lastPuddle >= PUDDLE_TICK_MS then
+        _lastPuddle = tnow
+        puddleTick(tnow)
+    end
+    local gdt = dt * getGameTime():getTrueMultiplier()   -- 싱글 배속 때 구르는 속도도 같이 빨라지게
+    local list = {}
+    for k, e in pairs(_act) do list[#list + 1] = { k, e } end   -- 처리 중 _act 가 바뀐다 (SP 는 서버 응답이 바로 온다)
+    for _, v in ipairs(list) do
+        if _act[v[1]] == v[2] then tickOne(v[1], v[2], tnow, dt, gdt) end
+    end
+end)
+
+Events.OnZombieDead.Add(function(z)
+    if not z then return end
+    _atkAt[z] = nil
+    local k = keyOf(z:getOnlineID(), z)
+    local e = _act[k]
+    if e and e.z == z then
+        stopOn(z, e.rollSnd)
+        _act[k] = nil
+        clearVars(z)
+    end
+end)
+
+Events.OnPlayerDeath.Add(function(p)
+    if p and _slow[p] then setSlow(p, false, "died") end
+end)
+
+return R

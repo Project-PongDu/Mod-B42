@@ -5,6 +5,7 @@ VERSION = 1,
     바닐라 "좀비" 페이지에 넣는다. 화면 순서는 client/PongDuFieldSpawnUI.lua 가
     "무작위 스프린터 비율"(ZombieLore.SprinterPercentage) 바로 아래로 옮긴다.
     값은 상대 비중 (합이 얼마든 비율로 계산, 전부 0 이면 전부 일반 스프린터).
+    럼블러는 다른 특좀의 1/4 이다. 정수만 되므로 나머지 기본값을 4배(5/1 -> 20/4)로 올려 1 로 맞췄다.
 **************************************************/
 
 option PongDuFieldSpawn.NameTag = {
@@ -13,31 +14,36 @@ option PongDuFieldSpawn.NameTag = {
 }
 
 option PongDuFieldSpawn.Weight_Sprinter = {
-    type = integer, min = 0, max = 1000, default = 5,
+    type = integer, min = 0, max = 1000, default = 20,
     page = Zombie, translation = PongDuFieldSpawn_Weight_Sprinter,
 }
 
 option PongDuFieldSpawn.Weight_Banshee = {
-    type = integer, min = 0, max = 1000, default = 1,
+    type = integer, min = 0, max = 1000, default = 4,
     page = Zombie, translation = PongDuFieldSpawn_Weight_Banshee,
 }
 
 option PongDuFieldSpawn.Weight_Brute = {
-    type = integer, min = 0, max = 1000, default = 1,
+    type = integer, min = 0, max = 1000, default = 4,
     page = Zombie, translation = PongDuFieldSpawn_Weight_Brute,
 }
 
 option PongDuFieldSpawn.Weight_Roach = {
-    type = integer, min = 0, max = 1000, default = 1,
+    type = integer, min = 0, max = 1000, default = 4,
     page = Zombie, translation = PongDuFieldSpawn_Weight_Roach,
 }
 
 option PongDuFieldSpawn.Weight_Tracer = {
-    type = integer, min = 0, max = 1000, default = 1,
+    type = integer, min = 0, max = 1000, default = 4,
     page = Zombie, translation = PongDuFieldSpawn_Weight_Tracer,
 }
 
 option PongDuFieldSpawn.Weight_Slammer = {
-    type = integer, min = 0, max = 1000, default = 1,
+    type = integer, min = 0, max = 1000, default = 4,
     page = Zombie, translation = PongDuFieldSpawn_Weight_Slammer,
+}
+
+option PongDuFieldSpawn.Weight_Rumbler = {
+    type = integer, min = 0, max = 1000, default = 1,
+    page = Zombie, translation = PongDuFieldSpawn_Weight_Rumbler,
 }

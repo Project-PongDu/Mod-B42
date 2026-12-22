@@ -1,0 +1,86 @@
+module Base
+{
+
+    /* Rumbler sounds: PongDu-made synthesis (placeholder quality). Loudness is baked into the ogg files, keep volume at 1.0 */
+    /* Rolling loop: 4 turns of 0.789 s */
+    sound PongDuRumbler_Roll
+    {
+        category = Zombie,
+        loop = true,
+        is3D = true,
+        maxInstancesPerEmitter = 1,
+
+        clip
+        {
+            file = media/sound/PongDuRumbler_Roll.ogg,
+            volume = 1.0,
+            distanceMin = 2,
+            distanceMax = 45,
+        }
+    }
+
+    /* Ram impact */
+    sound PongDuRumbler_Ram
+    {
+        category = Zombie,
+        is3D = true,
+        maxInstancesPerEmitter = 1,
+
+        clip
+        {
+            file = media/sound/PongDuRumbler_Ram.ogg,
+            volume = 1.0,
+            distanceMin = 2,
+            distanceMax = 40,
+        }
+    }
+
+    /* Swelling gurgle 2.5 s, rises to the end. The 1 s death swell only plays its first second */
+    sound PongDuRumbler_Swell
+    {
+        category = Zombie,
+        is3D = true,
+        maxInstancesPerEmitter = 1,
+
+        clip
+        {
+            file = media/sound/PongDuRumbler_Swell.ogg,
+            volume = 1.0,
+            distanceMin = 2,
+            distanceMax = 50,
+        }
+    }
+
+    /* Burst */
+    sound PongDuRumbler_Burst
+    {
+        category = Zombie,
+        is3D = true,
+        maxInstancesPerEmitter = 1,
+
+        clip
+        {
+            file = media/sound/PongDuRumbler_Burst.ogg,
+            volume = 1.0,
+            distanceMin = 3,
+            distanceMax = 90,
+        }
+    }
+
+    /* Acid sizzle after the burst */
+    sound PongDuRumbler_Puddle
+    {
+        category = Zombie,
+        is3D = true,
+        maxInstancesPerEmitter = 1,
+
+        clip
+        {
+            file = media/sound/PongDuRumbler_Puddle.ogg,
+            volume = 1.0,
+            distanceMin = 2,
+            distanceMax = 18,
+        }
+    }
+
+}

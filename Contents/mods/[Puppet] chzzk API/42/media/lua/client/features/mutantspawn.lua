@@ -4,6 +4,8 @@ local zone   = require("utils/zone")
 local global = require("global")
 local aggro  = require("features/aggro")
 local banshee = require("features/banshee")
+require "PongDuRumbler"
+local RUMB = PongDuRumbler
 
 -- 좀비별 로컬 상태(체력 스냅샷·비명 쿨다운·이름표·벽등반 큐)의 테이블 키.
 -- MP 는 onlineID 가 좀비마다 다르지만 싱글은 전부 -1 이다(서버에서만 발급:
@@ -48,8 +50,9 @@ end
 --               벽·문·울타리에 막히면 문·창문·바리케이드를 부수거나 울타리를 휘고 자기가 넘어진다.
 --               단계 결정은 서버(server/PongDuSlammerServer.lua), 연출·이동은 features/slammer.lua.
 --               여기서는 종류 등록·체력·이름표만 한다.
---    럼블러     : 공처럼 굴러와 들이받고, 죽거나 막히면 산성으로 터지는 자폭형. 지금은 1단계(전용 외형·체력·이름표)만
---               들어가 있어 빠른 걸음으로 걷고 물지 못한다. 구르기·들이받기·폭발은 아직 없다.
+--    럼블러     : 공처럼 굴러와 들이받고, 죽거나 막히면 부풀어 산성으로 터지는 자폭형. 물기·두드리기·넘기는 막는다.
+--               단계 결정·폭발은 서버(server/PongDuRumblerServer.lua), 연출·이동은 features/rumbler.lua.
+--               여기서는 종류 등록·체력·이름표만 한다.
 --
 --  권한 구조: 좀비는 클라이언트 권한이므로 서버는 전용 아웃핏 소환 + 후원자 번호만 하고
 --  (server.lua MutantSpawn 핸들러), 실제 스탯/행동은 각 클라이언트의
@@ -151,6 +154,8 @@ local function mutantHealth(kind)
     if not name then return nil end
     local opt = getSandboxOptions():getOptionByName(name)
     if not opt then return nil end
+    -- 럼블러는 엔진 체력에 여유분을 얹는다. 설정 체력이 다하면 서버가 부풀기를 시작한다 (shared/PongDuRumbler.lua)
+    if kind == "rumbler" then return opt:getValue() + RUMB.HP_BUFFER end
     return opt:getValue()
 end
 
@@ -325,7 +330,7 @@ local function initMutant(zombie, kind)
         zombie:setNoTeeth(true)
     elseif kind == "rumbler" then
         -- 럼블러: 빠른 걸음 고정 (speedType 2). 스프린터(1)로 두면 추격 중 스스로 넘어지는 판정과 공격 때 플레이어
-        -- 감속이 붙는다. 구르기 속도는 나중에 넣을 구르기 노드가 정한다. 양팔이 없고 얼굴이 뭉개져 물지 못한다.
+        -- 감속이 붙는다. 구르기 속도는 구르기 노드가 정한다. 양팔이 없고 얼굴이 뭉개져 물지 못한다.
         zombie:doFastShambler()
         zombie:setNoTeeth(true)
     end
@@ -448,6 +453,7 @@ function _a.restoreHealth(zombie, hp)
     zombie:setHealth(hp)
     _hpSnap[zkey(zombie)] = hp
 end
+RUMB.restoreHealth = _a.restoreHealth
 
 -- ── 밴시: 비명·포효·느린 달리기 ─────────────────────────────────────────────
 -- client/features/banshee.lua 로 옮겼다 (2026-12-07). 규칙은 shared/PongDuBanshee.lua 머리 주석.
@@ -3370,6 +3376,8 @@ local function applyMutant(zombie)
         updateTracer(zombie)
     elseif kind == "slammer" then
         updateSlammerThump(zombie)
+    elseif kind == "rumbler" then
+        if RUMB.clientUpdate then RUMB.clientUpdate(zombie) end
     end
     applySensesOnce(zombie, kind)                      -- 종류별 갱신(로치 기어가기 전환) 뒤에
 end

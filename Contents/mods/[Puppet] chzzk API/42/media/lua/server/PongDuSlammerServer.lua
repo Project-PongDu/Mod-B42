@@ -747,6 +747,8 @@ local function breakObstacles(z, hx, hy, dirName)
         .. " kept=" .. #kept .. " [" .. table.concat(kept, ",") .. "]")
     return broken
 end
+-- 럼블러 폭발(server/PongDuRumblerServer.lua)이 막던 면을 부술 때 같이 쓴다
+S.breakObstacles = breakObstacles
 
 -- ── 차량 충돌 ────────────────────────────────────────────────────────────────
 -- 바닐라 BaseVehicle:crash(amount, front) 재활용(사용자 결정 12-07). 서버에서 부르면 앞/뒤 부품 피해·
