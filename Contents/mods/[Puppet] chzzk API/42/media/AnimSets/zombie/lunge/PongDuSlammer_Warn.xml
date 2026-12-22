@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 슬래머(돌진 특수좀비) 예고: 몸을 뒤로 젖힌다 (shared/PongDuSlammer.lua, client/features/slammer.lua).
-     클립은 사용자 지시로 원본 레커 ChargeWarn 대신 The Mutants 퓨커 Zombie_PongDuSlammer_Warn(3초)의 젖히기 구간
-     (0~40프레임)을 쓴다. 재생 위치는 PongDuSlammerProgress 가 0 -> 40/90 으로 보낸다(W.WARN_CLIP_END).
+<!-- 슬래머(돌진 특수좀비) 예고: 발을 구르고 포효한 뒤 몸을 뒤로 젖힌다 (shared/PongDuSlammer.lua, client/features/slammer.lua).
+     클립(12-22): Zombie_PongDuSlammer_RoarLean = 믹사모 Roar 를 정면 고정한 포효(0~1.1초) + 이전 클립의 뒤로 젖힘(1.1~1.5초).
+     1.5초 전체를 쓴다. 재생 위치는 PongDuSlammerProgress 가 0 -> S.WARN_CLIP_END(0.999) 로 보낸다.
+     이전 클립(Zombie_PongDuSlammer_Warn, 퓨커 젖히기)으로 되돌리려면 m_AnimName 과 S.WARN_CLIP_END = 40 / 90 을 같이 되돌린다.
      노드 설정은 원본 레커(PZTheMutants_Wrecker_ChargeWarn_Base)와 같고 퓨커 노드(PZTheMutants_Puker_Puke_Base)와도 같다.
      조건만 원본 3개 변수 대신 퐁듀 단계 변수 PongDuSlammerPhase 하나를 쓴다.
      각 클라가 좀비에 PongDuSlammerPhase 를 세우면 좀비가 지금 어느 상태에 있든 이 노드가 덮어쓴다.
@@ -13,7 +14,7 @@
 	<m_Name>PongDuSlammer_Warn</m_Name>
 	<m_Priority>10</m_Priority>
 	<m_ConditionPriority>1000</m_ConditionPriority>
-	<m_AnimName>Zombie_PongDuSlammer_Warn</m_AnimName>
+	<m_AnimName>Zombie_PongDuSlammer_RoarLean</m_AnimName>
 	<m_useDeferredMovement>false</m_useDeferredMovement>
 	<m_Looped>false</m_Looped>
 	<m_BlendTime>0.10</m_BlendTime>

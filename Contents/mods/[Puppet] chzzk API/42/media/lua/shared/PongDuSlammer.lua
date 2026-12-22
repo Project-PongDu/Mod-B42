@@ -58,11 +58,11 @@ S.KIND = "slammer"
 S.VAR_PHASE = "PongDuSlammerPhase"
 -- 예고 클립 재생 위치 (0~1). 예고 노드가 m_TrackTimeToVariable 로 읽는다 (원본 ActionProgress)
 S.VAR_PROGRESS = "PongDuSlammerProgress"
--- 예고 클립: The Mutants 퓨커(Puker)의 구토 직전 몸을 뒤로 젖히는 구간 (사용자 지시, 원본 레커 ChargeWarn 대체).
--- 클립 Zombie_PongDuSlammer_Warn 는 3초(30fps 90프레임) 한 덩어리이고 그중 0~40프레임이 젖히기(windup)
--- (원본 PZM_Puker_Actions: WINDUP 80틱 = 프레임 0~40, RELEASE 40~70, RECOVERY 70~90).
--- 예고 1.5초 동안 재생 위치를 0 -> 40/90 으로 보낸다(원본 1.333초 구간을 1.5초로 약간 느리게).
-S.WARN_CLIP_END = 40 / 90
+-- 예고 클립 (12-22): Zombie_PongDuSlammer_RoarLean 1.5초 전체. 발 구르기 -> 정면 포효(~1.1초) -> 뒤로 젖힘(~1.5초).
+-- 예고 1.5초(S.WARN_MS) 동안 재생 위치를 0 -> 0.999 로 보낸다. 1.0 이면 트랙이 끝난 것으로 처리되므로
+-- (AnimationTrack.isFinished: 현재 시간 >= 클립 길이) 끝에 닿기 직전에서 멈춘다.
+-- 이전 클립 Zombie_PongDuSlammer_Warn(퓨커 젖히기 0~40프레임)으로 되돌릴 때는 40 / 90.
+S.WARN_CLIP_END = 0.999
 -- 맞은 플레이어 변수 (STRING). 값에 맞는 피격 노드가 바닐라 넘어짐 대신 튼다.
 --   AnimSets/player/bumped/PongDuSlammer*.xml   : 서 있거나 이미 넘어지는 중(bumped)
 --   AnimSets/player/knockeddown/PongDuSlammer*.xml: 일어나는 중·앉기·가구 앉기 (bumped 전이가 없어 knockeddown 으로 넣는다)
