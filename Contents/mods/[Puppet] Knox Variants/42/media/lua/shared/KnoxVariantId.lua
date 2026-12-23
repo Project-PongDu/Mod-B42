@@ -451,14 +451,14 @@ function M.stripLowerBandages(zombie, kind)
         if string.find(name, "Bandage_", 1, true) then
             for _, w in ipairs(LOWER_BANDAGE_WORDS) do
                 if string.find(name, w, 1, true) then
-                    list:remove(i)
-                    removed = removed + 1
+                    -- 객체로 지운다. 숫자를 넘기면 Kahlua 가 Double 로 보내 remove(Object) 가 잡혀 아무것도 안 지워진다
+                    if list:remove(iv) then removed = removed + 1 end
                     break
                 end
             end
         end
     end
-    return removed
+    return removed, list:size()
 end
 
 --- 고정 피부가 있는 종류면 넣는다. 반환: 바뀌었으면 true
