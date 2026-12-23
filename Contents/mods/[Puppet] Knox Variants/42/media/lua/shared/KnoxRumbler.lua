@@ -82,6 +82,7 @@ R.STUCK_DIST = 0.5
 R.STUCK_SWELL_MS = 2500
 
 -- ── 폭발 ──
+R.STANDIN_MIN_MS = 1200                -- 즉사했을 때 남은 시간이 이보다 길어야 대역을 세운다 (짧으면 시체 자리에서 그냥 터진다)
 R.DEATH_SWELL_MS = R.STUCK_SWELL_MS   -- 체력 0·즉사도 막힘 자폭과 같은 시간 (보고 피할 수 있게)
 R.BLAST_R        = 3
 R.BLAST_NEAR     = 1.5
@@ -128,6 +129,7 @@ end
 
 -- 서버 -> 모든 클라. SP 는 직접 부른다(좀비 onlineID 가 전부 -1 이라 객체를 같이 넘긴다)
 --   Phase { zid, ph, seq, dx, dy, ms }  Burst { zid, x, y, z }  DeadSwell { zid, x, y, z, ms }
+--   DeadSwap { zid, nz, x, y, z, ms, seq } (zid = 즉사한 럼블러, nz = 그 자리에 세운 대역)
 --   Launch { zid, dx, dy, clip } (zid = 로치)
 function R.sendAll(command, args, zombie)
     if isServer() then

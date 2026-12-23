@@ -382,7 +382,28 @@ local function detonate(z, st)
     print(LOG .. "body removed=" .. tostring(removeBody(x, y, zf, tag)) .. " tag=" .. tag)
 end
 
--- 즉사 (여유분까지 넘김): 시체 자리에서 DEATH_SWELL_MS 뒤 폭발. 이미 부풀던 중이면 남은 시간만 기다린다
+-- 즉사 대역 (12-24): 한 방에 죽으면 시체만 남아 부풀기를 보여 줄 수 없다. 같은 자리에 새 럼블러를 세워
+-- 부풀기 단계로 바로 넣고, 그 대역이 평소처럼 터진다. 원래 시체는 클라가 숨기고 서버가 폭발 시각에 지운다.
+-- 대역은 체력 감시를 하지 않는다(armed·spent). 대역마저 즉사하면 예전 방식(시체 자리에서 터짐)으로 끝낸다.
+local function spawnStandIn(z, x, y, zf, fx, fy, ms, old)
+    local z2 = KnoxVariantId.spawn(math.floor(x), math.floor(y), zf, R.KIND, nil)
+    if not z2 then return nil end
+    z2:setX(x)
+    z2:setY(y)
+    z2:setForwardDirection(fx, fy)
+    z2:setNoTeeth(true)
+    z2:getModData()[R.BOOM_KEY] = nil
+    local st = { ph = PH.NONE, seq = 0, armed = true, spent = true, standin = true }
+    _st[z2] = st
+    _byZid[zidOf(z2)] = z2
+    st.why = "killed outright"
+    setPhase(z2, st, PH.SWELL, ms, "stand-in for zid=" .. tostring(zidOf(z)))
+    st.bx, st.by = x, y
+    st.face, st.what = old and old.face or nil, old and old.what or nil
+    return z2
+end
+
+-- 즉사 (여유분까지 넘김): DEATH_SWELL_MS 뒤 폭발. 이미 부풀던 중이면 남은 시간만 기다린다
 Events.OnZombieDead.Add(function(z)
     if not z or not R.isRumbler(z) or z:getModData()[R.BOOM_KEY] ~= nil then return end
     local st, ms = _st[z], R.DEATH_SWELL_MS
@@ -391,10 +412,23 @@ Events.OnZombieDead.Add(function(z)
     _boom = _boom + 1
     z:getModData()[R.BOOM_KEY] = _boom
     local fx, fy = facing(z)
-    _dead[#_dead + 1] = { at = now() + ms, x = z:getX(), y = z:getY(), z = math.floor(z:getZ()),
-                          fx = fx, fy = fy, zid = zidOf(z), obj = z, tag = _boom }
-    print(LOG .. "killed outright, blast in " .. ms .. "ms zid=" .. tostring(zidOf(z)) .. " tag=" .. _boom)
-    R.sendAll("DeadSwell", { ["zid"] = zidOf(z), ["x"] = z:getX(), ["y"] = z:getY(), ["z"] = math.floor(z:getZ()), ["ms"] = ms }, z)
+    local x, y, zf = z:getX(), z:getY(), math.floor(z:getZ())
+    local sub = nil
+    if not (st and st.standin) and ms >= R.STANDIN_MIN_MS then
+        local ok, r = pcall(spawnStandIn, z, x, y, zf, fx, fy, ms, st)
+        if ok then sub = r else print(LOG .. "stand-in spawn failed err=" .. tostring(r)) end
+    end
+    _dead[#_dead + 1] = { at = now() + ms, x = x, y = y, z = zf,
+                          fx = fx, fy = fy, zid = zidOf(z), obj = z, tag = _boom, noBlast = sub ~= nil }
+    print(LOG .. "killed outright, blast in " .. ms .. "ms zid=" .. tostring(zidOf(z)) .. " tag=" .. _boom
+        .. " standIn=" .. tostring(sub and zidOf(sub)) .. " wasStandIn=" .. tostring(st ~= nil and st.standin == true))
+    if sub then
+        local args = { ["zid"] = zidOf(z), ["nz"] = zidOf(sub), ["x"] = x, ["y"] = y, ["z"] = zf, ["ms"] = ms, ["seq"] = _st[sub].seq }
+        if not isServer() then args["nzObj"] = sub end   -- SP 는 onlineID 가 전부 -1 이라 객체로 넘긴다
+        R.sendAll("DeadSwap", args, z)
+    else
+        R.sendAll("DeadSwell", { ["zid"] = zidOf(z), ["x"] = x, ["y"] = y, ["z"] = zf, ["ms"] = ms }, z)
+    end
 end)
 
 local function deadTick(tnow)
@@ -403,8 +437,10 @@ local function deadTick(tnow)
         if tnow >= d.at then
             table.remove(_dead, i)
             d.why = "killed outright"
-            local ok, err = pcall(explode, d)
-            if not ok then print(LOG .. "blast failed err=" .. tostring(err)) end
+            if not d.noBlast then   -- 대역이 있으면 폭발은 대역이 한다. 여기서는 원래 시체만 지운다
+                local ok, err = pcall(explode, d)
+                if not ok then print(LOG .. "blast failed err=" .. tostring(err)) end
+            end
             -- SP 는 쓰러지는 동작이 끝나야 시체가 생긴다. 아직이면 여기서 끝낸다 (표식으로 같은 좀비인지 확인)
             local z = d.obj
             if not isServer() and z:isDead() and z:getModData()[R.BOOM_KEY] == d.tag and not z:isOnDeathDone() then z:die() end

@@ -30,6 +30,8 @@ local _act     = {}   -- [키] = { z, zid, ph, seq, t0, ms, dx, dy, ... }
 local _atkAt   = {}   -- [IsoZombie] = 물기 상태에 들어간 시각
 local _puddles = {}   -- { untilMs, keys, objs, x, y, z }
 local _slow    = {}   -- [IsoPlayer] = true  장판 위라 달리기를 막은 플레이어
+local _swapIn  = {}   -- [좀비 또는 zid] = { ms, at, seq, done }  즉사한 럼블러 자리에 서버가 세운 대역
+local _swapOut = {}   -- { x, y, z, untilMs, hid }  대역이 터질 때까지 숨길 원래 럼블러의 시체
 local _launch  = {}   -- [키] = { zid, dx, dy, clip, at, t, last, sx, sy }  날아갈(날아가는) 로치
 local _lastTick, _lastPuddle = nil, 0
 
@@ -436,8 +438,80 @@ local function tickOne(k, e, tnow, dt, gdt)
 end
 
 -- ── 바닐라 동작 차단 (client/KnoxVariants/variants.lua 가 모든 클라에서 매 프레임 부른다) ─────────
+-- 즉사 대역 (12-24): 한 방에 죽은 럼블러는 시체라 부풀릴 수 없다. 서버가 그 자리에 새 럼블러를 세우고
+-- DeadSwap 으로 알린다. 클라는 죽어 가는 원래 럼블러와 그 시체를 숨기고, 대역이 보이는 즉시 부풀기를 시작한다
+-- (Phase 는 좀비가 보이기 전에 오면 버려지고 2초 뒤에야 다시 오므로 기다리지 않는다).
+local function swapInUpdate(z)
+    local zid = z:getOnlineID()
+    local sw = _swapIn[z] or (zid >= 0 and _swapIn[zid]) or nil
+    if not sw then return end
+    local tnow = getTimestampMs()
+    if tnow - sw.at > sw.ms + 1500 then
+        _swapIn[z] = nil
+        if zid >= 0 then _swapIn[zid] = nil end
+        return
+    end
+    z:setAlphaAndTarget(1.0)   -- 새 좀비는 서서히 나타나는데, 그러면 원래 몸이 사라진 자리가 잠깐 빈다
+    if sw.done then return end
+    sw.done = true
+    local left = math.max(sw.ms - (tnow - sw.at), 300)
+    print(LOG .. "stand-in seen zid=" .. tostring(zid) .. " after=" .. tostring(tnow - sw.at) .. "ms left=" .. tostring(left))
+    R.clientHandler("Phase", { ["zid"] = zid, ["ph"] = PH.SWELL, ["seq"] = sw.seq, ["ms"] = left }, z)
+end
+
+local function onDeadSwap(args, zobj)
+    local zid, nz = tonumber(args["zid"]), tonumber(args["nz"])
+    local x, y, zf, ms = tonumber(args["x"]), tonumber(args["y"]), tonumber(args["z"]), tonumber(args["ms"]) or 0
+    local tnow = getTimestampMs()
+    local old = zobj or findZombie(zid)
+    if old then
+        local k = keyOf(zid, old)
+        local e = _act[k]
+        if e then
+            stopOn(old, e.rollSnd)
+            _act[k] = nil
+        end
+        clearVars(old)
+        old:setDoRender(false)
+        old:getModData()[R.BOOM_KEY] = "swap"   -- 시체가 이 표식을 물려받는다 (swapOutTick 이 찾는다)
+    end
+    _swapOut[#_swapOut + 1] = { x = x, y = y, z = zf, untilMs = tnow + ms + 2000, hid = 0 }
+    local sw = { ms = ms, at = tnow, seq = tonumber(args["seq"]) or 0 }
+    if args["nzObj"] then _swapIn[args["nzObj"]] = sw elseif nz and nz >= 0 then _swapIn[nz] = sw end
+    print(LOG .. "dead swap zid=" .. tostring(zid) .. " -> stand-in zid=" .. tostring(nz) .. " oldHidden=" .. tostring(old ~= nil)
+        .. " ms=" .. tostring(ms))
+end
+
+local function swapOutTick(tnow)
+    local cell = getCell()
+    for i = #_swapOut, 1, -1 do
+        local o = _swapOut[i]
+        if tnow > o.untilMs then
+            print(LOG .. "dead swap done at " .. tostring(math.floor(o.x)) .. "," .. tostring(math.floor(o.y)) .. " corpsesHidden=" .. tostring(o.hid))
+            table.remove(_swapOut, i)
+        elseif cell then
+            for dy = -2, 2 do
+                for dx = -2, 2 do
+                    local sq = cell:getGridSquare(math.floor(o.x) + dx, math.floor(o.y) + dy, o.z)
+                    local list = sq and sq:getDeadBodys()
+                    if list then
+                        for n = 0, list:size() - 1 do
+                            local b = list:get(n)
+                            if b:getDoRender() and b:getModData()[R.BOOM_KEY] == "swap" then
+                                b:setDoRender(false)
+                                o.hid = o.hid + 1
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
+
 function R.clientUpdate(z)
     if z:isDead() then _atkAt[z] = nil return end
+    swapInUpdate(z)
     if not z:isNoTeeth() then z:setNoTeeth(true) end
     z:setThumpTimer(THUMP_HOLD)                      -- 두드리기·문 열기·창문 깨기
     if not isOwner(z) then return end
@@ -721,6 +795,9 @@ R.clientHandler = function(command, args, zobj)
     if command == "Phase" then onPhase(args, zobj)
     elseif command == "Burst" then onBurst(args, zobj)
     elseif command == "Launch" then onLaunch(args, zobj)
+    elseif command == "DeadSwap" then
+        onDeadSwap(args, zobj)
+        playAt(R.SND_SWELL, tonumber(args["x"]), tonumber(args["y"]), tonumber(args["z"]))
     elseif command == "DeadSwell" then
         playAt((tonumber(args["ms"]) or 0) <= 1500 and R.SND_SWELL_SHORT or R.SND_SWELL, tonumber(args["x"]), tonumber(args["y"]), tonumber(args["z"]))
     end
@@ -735,6 +812,7 @@ Events.OnTick.Add(function()
     local tnow = getTimestampMs()
     local dt = _lastTick and math.min(tnow - _lastTick, 100) or 0
     _lastTick = tnow
+    if #_swapOut > 0 then swapOutTick(tnow) end
     if tnow - _lastPuddle >= PUDDLE_TICK_MS then
         _lastPuddle = tnow
         puddleTick(tnow)

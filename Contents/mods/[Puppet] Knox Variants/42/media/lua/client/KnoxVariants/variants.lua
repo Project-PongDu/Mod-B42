@@ -3144,6 +3144,52 @@ local function blockForeignCrawl(zombie)
         .. " removed=" .. tostring(removed) .. " wornMode=" .. tostring(zombie:isUsingWornItems()))
 end
 
+-- 로치 선회 (12-24): 바닐라 기어가는 좀비는 표적이 다른 방향(8방위)에 있으면 제자리에서 45도씩 돈다
+-- (애님 변수 turndirection != "" -> turn 상태, CrawlingZombieTurnState 가 TurnComplete 이벤트로 한 칸 돌림).
+-- 로치는 그 회전 클립을 6배속으로 돌려서 이벤트가 잘 안 맞아 수 초씩 제자리에서 파닥거렸다.
+-- 이제 turn 노드는 기어가기 클립을 그대로 틀고(AnimSets/zombie-crawler/turn/roach_left·right.xml),
+-- 여기서 소유 클라가 방향을 매 프레임 조금씩 돌린다. 앞으로 기면서 돌아 커브가 된다.
+-- 같은 방위로 들어오면 turndirection 이 비어 바닐라가 이어받는다 (WalkTowardState 가 방향을 직접 맞춤).
+local ROACH_TURN_RAD_PER_S = 2.6   -- 약 150도/초
+local function roachSteer(zombie)
+    if isClient() and zombie:isRemoteZombie() then return end
+    local md = zombie:getModData()
+    local td = zombie:getVariableString("turndirection")
+    if td == nil or td == "" then
+        if md["KVSteerT"] then
+            print("[KVVariant] roach steer end zid=" .. tostring(zombie:getOnlineID()) .. " ms=" .. tostring(getTimestampMs() - (md["KVSteerT0"] or 0)))
+            md["KVSteerT"], md["KVSteerT0"] = nil, nil
+        end
+        return
+    end
+    local tnow = getTimestampMs()
+    local tx, ty
+    local t = zombie:getTarget()
+    if t then
+        tx, ty = t:getX() - zombie:getX(), t:getY() - zombie:getY()
+    else
+        local pfb = zombie:getPathFindBehavior2()
+        if pfb then tx, ty = pfb:getTargetX() - zombie:getX(), pfb:getTargetY() - zombie:getY() end
+    end
+    if not md["KVSteerT"] then
+        md["KVSteerT0"] = tnow
+        print("[KVVariant] roach steer start zid=" .. tostring(zombie:getOnlineID()) .. " turn=" .. tostring(td)
+            .. " target=" .. tostring(t ~= nil) .. " state=" .. tostring(zombie:getCurrentActionContextStateName()))
+    end
+    local dt = math.min(tnow - (md["KVSteerT"] or tnow), 100) * getGameTime():getTrueMultiplier() / 1000
+    md["KVSteerT"] = tnow
+    if not tx or tx * tx + ty * ty < 0.0001 then return end
+    local f = zombie:getForwardDirection()
+    local a = math.atan2(f:getY(), f:getX())
+    local d = math.atan2(ty, tx) - a
+    while d > 3.14159265 do d = d - 6.2831853 end
+    while d < -3.14159265 do d = d + 6.2831853 end
+    local lim = ROACH_TURN_RAD_PER_S * dt
+    if d > lim then d = lim elseif d < -lim then d = -lim end
+    a = a + d
+    zombie:setForwardDirection(math.cos(a), math.sin(a))
+end
+
 local function updateRoach(zombie)
     blockForeignCrawl(zombie)
     -- 다리 쪽 무작위 붕대 제거 (하반신이 없어 허공에 뜬다). 옷을 입은 뒤 한 번
@@ -3161,6 +3207,7 @@ local function updateRoach(zombie)
     zombie:setCanWalk(false)
     -- 럼블러 폭발로 날아가는 중 (KnoxVariants/rumbler.lua). 공격하지 않는다
     if RUMB.roachUpdate and RUMB.roachUpdate(zombie) then return end
+    roachSteer(zombie)
 
     -- 공격 패턴: 물기 대신 담장 런지의 다리걸기만 사용.
     -- 물기 데미지는 애님 오버라이드(roach_attack_success)에서

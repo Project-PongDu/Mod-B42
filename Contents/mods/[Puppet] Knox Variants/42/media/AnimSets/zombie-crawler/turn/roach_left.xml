@@ -1,11 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 로치 선회: 제자리 회전 클립 대신 기어가기 클립을 튼다. 방향은 Lua 가 돌린다 (variants.lua roachSteer). TurnSome/TurnComplete 이벤트 없음 -->
 <animNode>
 	<m_Name>left</m_Name>
-	<m_AnimName>Zombie_KnoxRoach_Crawl02TurnL</m_AnimName>
+	<m_AnimName>Zombie_KnoxRoach_TorsoCrawl</m_AnimName>
 	<m_ConditionPriority>1</m_ConditionPriority>
 	<m_deferredBoneAxis>Y</m_deferredBoneAxis>
-	<m_SpeedScale>6.0</m_SpeedScale>
-	<m_BlendTime>0.30</m_BlendTime>
+	<m_SpeedScale>4.0</m_SpeedScale>
+	<m_BlendTime>0.20</m_BlendTime>
 	<m_Conditions>
 		<m_Name>TurnDirection</m_Name>
 		<m_Type>STRING</m_Type>
@@ -16,14 +17,4 @@
 		<m_Type>BOOL</m_Type>
 		<m_BoolValue>true</m_BoolValue>
 	</m_Conditions>
-	<m_Events>
-		<m_EventName>TurnComplete</m_EventName>
-		<m_Time>End</m_Time>
-		<m_ParameterValue>left</m_ParameterValue>
-	</m_Events>
-	<m_Events>
-		<m_EventName>TurnSome</m_EventName>
-		<m_TimePc>0.5</m_TimePc>
-		<m_ParameterValue>left</m_ParameterValue>
-	</m_Events>
 </animNode>
