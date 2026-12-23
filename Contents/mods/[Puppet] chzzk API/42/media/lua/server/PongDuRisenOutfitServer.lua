@@ -18,7 +18,7 @@
 -- 부활 좀비가 가상화(주변 플레이어 이탈·서버 재시작)되면 엔진이 옷 ID 로 다시 입힌다. 이 목록은 지운다(RisenClear).
 --   · 특좀: 옷 ID 가 부활 아웃핏(KnoxVariantRisenServer)이라 같은 모습으로 돌아온다. 엔진이 입힐 때 붙이는
 --     무작위 속옷(UnderwearDefinition)만 아웃핏에 없으므로, 다시 만들어진 부활 특좀은 여기서 서버 옷에서
---     PongDu_ 장식·몸 메시가 아닌 것을 벗기고 그 목록을 클라에 보낸다(속옷이 다시 루팅되지 않게).
+--     Knox_ 장식·몸 메시가 아닌 것을 벗기고 그 목록을 클라에 보낸다(속옷이 다시 루팅되지 않게).
 --   · 일반 좀비: 처음 복장으로 돌아온다(그대로 둠).
 
 if isClient() then return end
@@ -106,7 +106,7 @@ local function collect(z)
 end
 
 -- 다시 만들어진 부활 특좀: 부활 아웃핏에 없는 옷(엔진이 붙인 무작위 속옷)을 서버에서 벗긴다.
--- 부활 아웃핏 아이템은 전부 PongDu_ 숨김 의류(몸 메시·장식)다. 지울 때는 객체로 지운다(remove(Object)).
+-- 부활 아웃핏 아이템은 전부 Knox_ 숨김 의류(몸 메시·장식, Knox Variants 모드)다. 지울 때는 객체로 지운다(remove(Object)).
 local function stripRisenExtras(z)
     -- 서버는 좀비 옷을 늦게 입힐 수 있다(IsoZombie.DoZombieInventory: persistentOutfitInit 이 아니면 죽을 때 입힘).
     -- 그 전에 벗기면 죽을 때 다시 입혀 속옷이 생기므로 여기서 먼저 입힌다 (init=true 가 되어 다시 안 입힌다).
@@ -119,7 +119,7 @@ local function stripRisenExtras(z)
     for i = 0, iv:size() - 1 do
         local v = iv:get(i)
         local name = v and v:getClothingItemName()
-        if v and not (name and string.sub(name, 1, 7) == "PongDu_") then drop[#drop + 1] = v end
+        if v and not (name and string.sub(name, 1, 5) == "Knox_") then drop[#drop + 1] = v end
     end
     for _, v in ipairs(drop) do iv:remove(v) end
     return #drop
