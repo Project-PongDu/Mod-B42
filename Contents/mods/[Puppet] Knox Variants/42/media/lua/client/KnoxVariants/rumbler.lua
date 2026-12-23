@@ -438,17 +438,34 @@ end
 
 -- ── 고름 장판 ─────────────────────────────────────────────────────────────────
 -- 장판 그림: 웅덩이 하나를 통째로 그려 21칸으로 자른 것 (textures/KnoxVariants/RumblerPus_<모양>_<dx+2>_<dy+2>.png).
--- 그 칸 바닥 오브젝트에 덧그림(attached sprite)으로 붙인다: 바닥과 같이 그려져 캐릭터·좀비 밑에 깔린다.
--- (전에는 칸에 따로 올린 오브젝트라 캐릭터 위에 그려졌다. 12-23)
+-- 칸마다 바닥이 아닌 오브젝트로 올리고, 스프라이트에 FloorOverlay 속성을 준다 (12-23):
+--   · 그리는 순서(FBORenderCell): 바닥(+바닥 덧그림) -> 눈 -> 피 -> 풀·시체 -> 일반 오브젝트. 바닥 덧그림은 눈에 덮이고,
+--     일반 오브젝트는 눈 위에 그려진다.
+--   · 깊이(IsoSprite.setupTileDepth): FloorOverlay 스프라이트는 바닥 평면 깊이로 그려져 캐릭터·좀비·시체·아이템을 안 가린다.
+--     속성이 없으면 세워진 판 깊이라 캐릭터 위를 덮는다 (처음 구현이 그랬다).
+-- 이 클라 화면에만 올리고 전송하지 않는다. 서버가 칸의 오브젝트를 번호로 가리키므로 항상 목록 맨 뒤에 둔다 (pusKeepLast).
 local PUS_SHAPES = 2
 local _pusSpr = {}
+local _pusFlat = nil   -- FloorOverlay 속성이 실제로 들어갔는지 (nil = 미확인)
 local function pusSprite(shape, dx, dy)
-    local path = "media/textures/KnoxVariants/RumblerPus_" .. shape .. "_" .. (dx + 2) .. "_" .. (dy + 2) .. ".png"
-    local spr = _pusSpr[path]
+    local name = "RumblerPus_" .. shape .. "_" .. (dx + 2) .. "_" .. (dy + 2)
+    local spr = _pusSpr[name]
     if not spr then
         spr = IsoSprite.new()
-        spr:LoadSingleTexture(path)
-        _pusSpr[path] = spr
+        spr:LoadSingleTexture("media/textures/KnoxVariants/" .. name .. ".png")
+        spr:setName("Knox" .. name)   -- 이름 없는 스프라이트는 우클릭 메뉴 등 바닐라 Lua 가 이름을 읽다 죽을 수 있다
+        local props = spr:getProperties()
+        local ok, err = pcall(function() props:set(IsoFlagType.FloorOverlay) end)
+        if not ok or not props:has(IsoFlagType.FloorOverlay) then
+            pcall(function() props:set("FloorOverlay", "") end)
+        end
+        local flat = props:has(IsoFlagType.FloorOverlay)
+        if _pusFlat == nil or (_pusFlat and not flat) then
+            _pusFlat = flat
+            print(LOG .. "pus sprite FloorOverlay=" .. tostring(flat) .. " firstTry=" .. tostring(ok)
+                .. (ok and "" or (" err=" .. tostring(err))))
+        end
+        _pusSpr[name] = spr
     end
     return spr
 end
@@ -460,37 +477,78 @@ local function puddle(x, y, zf)
     local ix, iy, r = math.floor(x), math.floor(y), R.PUDDLE_R
     local pd = { untilMs = getTimestampMs() + R.PUDDLE_MS, keys = {}, objs = {}, x = ix, y = iy, z = zf }
     local shape = ZombRand(PUS_SHAPES) + 1
-    local n = 0
+    local n, over = 0, 0
     for dy = -r, r do
         for dx = -r, r do
             local sq = dx * dx + dy * dy <= r * r + 1.5 and cell:getGridSquare(ix + dx, iy + dy, zf) or nil
             local floor = sq and sq:TreatAsSolidFloor() and sq:getFloor() or nil
             if floor and not LosUtil.lineClearCollide(ix, iy, zf, ix + dx, iy + dy, zf, false) then
                 local spr = pusSprite(shape, dx, dy)
-                floor:addAttachedAnimSprite(spr)   -- 이 클라 화면에만. 전송하지 않는다
-                pd.objs[#pd.objs + 1] = { floor = floor, spr = spr }
+                if _pusFlat then
+                    local obj = IsoObject.new(cell, sq, spr)
+                    sq:AddTileObject(obj)
+                    pd.objs[#pd.objs + 1] = { sq = sq, obj = obj }
+                    over = over + 1
+                else
+                    -- 속성이 안 들어가면 오브젝트가 캐릭터를 덮으므로 예전 방식(바닥 덧그림, 눈에는 덮인다)으로 깐다
+                    floor:addAttachedAnimSprite(spr)
+                    pd.objs[#pd.objs + 1] = { floor = floor, spr = spr }
+                end
                 pd.keys[sqKey(ix + dx, iy + dy, zf)] = true
                 n = n + 1
             end
         end
     end
     _puddles[#_puddles + 1] = pd
-    print(LOG .. "puddle at " .. ix .. "," .. iy .. "," .. zf .. " squares=" .. n .. " shape=" .. shape)
+    print(LOG .. "puddle at " .. ix .. "," .. iy .. "," .. zf .. " squares=" .. n .. " shape=" .. shape
+        .. " overlayObjs=" .. over)
 end
 
 local function puddleRemove(pd, why)
+    local removed, missing = 0, 0
     for _, v in ipairs(pd.objs) do
-        local list = v.floor:getAttachedAnimSprite()
-        if list then
-            for i = list:size() - 1, 0, -1 do
-                if list:get(i):getParentSprite() == v.spr then
-                    v.floor:RemoveAttachedAnim(i)
-                    break
+        if v.obj then
+            local ok, err = pcall(function()
+                local objs = v.sq:getObjects()
+                if objs and objs:contains(v.obj) then
+                    v.sq:RemoveTileObject(v.obj, false)
+                    removed = removed + 1
+                else
+                    missing = missing + 1
+                end
+            end)
+            if not ok then print(LOG .. "puddle object remove failed err=" .. tostring(err)) end
+        else
+            local list = v.floor:getAttachedAnimSprite()
+            if list then
+                for i = list:size() - 1, 0, -1 do
+                    if list:get(i):getParentSprite() == v.spr then
+                        v.floor:RemoveAttachedAnim(i)
+                        break
+                    end
                 end
             end
         end
     end
-    print(LOG .. "puddle gone at " .. pd.x .. "," .. pd.y .. "," .. pd.z .. " why=" .. why)
+    print(LOG .. "puddle gone at " .. pd.x .. "," .. pd.y .. "," .. pd.z .. " why=" .. why
+        .. " removed=" .. removed .. " missing=" .. missing)
+end
+
+-- 장판 오브젝트를 칸의 오브젝트 목록 맨 뒤로 유지한다.
+-- 서버는 칸의 오브젝트를 목록 번호로 가리킨다(RemoveItemFromSquarePacket.index). 이 클라에만 있는 오브젝트가
+-- 중간에 끼면 그 뒤 번호가 하나씩 밀려 엉뚱한 것이 지워진다. 장판이 깔린 뒤 그 칸에 무언가 추가되면 뒤로 다시 옮긴다.
+local function pusKeepLast(pd)
+    for _, v in ipairs(pd.objs) do
+        if v.obj then
+            local objs = v.sq:getObjects()
+            local n = objs and objs:size() or 0
+            if n > 1 and objs:get(n - 1) ~= v.obj and objs:contains(v.obj) then
+                objs:remove(v.obj)
+                objs:add(v.obj)
+                print(LOG .. "puddle object moved to end at " .. v.sq:getX() .. "," .. v.sq:getY() .. " objects=" .. n)
+            end
+        end
+    end
 end
 
 local function setSlow(p, on, why)
@@ -504,6 +562,8 @@ end
 local function puddleTick(tnow)
     for i = #_puddles, 1, -1 do
         local pd = _puddles[i]
+        local okLast, errLast = pcall(pusKeepLast, pd)
+        if not okLast then print(LOG .. "puddle keep-last failed err=" .. tostring(errLast)) end
         if tnow >= pd.untilMs then
             puddleRemove(pd, "expired")
             table.remove(_puddles, i)
@@ -598,7 +658,7 @@ Events.OnZombieDead.Add(function(z)
     end
 end)
 
--- 저장 전에 장판 덧그림을 뗀다: 이름 없는 스프라이트가 바닥과 같이 저장되지 않게 (싱글)
+-- 저장 전에 장판을 걷는다: 모드 전용 스프라이트 오브젝트가 맵에 저장되지 않게 (싱글)
 if Events.OnSave then
     Events.OnSave.Add(function()
         for i = #_puddles, 1, -1 do
