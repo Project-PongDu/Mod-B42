@@ -429,12 +429,7 @@ R.serverHandler = function(command, player, args, zobj)
     end
     if command == "Ram" then
         if st.ph ~= PH.ROLL or not player or player:isDead() or player:getVehicle() then return end
-        local d = player:DistTo(z)
-        if d > R.RAM_CLAIM_MAX or math.floor(player:getZ()) ~= math.floor(z:getZ()) then
-            print(LOG .. "Ram ignored: too far d=" .. string.format("%.1f", d) .. " from=" .. who)
-            R.sendAll("RamDenied", { ["zid"] = zidOf(z), ["seq"] = st.seq }, z)
-            return
-        end
+        local d = player:DistTo(z)   -- 기록용. 서버의 좀비 위치는 늦으므로 거리로 거절하지 않는다 (클라 판정을 믿는다)
         local dx, dy = unit(tonumber(args["dx"]), tonumber(args["dy"]))
         if not dx then dx, dy = facing(z) end
         st.dx, st.dy = dx, dy

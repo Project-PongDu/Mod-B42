@@ -19,6 +19,7 @@ local SAFETY_MS    = 15000    -- 단계 통지가 끊겼을 때 스스로 풀리
 local THUMP_HOLD   = 1000     -- 두드리기 타이머: 0보다 크면 바닐라가 두드리기 대상을 스스로 버린다
 local BITE_OUT_MS  = 250      -- 구르다 물기 상태에 들어가면 이만큼 뒤 물기를 끝낸 것으로 한다
 local FALL_WAIT_MS = 700
+local AHEAD_WAIT_MS = 2000   -- 먼저 넘긴 단계를 서버가 이 안에 확인해 주지 않으면 서버 상태로 돌아간다
 local PUDDLE_TICK_MS = 150
 
 -- 구르기가 실제로 나아가는 애니메이션 상태. 그 밖(멈춤·돌아보기 등)에서는 각도를 멈춘다
@@ -143,6 +144,16 @@ local function enter(e, tnow)
     end
 end
 
+-- 소유 클라가 서버 답을 기다리지 않고 단계를 먼저 넘긴다 (들이받기 -> 더 구르기 -> 넘어짐).
+-- 서버 왕복 동안 럼블러가 추격 상태로 남아 머뭇거리는 것을 없앤다. 서버 통보가 오면 번호만 맞춘다(onPhase)
+local function goLocal(e, ph, tnow)
+    print(LOG .. "local phase zid=" .. tostring(e.zid) .. " seq=" .. tostring(e.seq) .. " " .. tostring(e.ph) .. " -> " .. tostring(ph)
+        .. " state=" .. tostring(e.z:getCurrentActionContextStateName()))
+    e.ph, e.t0, e.ahead, e.aheadAt = ph, tnow, true, tnow
+    e.endSent, e.landed, e.retried = nil, nil, nil
+    enter(e, tnow)
+end
+
 local function onPhase(args, zobj)
     local zid = tonumber(args["zid"])
     local z = zobj or findZombie(zid)
@@ -155,6 +166,21 @@ local function onPhase(args, zobj)
     end
     if e and e.z == z and e.seq == seq then
         e.heard = tnow
+        return
+    end
+    if e and e.z == z and e.ahead and (ph == e.ph or (ph == PH.OVER and e.ph == PH.DOWN)) then
+        -- 먼저 넘겨 둔 단계를 서버가 따라왔다: 다시 시작하지 않고 번호만 맞춘다
+        e.seq, e.heard = seq, tnow
+        print(LOG .. "local phase confirmed zid=" .. tostring(zid) .. " seq=" .. tostring(seq) .. " server=" .. tostring(ph)
+            .. " local=" .. tostring(e.ph) .. " after=" .. tostring(tnow - e.aheadAt) .. "ms")
+        if ph == e.ph then
+            e.ahead = nil
+        elseif e.pendEnd then
+            -- 서버가 '더 구르기'를 확인하기 전에 이미 넘어졌다: 이제 맞는 번호로 끝을 알린다
+            local pe = e.pendEnd
+            e.pendEnd, e.aheadAt = nil, tnow
+            R.sendClaim(getSpecificPlayer(0) or getPlayer(), "OverEnd", { ["zid"] = zid, ["seq"] = seq, ["d"] = pe.d, ["why"] = pe.why }, z)
+        end
         return
     end
     local prev = e and e.z == z and e or nil
@@ -214,7 +240,12 @@ local function ramCheck(e)
             local how = stagger(p, e.z)
             print(LOG .. "ram local player=" .. tostring(p:getUsername()) .. " zid=" .. tostring(e.zid) .. " seq=" .. tostring(e.seq)
                 .. " pose=" .. how .. " state=" .. tostring(e.z:getCurrentActionContextStateName()))
-            R.sendClaim(p, "Ram", { ["zid"] = e.zid, ["seq"] = e.seq, ["dx"] = f:getX(), ["dy"] = f:getY() }, e.z)
+            local seq0, fx, fy = e.seq, f:getX(), f:getY()
+            if isOwner(e.z) then
+                e.dx, e.dy = fx, fy
+                goLocal(e, PH.OVER, e.ramAt)
+            end
+            R.sendClaim(p, "Ram", { ["zid"] = e.zid, ["seq"] = seq0, ["dx"] = fx, ["dy"] = fy }, e.z)
             return
         end
     end
@@ -246,7 +277,13 @@ local function overTick(e, tnow, state)
     e.endSent = true
     local reporter = getSpecificPlayer(0) or getPlayer()
     print(LOG .. "over end zid=" .. tostring(e.zid) .. " why=" .. why .. string.format(" d=%.2f roll=%.2f", d, e.roll))
-    R.sendClaim(reporter, "OverEnd", { ["zid"] = e.zid, ["seq"] = e.seq, ["d"] = string.format("%.1f", d), ["why"] = why }, z)
+    local confirmed, ds = not e.ahead, string.format("%.1f", d)
+    goLocal(e, PH.DOWN, tnow)
+    if confirmed then
+        R.sendClaim(reporter, "OverEnd", { ["zid"] = e.zid, ["seq"] = e.seq, ["d"] = ds, ["why"] = why }, z)
+    else
+        e.pendEnd = { d = ds, why = why }
+    end
 end
 
 -- 막힘 (소유 클라): 표적이 있는데 R.STUCK_MS 동안 R.STUCK_DIST 도 못 움직였고 앞에 부술 구조물·차가 있으면 서버에 알린다.
@@ -290,6 +327,10 @@ local function tickOne(k, e, tnow, dt, gdt)
         drop(k, e, "safety timeout")
         return
     end
+    if e.ahead and tnow - e.aheadAt > AHEAD_WAIT_MS then
+        drop(k, e, "local phase unconfirmed")   -- 서버가 다음 통보(2초마다)로 자기 상태를 다시 준다
+        return
+    end
     local owner, state = isOwner(z), stateOf(z)
     if e.ph == PH.ROLL then
         if e.pending then
@@ -312,7 +353,7 @@ local function tickOne(k, e, tnow, dt, gdt)
             end
         else
             if MOVE_STATES[state] then advance(e, gdt, state == "lunge" and R.ROLL_LUNGE_MS or R.ROLL_MS) end
-            -- 서버가 보고를 거절했거나 답이 늦으면 다시 판정한다 (안 그러면 플레이어 옆에 붙어 선 채로 굳는다)
+            -- 소유 클라가 아니면 서버 답을 기다린다. 답이 없으면 다시 판정한다 (안 그러면 플레이어 옆에 붙어 선 채로 굳는다)
             if e.ramSent and tnow - (e.ramAt or 0) > R.RAM_RETRY_MS then
                 e.ramSent = false
                 print(LOG .. "ram unanswered, retry zid=" .. tostring(e.zid) .. " seq=" .. tostring(e.seq))
@@ -333,7 +374,7 @@ local function tickOne(k, e, tnow, dt, gdt)
             e.landed = true
         elseif e.landed and not z:isOnFloor() then
             -- 서버는 일어나는 중을 못 본다(getup-fromOnBack·staggerback-knockeddown 이 realState 목록에 없어 idle 로 온다)
-            if owner and not e.endSent then
+            if owner and not e.endSent and not e.ahead then
                 e.endSent = true
                 print(LOG .. "got up zid=" .. tostring(e.zid) .. " state=" .. state .. " after=" .. tostring(tnow - e.t0) .. "ms")
                 R.sendClaim(getSpecificPlayer(0) or getPlayer(), "GotUp", { ["zid"] = e.zid, ["seq"] = e.seq }, z)
@@ -519,8 +560,6 @@ R.clientHandler = function(command, args, zobj)
     args = args or {}
     if command == "Phase" then onPhase(args, zobj)
     elseif command == "Burst" then onBurst(args, zobj)
-    elseif command == "RamDenied" then
-        print(LOG .. "ram denied by server zid=" .. tostring(args["zid"]) .. " seq=" .. tostring(args["seq"]))
     elseif command == "DeadSwell" then
         playAt(R.SND_SWELL_SHORT, tonumber(args["x"]), tonumber(args["y"]), tonumber(args["z"]))
     end
