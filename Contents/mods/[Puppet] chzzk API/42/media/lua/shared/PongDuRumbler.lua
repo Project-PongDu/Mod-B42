@@ -56,7 +56,8 @@ R.LOSE_TARGET_MS = 2000   -- 표적을 이만큼 잃고 있으면 몸을 편다
 
 -- ── 들이받기 ──
 R.RAM_DIST       = 0.85   -- 중심 사이 거리(칸). 바닐라 물기 시작 거리(0.72)보다 넓어야 물기 상태로 빠지기 전에 잡힌다
-R.RAM_CLAIM_MAX  = 8      -- 서버: 보고자와 서버 럼블러 위치의 최대 거리 (서버 위치는 늦게 따라온다)
+R.RAM_CLAIM_MAX  = 30     -- 서버: 보고자와 서버 럼블러 위치의 최대 거리. 서버 위치는 4~8칸 늦게 따라온다(12-23 실측, 8 이면 거절됨)
+R.RAM_RETRY_MS   = 700    -- 들이받기 보고에 답(단계 변화)이 없으면 다시 판정한다
 R.RAM_HEALTH     = 10
 R.RAM_SCRATCH    = 70     -- % 긁힘 한 곳. 나머지는 부상 없음
 
@@ -127,6 +128,47 @@ function R.sendClaim(player, command, args, zombie)
     elseif R.serverHandler then
         R.serverHandler(command, player, args, zombie)
     end
+end
+
+local function unit(x, y)
+    if not x or not y then return nil, nil end
+    local l = math.sqrt(x * x + y * y)
+    if l < 0.0001 then return nil, nil end
+    return x / l, y / l
+end
+
+-- ── 막힘: 표적(또는 보는) 방향 앞에 부술 구조물이나 차가 있는가 ─────────────────────────
+local FACES = {
+    { name = "N", dx = 0, dy = -1 }, { name = "S", dx = 0, dy = 1 },
+    { name = "E", dx = 1, dy = 0 },  { name = "W", dx = -1, dy = 0 },
+}
+-- 반환: 면 이름, 막은 것 종류. 소유 클라가 부른다 (서버의 좀비 칸은 늦다)
+function R.blockedFace(z, t)
+    local sq = z:getCurrentSquare()
+    if not sq then return nil end
+    local f = z:getForwardDirection()
+    local fx, fy = unit(f:getX(), f:getY())
+    local tx, ty
+    if t then tx, ty = unit(t:getX() - z:getX(), t:getY() - z:getY()) end
+    local cell = getCell()
+    local best, bestScore, bestWhat = nil, 0.35, nil
+    for _, fc in ipairs(FACES) do
+        local score = math.max(fx and (fx * fc.dx + fy * fc.dy) or -1, tx and (tx * fc.dx + ty * fc.dy) or -1)
+        if score > bestScore then
+            local op = cell:getGridSquare(sq:getX() + fc.dx, sq:getY() + fc.dy, sq:getZ())
+            local what = nil
+            if op then
+                if op:getVehicleContainer() or sq:getVehicleContainer() then what = "vehicle"
+                elseif sq:getDoorTo(op) and sq:isBlockedTo(op) then what = "door"
+                elseif sq:getWindowTo(op) then what = "window"
+                elseif sq:getHoppableTo(op) then what = "fence"
+                elseif sq:isBlockedTo(op) then what = "wall"
+                elseif not op:isFree(false) then what = "object" end
+            end
+            if what then best, bestScore, bestWhat = fc.name, score, what end
+        end
+    end
+    return best, bestWhat
 end
 
 return R

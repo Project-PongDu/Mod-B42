@@ -4,7 +4,8 @@
 -- [단계]
 --   none  : 표적이 생기면 roll
 --   roll  : 표적을 R.LOSE_TARGET_MS 잃으면 none. Ram 보고 -> 피해 + over.
---           R.STUCK_MS 동안 R.STUCK_DIST 도 못 움직였고 앞에 구조물·차가 있으면 swell(막힘)
+--           소유 클라 Stuck 보고(R.STUCK_MS 동안 못 움직였고 앞에 구조물·차) -> swell(막힘).
+--           서버의 좀비 위치는 몇 칸씩 늦어서(12-23 실측 4~8칸) 서버 좌표로는 막힘을 못 잰다
 --   over  : 소유 클라 OverEnd 보고나 R.OVER_MAX_MS -> down
 --   down  : 소유 클라 GotUp 보고나 R.DOWN_MAX_MS -> none
 --   swell : 시간이 다 되면 폭발. 막힘으로 부풀던 중 체력이 다하면 남은 시간과 R.DEATH_SWELL_MS 중 짧은 쪽
@@ -70,6 +71,7 @@ local function setPhase(z, st, ph, ms, reason)
     st.since = now()
     st.untilMs = ms and (st.since + ms) or nil
     st.ax, st.ay, st.at = z:getX(), z:getY(), st.since
+    st.bx, st.by = nil, nil
     st.lostAt = nil
     print(LOG .. "phase zid=" .. tostring(zidOf(z)) .. " seq=" .. tostring(st.seq) .. " -> " .. ph
         .. " ms=" .. tostring(ms) .. " reason=" .. tostring(reason) .. " hp=" .. string.format("%.2f", z:getHealth())
@@ -89,40 +91,6 @@ local function targetOf(z)
     local t = z:getTarget()
     if t and instanceof(t, "IsoPlayer") and not t:isDead() then return t end
     return nil
-end
-
--- ── 막힘: 표적(또는 보는) 방향 앞에 부술 구조물이나 차가 있는가 ─────────────────────────
-local FACES = {
-    { name = "N", dx = 0, dy = -1 }, { name = "S", dx = 0, dy = 1 },
-    { name = "E", dx = 1, dy = 0 },  { name = "W", dx = -1, dy = 0 },
-}
--- 반환: 면 이름, 막은 것 종류
-local function blockedFace(z, t)
-    local sq = z:getCurrentSquare()
-    if not sq then return nil end
-    local f = z:getForwardDirection()
-    local fx, fy = unit(f:getX(), f:getY())
-    local tx, ty
-    if t then tx, ty = unit(t:getX() - z:getX(), t:getY() - z:getY()) end
-    local cell = getCell()
-    local best, bestScore, bestWhat = nil, 0.35, nil
-    for _, fc in ipairs(FACES) do
-        local score = math.max(fx and (fx * fc.dx + fy * fc.dy) or -1, tx and (tx * fc.dx + ty * fc.dy) or -1)
-        if score > bestScore then
-            local op = cell:getGridSquare(sq:getX() + fc.dx, sq:getY() + fc.dy, sq:getZ())
-            local what = nil
-            if op then
-                if op:getVehicleContainer() or sq:getVehicleContainer() then what = "vehicle"
-                elseif sq:getDoorTo(op) and sq:isBlockedTo(op) then what = "door"
-                elseif sq:getWindowTo(op) then what = "window"
-                elseif sq:getHoppableTo(op) then what = "fence"
-                elseif sq:isBlockedTo(op) then what = "wall"
-                elseif not op:isFree(false) then what = "object" end
-            end
-            if what then best, bestScore, bestWhat = fc.name, score, what end
-        end
-    end
-    return best, bestWhat
 end
 
 -- ── 피해 ────────────────────────────────────────────────────────────────────
@@ -404,7 +372,10 @@ local function detonate(z, st)
     _boom = _boom + 1
     local tag = _boom
     z:getModData()[R.BOOM_KEY] = tag
-    local ok, err = pcall(explode, { x = x, y = y, z = zf, fx = fx, fy = fy, zid = zidOf(z), zombie = z,
+    -- 폭발 중심은 소유 클라가 알려 준 자리 (서버 좌표는 몇 칸 늦다). 시체는 서버 좌표 쪽에 생기므로 x, y 로 찾는다
+    local bx, by = st.bx or x, st.by or y
+    if st.bx then print(LOG .. string.format("blast centre from owner %.1f,%.1f (server %.1f,%.1f)", bx, by, x, y)) end
+    local ok, err = pcall(explode, { x = bx, y = by, z = zf, fx = fx, fy = fy, zid = zidOf(z), zombie = z,
                                      why = st.why, face = st.face, what = st.what })
     if not ok then print(LOG .. "blast failed err=" .. tostring(err)) end
     if not z:isOnKillDone() then z:Kill(z:getAttackedBy()) end
@@ -461,6 +432,7 @@ R.serverHandler = function(command, player, args, zobj)
         local d = player:DistTo(z)
         if d > R.RAM_CLAIM_MAX or math.floor(player:getZ()) ~= math.floor(z:getZ()) then
             print(LOG .. "Ram ignored: too far d=" .. string.format("%.1f", d) .. " from=" .. who)
+            R.sendAll("RamDenied", { ["zid"] = zidOf(z), ["seq"] = st.seq }, z)
             return
         end
         local dx, dy = unit(tonumber(args["dx"]), tonumber(args["dy"]))
@@ -472,6 +444,25 @@ R.serverHandler = function(command, player, args, zobj)
     elseif command == "OverEnd" then
         if st.ph ~= PH.OVER then return end
         setPhase(z, st, PH.DOWN, R.DOWN_MAX_MS, "over end d=" .. tostring(args["d"]) .. " why=" .. tostring(args["why"]))
+    elseif command == "Stuck" then
+        if st.ph ~= PH.ROLL then return end
+        local face, what = tostring(args["face"]), tostring(args["what"])
+        if face ~= "N" and face ~= "S" and face ~= "E" and face ~= "W" then
+            print(LOG .. "Stuck ignored: bad face=" .. face .. " from=" .. who)
+            return
+        end
+        st.face, st.what, st.why = face, what, "stuck"
+        setPhase(z, st, PH.SWELL, R.STUCK_SWELL_MS, "stuck face=" .. face .. " what=" .. what .. " by=" .. who)
+    elseif command == "At" then
+        if st.ph ~= PH.SWELL then return end
+        local ax, ay = tonumber(args["x"]), tonumber(args["y"])
+        if not ax or not ay then return end
+        local ddx, ddy = ax - z:getX(), ay - z:getY()
+        if ddx * ddx + ddy * ddy > R.RAM_CLAIM_MAX * R.RAM_CLAIM_MAX then
+            print(LOG .. "At ignored: too far from server position from=" .. who)
+            return
+        end
+        st.bx, st.by = ax, ay
     elseif command == "GotUp" then
         if st.ph ~= PH.DOWN then return end
         setPhase(z, st, PH.NONE, nil, "got up")
@@ -550,19 +541,6 @@ local function step(z, st, tnow)
             if tnow - st.lostAt >= R.LOSE_TARGET_MS then
                 setPhase(z, st, PH.NONE, nil, "target lost")
                 return
-            end
-        end
-        local dx, dy = z:getX() - st.ax, z:getY() - st.ay
-        if not t or isDown(z) or dx * dx + dy * dy > R.STUCK_DIST * R.STUCK_DIST then
-            st.ax, st.ay, st.at = z:getX(), z:getY(), tnow
-        elseif tnow - st.at >= R.STUCK_MS then
-            local face, what = blockedFace(z, t)
-            if face then
-                st.face, st.what, st.why = face, what, "stuck"
-                setPhase(z, st, PH.SWELL, R.STUCK_SWELL_MS, "stuck face=" .. face .. " what=" .. what)
-            else
-                st.at = tnow
-                print(LOG .. "stuck but nothing to break zid=" .. tostring(zidOf(z)) .. " state=" .. tostring(S.stateOf(z)))
             end
         end
     elseif ph == PH.OVER then

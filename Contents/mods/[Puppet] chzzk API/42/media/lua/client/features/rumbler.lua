@@ -209,6 +209,7 @@ local function ramCheck(e)
         local p = getSpecificPlayer(i)
         if p and canRam(e, p) then
             e.ramSent = true
+            e.ramAt = getTimestampMs()
             local f = e.z:getForwardDirection()
             local how = stagger(p, e.z)
             print(LOG .. "ram local player=" .. tostring(p:getUsername()) .. " zid=" .. tostring(e.zid) .. " seq=" .. tostring(e.seq)
@@ -248,6 +249,30 @@ local function overTick(e, tnow, state)
     R.sendClaim(reporter, "OverEnd", { ["zid"] = e.zid, ["seq"] = e.seq, ["d"] = string.format("%.1f", d), ["why"] = why }, z)
 end
 
+-- 막힘 (소유 클라): 표적이 있는데 R.STUCK_MS 동안 R.STUCK_DIST 도 못 움직였고 앞에 부술 구조물·차가 있으면 서버에 알린다.
+-- 맞아서 밀리는 중·바닥·표적 없음은 세지 않는다
+local STUCK_SKIP = { bumped = true, staggerback = true, hitreaction = true, ["hitreaction-hit"] = true }
+local function stuckTick(e, tnow, state)
+    local z = e.z
+    local t = z:getTarget()
+    local dx, dy = z:getX() - (e.ax or z:getX()), z:getY() - (e.ay or z:getY())
+    if not e.at or not t or STUCK_SKIP[state] or FLOOR_STATES[state] or dx * dx + dy * dy > R.STUCK_DIST * R.STUCK_DIST then
+        e.ax, e.ay, e.at = z:getX(), z:getY(), tnow
+        return
+    end
+    if e.stuckSent or tnow - e.at < R.STUCK_MS then return end
+    local face, what = R.blockedFace(z, t)
+    if not face then
+        e.at = tnow
+        print(LOG .. "stuck but nothing to break zid=" .. tostring(e.zid) .. " state=" .. state)
+        return
+    end
+    e.stuckSent = true
+    print(LOG .. "stuck zid=" .. tostring(e.zid) .. " face=" .. face .. " what=" .. what .. " state=" .. state
+        .. string.format(" at %.1f,%.1f", z:getX(), z:getY()))
+    R.sendClaim(getSpecificPlayer(0) or getPlayer(), "Stuck", { ["zid"] = e.zid, ["seq"] = e.seq, ["face"] = face, ["what"] = what }, z)
+end
+
 local function advance(e, dt, period)
     e.roll = (e.roll or R.CURL_END_ROLL) + dt / period
     while e.roll >= 1 do e.roll = e.roll - 1 end
@@ -279,7 +304,13 @@ local function tickOne(k, e, tnow, dt, gdt)
             end
         else
             if MOVE_STATES[state] then advance(e, gdt, state == "lunge" and R.ROLL_LUNGE_MS or R.ROLL_MS) end
+            -- 서버가 보고를 거절했거나 답이 늦으면 다시 판정한다 (안 그러면 플레이어 옆에 붙어 선 채로 굳는다)
+            if e.ramSent and tnow - (e.ramAt or 0) > R.RAM_RETRY_MS then
+                e.ramSent = false
+                print(LOG .. "ram unanswered, retry zid=" .. tostring(e.zid) .. " seq=" .. tostring(e.seq))
+            end
             ramCheck(e)
+            if owner and _act[k] == e and e.ph == PH.ROLL then stuckTick(e, tnow, state) end
         end
         -- 재로드·재초기화로 변수가 지워졌으면 다시 세운다
         if _act[k] == e and e.ph == PH.ROLL and z:getVariableString(R.VAR_PHASE) ~= (e.curl and "curl" or "roll") then
@@ -312,6 +343,12 @@ local function tickOne(k, e, tnow, dt, gdt)
         if owner then
             if S.HOLD_STATES.sprint[state] == "hold" or state == "pathfind" then
                 if S.holdAI and S.holdAI(z) then e.held = true end
+            end
+            -- 폭발 중심: 서버의 좀비 좌표는 늦으므로 실제 자리를 알려 준다 (멈춘 뒤 한 번, 끝나기 직전 한 번)
+            if (not e.atSent and tnow - e.t0 > 150) or (e.atSent == 1 and pr > 0.8) then
+                e.atSent = (e.atSent or 0) + 1
+                R.sendClaim(getSpecificPlayer(0) or getPlayer(), "At", { ["zid"] = e.zid, ["seq"] = e.seq,
+                    ["x"] = string.format("%.2f", z:getX()), ["y"] = string.format("%.2f", z:getY()) }, z)
             end
             -- 부푸는 동안 맞아도 여유분이 바닥나 먼저 죽지 않게 한다 (체력 스냅샷 감시와 안 싸우는 통로)
             if z:getHealth() < R.HP_BUFFER - 1 and R.restoreHealth then R.restoreHealth(z, R.HP_BUFFER) end
@@ -449,6 +486,8 @@ R.clientHandler = function(command, args, zobj)
     args = args or {}
     if command == "Phase" then onPhase(args, zobj)
     elseif command == "Burst" then onBurst(args, zobj)
+    elseif command == "RamDenied" then
+        print(LOG .. "ram denied by server zid=" .. tostring(args["zid"]) .. " seq=" .. tostring(args["seq"]))
     elseif command == "DeadSwell" then
         playAt(R.SND_SWELL_SHORT, tonumber(args["x"]), tonumber(args["y"]), tonumber(args["z"]))
     end
