@@ -76,11 +76,29 @@ local function playAt(name, x, y, zf)
 end
 
 -- ── 단계 ────────────────────────────────────────────────────────────────────
+-- 재생 위치 변수는 지우지 않는다: clearVariable 은 값을 0 으로 만들어, 사라지는 중인 클립이 처음으로 되감기고
+-- 구르기는 이동량까지 거꾸로 적용된다 (로치 발사에서 확인, clearLaunch 참고). 다음 단계가 시작할 때 새로 넣는다.
 local function clearVars(z)
     z:setVariable(R.VAR_PHASE, "")
-    z:clearVariable(R.VAR_CURL)
-    z:clearVariable(R.VAR_ROLL)
-    z:clearVariable(R.VAR_SWELL)
+end
+
+-- 부풀기에 들어갈 때의 자세에 맞는 말기를 고른다. 반환: 단계 이름, 시작 위치(0~1), 클립 길이(ms). 이미 공이면 nil
+-- 단계 변수가 비어 있으면 바닐라 동작 중이다. 넘어진 럼블러는 늘 등을 대고 눕는다(fall 에서 setFallOnFront(false)).
+local function pickTuck(e, z, tnow)
+    local v, state = z:getVariableString(R.VAR_PHASE) or "", stateOf(z)
+    if v == "fall" then
+        if tnow - (e.prevT0 or tnow) >= R.TUCK_FALL_MS then return "tuckback", 0, R.TUCK_BACK_MS end
+        return nil
+    end
+    if v == "curl" and (e.prevCurl or 1) < R.TUCK_CURL_MAX then return "tuck", 0, R.TUCK_MS end
+    if v ~= "" then return nil end
+    if z:isOnFloor() or state == "onground" then
+        if z:isFallOnFront() then return nil end          -- 엎드린 자세용 클립은 없다
+        return "tuckback", 0, R.TUCK_BACK_MS
+    end
+    if FLOOR_STATES[state] then return "tuck", R.TUCK_GETUP_AT, R.TUCK_MS end
+    if z:isKnockedDown() then return nil end
+    return "tuck", 0, R.TUCK_MS
 end
 
 local function resume(z)
@@ -133,8 +151,15 @@ local function enter(e, tnow)
         z:setVariable(R.VAR_PHASE, "fall")
         if isOwner(z) then fall(e) end
     elseif ph == PH.SWELL then
+        -- 서 있었거나 누워 있었으면 제자리에서 몸을 만 뒤 부푼다. 이미 공이면 바로 부푼다. 터지는 시각은 같다
+        local tph, from, len = pickTuck(e, z, tnow)
+        e.tuckPh, e.tuckFrom = tph, from or 0
+        e.tuckMs = tph and math.min(len * (1 - from), e.ms * 0.4) or 0
         z:setVariable(R.VAR_SWELL, 0)
-        z:setVariable(R.VAR_PHASE, "swell")
+        if e.tuckMs > 0 then z:setVariable(R.VAR_TUCK, e.tuckFrom) end
+        z:setVariable(R.VAR_PHASE, e.tuckMs > 0 and tph or "swell")
+        print(LOG .. "swell start zid=" .. tostring(e.zid) .. " tuck=" .. tostring(tph) .. " tuckMs=" .. tostring(e.tuckMs) .. " ms=" .. tostring(e.ms)
+            .. " state=" .. stateOf(z))
         playOn(z, e.ms <= 1500 and R.SND_SWELL_SHORT or R.SND_SWELL)   -- 막힘·체력 0 모두 2.5초
     end
     if (ph == PH.ROLL and not e.pending) or ph == PH.OVER then
@@ -187,7 +212,8 @@ local function onPhase(args, zobj)
     local prev = e and e.z == z and e or nil
     e = { z = z, zid = zid, ph = ph, seq = seq, t0 = tnow, heard = tnow, ms = tonumber(args["ms"]) or 0,
           dx = tonumber(args["dx"]) or 0, dy = tonumber(args["dy"]) or 0,
-          roll = prev and prev.roll, rollSnd = prev and prev.rollSnd, held = prev and prev.held }
+          roll = prev and prev.roll, rollSnd = prev and prev.rollSnd, held = prev and prev.held,
+          prevCurl = prev and prev.curl, prevT0 = prev and prev.t0 }
     _act[k] = e
     print(LOG .. "phase zid=" .. tostring(zid) .. " seq=" .. tostring(seq) .. " -> " .. tostring(ph)
         .. " owner=" .. tostring(isOwner(z)) .. " state=" .. tostring(z:getCurrentActionContextStateName()))
@@ -387,9 +413,12 @@ local function tickOne(k, e, tnow, dt, gdt)
             fall(e)
         end
     elseif e.ph == PH.SWELL then
-        local pr = math.min((tnow - e.t0) / math.max(e.ms, 1), 0.999)
+        local el, tuck = tnow - e.t0, e.tuckMs or 0
+        local pr = math.max(0, math.min((el - tuck) / math.max(e.ms - tuck, 1), 0.999))
+        local want = el < tuck and e.tuckPh or "swell"
+        if tuck > 0 then z:setVariable(R.VAR_TUCK, math.min(e.tuckFrom + (1 - e.tuckFrom) * el / tuck, 0.999)) end
         z:setVariable(R.VAR_SWELL, pr)
-        if z:getVariableString(R.VAR_PHASE) ~= "swell" then z:setVariable(R.VAR_PHASE, "swell") end
+        if z:getVariableString(R.VAR_PHASE) ~= want then z:setVariable(R.VAR_PHASE, want) end
         if owner then
             if S.HOLD_STATES.sprint[state] == "hold" or state == "pathfind" then
                 if S.holdAI and S.holdAI(z) then e.held = true end

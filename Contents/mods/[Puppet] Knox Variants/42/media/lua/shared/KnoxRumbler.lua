@@ -38,12 +38,18 @@ R.KIND = "rumbler"
 R.PH = { NONE = "none", ROLL = "roll", OVER = "over", DOWN = "down", SWELL = "swell" }
 
 -- ── 애니메이션 변수 ──
-R.VAR_PHASE = "KnoxRumblerPhase"   -- STRING: "curl" | "roll" | "fall" | "swell"
+R.VAR_PHASE = "KnoxRumblerPhase"   -- STRING: "curl" | "roll" | "fall" | "tuck" | "tuckback" | "swell"
 R.VAR_CURL  = "KnoxRumblerCurl"    -- 말기 재생 위치 0~0.999
 R.VAR_ROLL  = "KnoxRumblerRoll"    -- 한 바퀴 안의 위치 0~1 (0 = 똑바로 선 공)
+R.VAR_TUCK  = "KnoxRumblerTuck"    -- 제자리 말기(tuck)·누워서 말기(tuckback) 재생 위치 0~0.999
 R.VAR_SWELL = "KnoxRumblerSwell"   -- 부풀기 재생 위치 0~0.999
 
 R.CURL_MS       = 733     -- 말기 클립 길이. 끝 각도 212도
+R.TUCK_MS       = 633     -- 제자리 말기 클립 길이. 서 있다가 부풀기에 들어가면 먼저 재생한다. 부풀기 시간(2.5초) 안에 포함
+R.TUCK_BACK_MS  = 733     -- 누워서 말기 클립 길이
+R.TUCK_GETUP_AT = 0.4     -- 일어나는 중(바닥에서 뜬 뒤)이면 제자리 말기를 이 위치(쪼그려 앉은 자세)부터 재생한다
+R.TUCK_FALL_MS  = 350     -- 넘어지기 시작하고 이만큼 지나야 누운 자세로 본다. 그 전엔 아직 공에 가깝다
+R.TUCK_CURL_MAX = 0.25    -- 구르기용 말기가 이만큼 진행되기 전이면 아직 선 자세로 본다
 R.CURL_END_ROLL = 0.589   -- 212 / 360. 말기가 끝나면 굴러가기를 이 위치에서 잇는다
 -- 한 바퀴 시간(ms). 클립 0.6315초 / 0.80, / 0.90 = 바닐라 스프린터와 같은 이동 속도
 R.ROLL_MS       = 789     -- 추격 3.63칸/초
