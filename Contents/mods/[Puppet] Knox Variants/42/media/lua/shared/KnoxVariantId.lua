@@ -385,6 +385,11 @@ M.FIXED_HAIR = {
     tracer   = { maleHaircut = "Bald:100", beard = "null:100" },   -- 탈옥수: 빡빡이, 수염 없음(해골 얼굴 문신이 가려지지 않게)
     rumbler  = { maleHaircut = "Bald:100", beard = "null:100" },   -- 머리까지 전용 메시라 머리카락·수염이 뚫고 나오지 않게
 }
+-- 슬롯별 예외 (종류 정의보다 먼저 본다).
+-- R03_00 = 맨몸 로치: 럼블러가 터질 때 나오는 로치(KnoxRumbler.ROACH_OUTFIT)가 이 슬롯이다. 안전모가 없어 대머리로 고정.
+M.FIXED_HAIR_SLOT = {
+    ["R03_00"] = { maleHaircut = "Bald:100", femaleHaircut = "Bald:100", beard = "null:100" },
+}
 
 local function registerFixedHair()
     local defs = HairOutfitDefinitions and HairOutfitDefinitions.haircutOutfitDefinition
@@ -394,9 +399,10 @@ local function registerFixedHair()
     end
     -- 종류의 모든 슬롯에 등록한다(브루트는 기본 02 + 폴백 07). outfitOf 는 모드 판정 결과를 캐시하므로
     -- 아이템 스크립트가 다 읽히기 전인 여기서는 부르지 않는다.
-    for kind, def in pairs(M.FIXED_HAIR) do
+    for kind, kindDef in pairs(M.FIXED_HAIR) do
         for slot, k in pairs(M.SLOT_KIND) do
             if k == kind then
+                local def = M.FIXED_HAIR_SLOT[slot] or kindDef
                 local outfit = M.OUTFIT_PREFIX .. slot
                 local found = false
                 for i = 1, #defs do
