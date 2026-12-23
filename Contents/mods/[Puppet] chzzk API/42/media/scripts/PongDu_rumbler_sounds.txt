@@ -1,8 +1,8 @@
 module Base
 {
 
-    /* Rumbler sounds: PongDu-made synthesis (placeholder quality). Loudness is baked into the ogg files, keep volume at 1.0 */
-    /* Rolling loop: 4 turns of 0.789 s */
+    /* Rumbler sounds: ElevenLabs takes reworked by PongDu (re-timed, pitched, slime layer). Loudness is baked into the ogg files, keep volume at 1.0 */
+    /* Rolling loop: 4 turns of 0.789 s, one thud per turn */
     sound PongDuRumbler_Roll
     {
         category = Zombie,
@@ -35,7 +35,7 @@ module Base
         }
     }
 
-    /* Swelling gurgle 2.5 s, rises to the end. The 1 s death swell only plays its first second */
+    /* Swelling pulses 2.5 s (stuck), speeding up to the end */
     sound PongDuRumbler_Swell
     {
         category = Zombie,
@@ -45,6 +45,22 @@ module Base
         clip
         {
             file = media/sound/PongDuRumbler_Swell.ogg,
+            volume = 1.0,
+            distanceMin = 2,
+            distanceMax = 50,
+        }
+    }
+
+    /* Swelling pulses 1 s (health spent / killed outright) */
+    sound PongDuRumbler_SwellShort
+    {
+        category = Zombie,
+        is3D = true,
+        maxInstancesPerEmitter = 1,
+
+        clip
+        {
+            file = media/sound/PongDuRumbler_SwellShort.ogg,
             volume = 1.0,
             distanceMin = 2,
             distanceMax = 50,

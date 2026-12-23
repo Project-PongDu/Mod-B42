@@ -92,6 +92,7 @@ R.PUDDLE_MS = 30000
 R.SND_ROLL   = "PongDuRumbler_Roll"
 R.SND_RAM    = "PongDuRumbler_Ram"
 R.SND_SWELL  = "PongDuRumbler_Swell"
+R.SND_SWELL_SHORT = "PongDuRumbler_SwellShort"   -- 1초 부풀기 (체력 0, 즉사)
 R.SND_BURST  = "PongDuRumbler_Burst"
 R.SND_PUDDLE = "PongDuRumbler_Puddle"
 
