@@ -26,6 +26,14 @@ local PUDDLE_TICK_MS = 150
 local MOVE_STATES  = { walktoward = true, pathfind = true, lunge = true, attack = true }
 local FLOOR_STATES = { onground = true, ["getup-fromonback"] = true, ["getup-fromonfront"] = true, getup = true }
 
+-- 우리 공 자세 노드(말기·구르기·움찔)가 깔려 있는 애니메이션 상태. 이 밖의 상태(머리에 총 맞은 반응 등)에서는
+-- 단계 변수가 roll 이어도 화면에는 바닐라 동작이 나온다 (12-24 영상: 구르다 머리에 맞고 등으로 쓰러진 뒤 갑자기 공).
+local BALL_STATES = { attack = true, attackvehicle = true, bumped = true, climbfence = true, climbwindow = true,
+                      ["face-target"] = true, idle = true, lunge = true, pathfind = true, walktoward = true,
+                      hitreaction = true, ["hitreaction-hit"] = true, staggerback = true }
+local SHOT_DOWN_MS = 500   -- 머리에 맞은 반응(hitreaction-shothead-*)이 이만큼 지나면 쓰러진 자세로 본다 (영상 실측 약 0.7초에 누움)
+local _stateAt = {}   -- [IsoZombie] = { name, t }  지금 애니메이션 상태에 들어온 시각
+
 local _act     = {}   -- [키] = { z, zid, ph, seq, t0, ms, dx, dy, ... }
 local _atkAt   = {}   -- [IsoZombie] = 물기 상태에 들어간 시각
 local _puddles = {}   -- { untilMs, keys, objs, x, y, z }
@@ -93,7 +101,14 @@ local function pickTuck(e, z, tnow)
         return nil
     end
     if v == "curl" and (e.prevCurl or 1) < R.TUCK_CURL_MAX then return "tuck", 0, R.TUCK_MS end
-    if v ~= "" then return nil end
+    if v ~= "" and BALL_STATES[state] then return nil end   -- 화면에도 공이다
+    if string.find(state, "shothead", 1, true) then
+        local sa = _stateAt[z]
+        local dur = sa and sa.name == state and (tnow - sa.t) or 0
+        if dur < SHOT_DOWN_MS then return "tuck", 0, R.TUCK_MS end
+        if z:isFallOnFront() then return nil end
+        return "tuckback", 0, R.TUCK_BACK_MS
+    end
     if z:isOnFloor() or state == "onground" then
         if z:isFallOnFront() then return nil end          -- 엎드린 자세용 클립은 없다
         return "tuckback", 0, R.TUCK_BACK_MS
@@ -160,7 +175,8 @@ local function enter(e, tnow)
         z:setVariable(R.VAR_SWELL, 0)
         if e.tuckMs > 0 then z:setVariable(R.VAR_TUCK, e.tuckFrom) end
         z:setVariable(R.VAR_PHASE, e.tuckMs > 0 and tph or "swell")
-        print(LOG .. "swell start zid=" .. tostring(e.zid) .. " tuck=" .. tostring(tph) .. " tuckMs=" .. tostring(e.tuckMs) .. " ms=" .. tostring(e.ms)
+        print(LOG .. "swell start zid=" .. tostring(e.zid) .. " tuck=" .. tostring(tph) .. " tuckMs=" .. tostring(e.tuckMs) .. " var=" .. tostring(z:getVariableString(R.VAR_PHASE))
+            .. " onFloor=" .. tostring(z:isOnFloor()) .. " front=" .. tostring(z:isFallOnFront()) .. " ms=" .. tostring(e.ms)
             .. " state=" .. stateOf(z))
         playOn(z, e.ms <= 1500 and R.SND_SWELL_SHORT or R.SND_SWELL)   -- 막힘·체력 0 모두 2.5초
     end
@@ -510,8 +526,10 @@ local function swapOutTick(tnow)
 end
 
 function R.clientUpdate(z)
-    if z:isDead() then _atkAt[z] = nil return end
+    if z:isDead() then _atkAt[z], _stateAt[z] = nil, nil return end
     swapInUpdate(z)
+    local sname, sa = stateOf(z), _stateAt[z]
+    if not sa or sa.name ~= sname then _stateAt[z] = { name = sname, t = getTimestampMs() } end
     if not z:isNoTeeth() then z:setNoTeeth(true) end
     z:setThumpTimer(THUMP_HOLD)                      -- 두드리기·문 열기·창문 깨기
     if not isOwner(z) then return end
