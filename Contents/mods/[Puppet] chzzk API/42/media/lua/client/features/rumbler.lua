@@ -118,9 +118,9 @@ end
 local function enter(e, tnow)
     local z, ph = e.z, e.ph
     if ph == PH.ROLL then
-        e.curl, e.roll, e.ramSent = 0, nil, false
-        z:setVariable(R.VAR_CURL, 0)
-        z:setVariable(R.VAR_PHASE, "curl")
+        -- 실제로 쫓아가기 시작할 때 몸을 만다(tickOne). 밀쳐져 비틀거리는 중이거나 표적을 잠깐 잡았다 놓친 경우엔
+        -- 바닐라 모션 그대로 둔다 (12-23: 밀치면 제자리에서 공이 되던 문제)
+        e.pending, e.curl, e.roll, e.ramSent = true, nil, nil, false
     elseif ph == PH.OVER then
         e.roll = e.roll or R.CURL_END_ROLL
         e.sx, e.sy = z:getX(), z:getY()
@@ -135,7 +135,7 @@ local function enter(e, tnow)
         z:setVariable(R.VAR_PHASE, "swell")
         playOn(z, e.ms <= 1500 and R.SND_SWELL_SHORT or R.SND_SWELL)   -- 체력 0 은 1초, 막힘은 2.5초
     end
-    if ph == PH.ROLL or ph == PH.OVER then
+    if (ph == PH.ROLL and not e.pending) or ph == PH.OVER then
         if not e.rollSnd then e.rollSnd = playOn(z, R.SND_ROLL) end
     else
         stopOn(z, e.rollSnd)
@@ -292,6 +292,14 @@ local function tickOne(k, e, tnow, dt, gdt)
     end
     local owner, state = isOwner(z), stateOf(z)
     if e.ph == PH.ROLL then
+        if e.pending then
+            if not MOVE_STATES[state] then return end
+            e.pending, e.curl = nil, 0
+            z:setVariable(R.VAR_CURL, 0)
+            z:setVariable(R.VAR_PHASE, "curl")
+            if not e.rollSnd then e.rollSnd = playOn(z, R.SND_ROLL) end
+            print(LOG .. "curl start zid=" .. tostring(e.zid) .. " state=" .. state .. " waited=" .. tostring(tnow - e.t0) .. "ms")
+        end
         if e.curl then
             e.curl = e.curl + gdt / R.CURL_MS
             if e.curl >= 0.999 then
