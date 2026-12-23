@@ -396,8 +396,21 @@ function R.clientUpdate(z)
 end
 
 -- ── 고름 장판 ─────────────────────────────────────────────────────────────────
-local PUS_TEX = { "media/textures/PongDu/RumblerPus_1.png", "media/textures/PongDu/RumblerPus_2.png",
-                  "media/textures/PongDu/RumblerPus_3.png", "media/textures/PongDu/RumblerPus_4.png" }
+-- 장판 그림: 웅덩이 하나를 통째로 그려 21칸으로 자른 것 (textures/PongDu/RumblerPus_<모양>_<dx+2>_<dy+2>.png).
+-- 그 칸 바닥 오브젝트에 덧그림(attached sprite)으로 붙인다: 바닥과 같이 그려져 캐릭터·좀비 밑에 깔린다.
+-- (전에는 칸에 따로 올린 오브젝트라 캐릭터 위에 그려졌다. 12-23)
+local PUS_SHAPES = 2
+local _pusSpr = {}
+local function pusSprite(shape, dx, dy)
+    local path = "media/textures/PongDu/RumblerPus_" .. shape .. "_" .. (dx + 2) .. "_" .. (dy + 2) .. ".png"
+    local spr = _pusSpr[path]
+    if not spr then
+        spr = IsoSprite.new()
+        spr:LoadSingleTexture(path)
+        _pusSpr[path] = spr
+    end
+    return spr
+end
 
 local function sqKey(x, y, z) return x .. "," .. y .. "," .. z end
 
@@ -405,23 +418,38 @@ local function puddle(x, y, zf)
     local cell = getCell()
     local ix, iy, r = math.floor(x), math.floor(y), R.PUDDLE_R
     local pd = { untilMs = getTimestampMs() + R.PUDDLE_MS, keys = {}, objs = {}, x = ix, y = iy, z = zf }
+    local shape = ZombRand(PUS_SHAPES) + 1
     local n = 0
     for dy = -r, r do
         for dx = -r, r do
             local sq = dx * dx + dy * dy <= r * r + 1.5 and cell:getGridSquare(ix + dx, iy + dy, zf) or nil
-            if sq and sq:TreatAsSolidFloor() and not LosUtil.lineClearCollide(ix, iy, zf, ix + dx, iy + dy, zf, false) then
-                local o = IsoObject.new(sq, "floors_burnt_01_1", "")
-                local rim = dx * dx + dy * dy > 2      -- 바깥쪽은 가장자리가 뜯긴 그림(3, 4)
-                o:setSprite(PUS_TEX[(rim and 3 or 1) + ZombRand(2)])
-                sq:AddTileObject(o)   -- 이 클라 화면에만. 전송하지 않는다
-                pd.objs[#pd.objs + 1] = { sq = sq, o = o }
+            local floor = sq and sq:TreatAsSolidFloor() and sq:getFloor() or nil
+            if floor and not LosUtil.lineClearCollide(ix, iy, zf, ix + dx, iy + dy, zf, false) then
+                local spr = pusSprite(shape, dx, dy)
+                floor:addAttachedAnimSprite(spr)   -- 이 클라 화면에만. 전송하지 않는다
+                pd.objs[#pd.objs + 1] = { floor = floor, spr = spr }
                 pd.keys[sqKey(ix + dx, iy + dy, zf)] = true
                 n = n + 1
             end
         end
     end
     _puddles[#_puddles + 1] = pd
-    print(LOG .. "puddle at " .. ix .. "," .. iy .. "," .. zf .. " squares=" .. n)
+    print(LOG .. "puddle at " .. ix .. "," .. iy .. "," .. zf .. " squares=" .. n .. " shape=" .. shape)
+end
+
+local function puddleRemove(pd, why)
+    for _, v in ipairs(pd.objs) do
+        local list = v.floor:getAttachedAnimSprite()
+        if list then
+            for i = list:size() - 1, 0, -1 do
+                if list:get(i):getParentSprite() == v.spr then
+                    v.floor:RemoveAttachedAnim(i)
+                    break
+                end
+            end
+        end
+    end
+    print(LOG .. "puddle gone at " .. pd.x .. "," .. pd.y .. "," .. pd.z .. " why=" .. why)
 end
 
 local function setSlow(p, on, why)
@@ -436,11 +464,8 @@ local function puddleTick(tnow)
     for i = #_puddles, 1, -1 do
         local pd = _puddles[i]
         if tnow >= pd.untilMs then
-            for _, v in ipairs(pd.objs) do
-                if v.o:getObjectIndex() ~= -1 then v.sq:RemoveTileObject(v.o) end
-            end
+            puddleRemove(pd, "expired")
             table.remove(_puddles, i)
-            print(LOG .. "puddle gone at " .. pd.x .. "," .. pd.y .. "," .. pd.z)
         end
     end
     for i = 0, getNumActivePlayers() - 1 do
@@ -533,6 +558,16 @@ Events.OnZombieDead.Add(function(z)
         clearVars(z)
     end
 end)
+
+-- 저장 전에 장판 덧그림을 뗀다: 이름 없는 스프라이트가 바닥과 같이 저장되지 않게 (싱글)
+if Events.OnSave then
+    Events.OnSave.Add(function()
+        for i = #_puddles, 1, -1 do
+            puddleRemove(_puddles[i], "save")
+            table.remove(_puddles, i)
+        end
+    end)
+end
 
 Events.OnPlayerDeath.Add(function(p)
     if p and _slow[p] then setSlow(p, false, "died") end
