@@ -6,7 +6,7 @@
 --   roll  : 표적을 R.LOSE_TARGET_MS 잃으면 none. Ram 보고 -> 피해 + over.
 --           R.STUCK_MS 동안 R.STUCK_DIST 도 못 움직였고 앞에 구조물·차가 있으면 swell(막힘)
 --   over  : 소유 클라 OverEnd 보고나 R.OVER_MAX_MS -> down
---   down  : 일어나서 바닥 상태를 벗어나면 none
+--   down  : 소유 클라 GotUp 보고나 R.DOWN_MAX_MS -> none
 --   swell : 시간이 다 되면 폭발. 막힘으로 부풀던 중 체력이 다하면 남은 시간과 R.DEATH_SWELL_MS 중 짧은 쪽
 --   어느 단계든 체력이 R.HP_BUFFER 이하로 내려가면 swell(체력 0)
 -- [폭발 순서] 피해 대상 판정(벽이 있을 때) -> 막던 면 부수기 -> 칸 태우기 -> 피해 -> 로치 -> 방송 -> 사망·시체 제거
@@ -472,6 +472,9 @@ R.serverHandler = function(command, player, args, zobj)
     elseif command == "OverEnd" then
         if st.ph ~= PH.OVER then return end
         setPhase(z, st, PH.DOWN, R.DOWN_MAX_MS, "over end d=" .. tostring(args["d"]) .. " why=" .. tostring(args["why"]))
+    elseif command == "GotUp" then
+        if st.ph ~= PH.DOWN then return end
+        setPhase(z, st, PH.NONE, nil, "got up")
     else
         print(LOG .. "unknown command " .. tostring(command) .. " from=" .. who)
     end
@@ -567,8 +570,6 @@ local function step(z, st, tnow)
     elseif ph == PH.DOWN then
         if tnow >= st.untilMs then
             setPhase(z, st, PH.NONE, nil, "down timeout")
-        elseif tnow - st.since >= R.DOWN_MIN_MS and not isDown(z) then
-            setPhase(z, st, PH.NONE, nil, "got up")
         end
     elseif ph == PH.SWELL then
         if tnow >= st.untilMs then

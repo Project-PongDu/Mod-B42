@@ -66,7 +66,6 @@ R.OVER_DIST_MAX  = 4.0
 R.OVER_FALL_FROM = 0.62   -- 넘어지기 좋은 각도 (한 바퀴 비율). 넘어지기 클립이 250도(0.69)에서 시작한다
 R.OVER_FALL_TO   = 0.76
 R.OVER_MAX_MS    = 1800
-R.DOWN_MIN_MS    = 1500
 R.DOWN_MAX_MS    = 12000
 
 -- ── 막힘 ──

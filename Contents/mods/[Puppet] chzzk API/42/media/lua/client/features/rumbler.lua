@@ -180,16 +180,27 @@ local function canRam(e, p)
     return a == b or not a:isBlockedTo(b)
 end
 
+-- 바닐라 IsoGameCharacter.attackFromWindowsLunge 와 같은 순서.
+-- BumpFallType 은 안 넘어질 때도 꼭 넣는다: 비틀거림 노드(bumpStaggerFront/Behind)가 이 값으로 골라진다.
+-- 비면 클립 없는 노드가 잡혀 bumped 상태가 안 끝나고, 이동이 막힌 채 굳는다 (12-23 인게임에서 발생)
 local function stagger(p, z)
     local st = S.slamStateOf(p)
     if st ~= "standing" or p:isClimbing() then return "none(" .. st .. ")" end
+    local side = z:isBehind(p) and "pushedBehind" or "pushedFront"
+    local ctx = S.normState(p:getCurrentActionContextStateName()) or ""
+    p:setIsAiming(false)
     p:clearVariable("BumpFallType")
     p:setBumpType("stagger")
     p:setBumpDone(false)
     p:setBumpFall(false)
     p:setBumpedChr(z)
-    p:reportEvent("wasBumped")
-    return "stagger"
+    p:setBumpFallType(side)
+    if string.sub(ctx, 1, 6) == "bumped" then
+        p:setBumpStaggered(true)      -- 이미 부딪힌 상태: 변수만 바뀌어 노드가 바뀐다
+    else
+        p:reportEvent("wasBumped")
+    end
+    return "stagger(" .. side .. " from=" .. ctx .. ")"
 end
 
 local function ramCheck(e)
@@ -281,6 +292,13 @@ local function tickOne(k, e, tnow, dt, gdt)
         if FLOOR_STATES[state] then
             if z:getVariableString(R.VAR_PHASE) ~= "" then z:setVariable(R.VAR_PHASE, "") end
             e.landed = true
+        elseif e.landed and not z:isOnFloor() then
+            -- 서버는 일어나는 중을 못 본다(getup-fromOnBack·staggerback-knockeddown 이 realState 목록에 없어 idle 로 온다)
+            if owner and not e.endSent then
+                e.endSent = true
+                print(LOG .. "got up zid=" .. tostring(e.zid) .. " state=" .. state .. " after=" .. tostring(tnow - e.t0) .. "ms")
+                R.sendClaim(getSpecificPlayer(0) or getPlayer(), "GotUp", { ["zid"] = e.zid, ["seq"] = e.seq }, z)
+            end
         elseif owner and not e.landed and not e.retried and tnow - e.t0 > FALL_WAIT_MS
             and state ~= "falldown" and state ~= "staggerback-knockeddown" then
             e.retried = true
