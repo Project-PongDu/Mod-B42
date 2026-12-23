@@ -779,9 +779,14 @@ end
 -- ── 폭발 파편 (연출만) ─────────────────────────────────────────────────────────
 -- 터질 때 팔다리·살덩이·창자·뼛조각이 사방으로 튀고 피안개가 퍼진다 (12-24 사용자 지시: 판정 없이 연출만,
 -- 고깃덩어리가 터지는 느낌). 종류·개수·거리는 KnoxRumbler.lua R.GIB_SETS.
--- 클라마다 따로 만든다(전송 없음, 위치는 클라마다 다르다). 월드 오브젝트가 아니라 UI 를 그리기 직전에
--- 화면 좌표로 직접 그린다: 프레임마다 움직여도 청크 다시 그리기가 없고 조각은 맵·세이브에 안 남는다.
+-- 클라마다 따로 만든다(전송 없음, 위치는 클라마다 다르다). 월드 오브젝트가 아니라 화면 좌표로 직접 그린다:
+-- 프레임마다 움직여도 청크 다시 그리기가 없고 조각은 맵·세이브에 안 남는다.
 -- 대신 깊이가 없어 캐릭터·벽 위에 그려진다 (안 보이는 칸에 있으면 안 그린다).
+-- 그리는 시점은 월드를 그린 직후(OnPostRender, IngameState 가 IsoWorld.render 바로 뒤에 부른다).
+-- 처음엔 OnPreUIDraw 였는데 UI 는 월드보다 낮은 주기로 따로 그려져서(UIManager.useUiFbo), 카메라가 움직이면
+-- 조각만 몇 프레임씩 제자리에 멈췄다 따라가 떨려 보였다 (12-24 04:52 영상: 월드 120Hz, 조각 40Hz).
+-- 월드 패스의 좌표는 확대 전 화면 픽셀이라 isoToScreenX/Y(UI 좌표, 확대로 나눈 값)에 확대 배율을 곱해 쓴다.
+-- 떨어진 조각은 남지 않고 바로 녹는다: 납작하게 퍼지며 고름색으로 변해 사라진다.
 local GIB_CHECK_MS = 250     -- 떨어진 조각의 밝기·시야를 다시 재는 간격
 local _gibs = {}
 local _mist = {}
@@ -821,7 +826,7 @@ local function spawnGibs(x, y, zf)
                     tex = set.tex[(first + i) % kinds + 1], rot0 = math.rad(ZombRand(360)),
                     spin = (ZombRand(2) == 0 and 1 or -1) * math.rad(360 + ZombRand(540)),
                     size = set.size * (0.8 + ZombRand(401) / 1000), flip = ZombRand(2) == 0,
-                    stay = set.stay, splat = set.splat, chk = 0,
+                    melt = set.melt * (0.8 + ZombRand(501) / 1000), splat = set.splat, chk = 0,
                 }
             end
         end
@@ -837,16 +842,16 @@ local function spawnGibs(x, y, zf)
         .. " at " .. tostring(ix) .. "," .. tostring(iy) .. "," .. tostring(zf))
 end
 
--- 가운데 (sx, sy), 반폭 half, 각도 a 의 네모를 그린다. squash = 회전 뒤 세로 누름, lv = 밝기, alpha = 불투명도
-local function drawQuad(rdr, tex, sx, sy, half, a, squash, flip, lv, alpha)
-    local ca, sa = math.cos(a) * half, math.sin(a) * half
-    local fx = flip and -1 or 1
-    local x1, y1 = sx + (-ca * fx + sa), sy + (-sa * fx - ca) * squash
-    local x2, y2 = sx + (ca * fx + sa), sy + (sa * fx - ca) * squash
-    local x3, y3 = sx + (ca * fx - sa), sy + (sa * fx + ca) * squash
-    local x4, y4 = sx + (-ca * fx - sa), sy + (-sa * fx + ca) * squash
-    local c8 = math.floor(lv * 255)
-    local col = math.floor(alpha * 255) * 16777216 + c8 * 65536 + c8 * 256 + c8   -- ABGR
+-- 가운데 (sx, sy), 가로 반폭 hw·세로 반폭 hh, 각도 a 의 네모를 그린다. squash = 회전 뒤 세로 누름, r·g·b·alpha = 0~1
+local function drawQuad(rdr, tex, sx, sy, hw, hh, a, squash, flip, r, g, b, alpha)
+    local c, s = math.cos(a), math.sin(a)
+    local cx, sxx = c * hw * (flip and -1 or 1), s * hw * (flip and -1 or 1)
+    local cy, syy = c * hh, s * hh
+    local x1, y1 = sx + (-cx + syy), sy + (-sxx - cy) * squash
+    local x2, y2 = sx + (cx + syy), sy + (sxx - cy) * squash
+    local x3, y3 = sx + (cx - syy), sy + (sxx + cy) * squash
+    local x4, y4 = sx + (-cx - syy), sy + (-sxx + cy) * squash
+    local col = math.floor(alpha * 255) * 16777216 + math.floor(b * 255) * 65536 + math.floor(g * 255) * 256 + math.floor(r * 255)   -- ABGR
     if col >= 2147483648 then col = col - 4294967296 end
     rdr:render(tex, x1, y1, x2, y2, x3, y3, x4, y4, col, col, col, col)
 end
@@ -855,7 +860,8 @@ local function lightOf(sq)
     return math.max(0.25, math.min(sq:getLightLevel(0), 1))
 end
 
-local function drawGibs()
+-- scale = isoToScreenX/Y 값에 곱할 배율 (월드 패스 = 확대 배율, UI 패스 = 1)
+local function drawGibs(scale)
     if #_gibs == 0 and #_mist == 0 then return end
     local tnow, cell, rdr = getTimestampMs(), getCell(), getRenderer()
     if not cell then
@@ -864,12 +870,11 @@ local function drawGibs()
     end
     local ref = _gibs[1] or _mist[1]
     -- 화면에서 한 칸 마름모의 폭 (확대 배율이 같으니 프레임마다 한 번만 잰다)
-    local tileW = 2 * math.abs(isoToScreenX(0, ref.x0 + 1, ref.y0, ref.z) - isoToScreenX(0, ref.x0, ref.y0, ref.z))
-    local fade = R.GIB_FADE_MS
+    local tileW = 2 * scale * math.abs(isoToScreenX(0, ref.x0 + 1, ref.y0, ref.z) - isoToScreenX(0, ref.x0, ref.y0, ref.z))
     for i = #_gibs, 1, -1 do
         local g = _gibs[i]
         local el = tnow - g.t0
-        if el > g.fly + g.stay then
+        if el > g.fly + g.melt then
             table.remove(_gibs, i)
         else
             local t = math.min(el / g.fly, 1)
@@ -887,10 +892,14 @@ local function drawGibs()
             local tex = g.see and gibTex(g.tex)
             if tex then
                 local pz = g.z + g.h * 4 * t * (1 - t)
+                local half = 0.21 * tileW * g.size
                 local squash = t < 0.85 and 1 or (1 - 0.4 * math.min((t - 0.85) / 0.15, 1))   -- 바닥에 누우면 납작하게
-                local left = g.fly + g.stay - el
-                drawQuad(rdr, tex, isoToScreenX(0, px, py, pz), isoToScreenY(0, px, py, pz), 0.21 * tileW * g.size,
-                    g.rot0 + g.spin * t, squash, g.flip, g.lv, left < fade and left / fade or 1)
+                -- 녹기: 떨어진 뒤 m 0→1. 옆으로 퍼지고 더 납작해지며 고름색으로 바뀌고, 뒤 60% 동안 흐려진다
+                local m = t < 1 and 0 or math.min((el - g.fly) / g.melt, 1)
+                local lv = g.lv
+                drawQuad(rdr, tex, isoToScreenX(0, px, py, pz) * scale, isoToScreenY(0, px, py, pz) * scale,
+                    half * (1 + 0.35 * m), half * (1 - 0.3 * m), g.rot0 + g.spin * t, squash * (1 - 0.45 * m), g.flip,
+                    lv * (1 - 0.25 * m), lv * (1 - 0.1 * m), lv * (1 - 0.7 * m), m < 0.4 and 1 or 1 - (m - 0.4) / 0.6)
             end
         end
     end
@@ -905,20 +914,31 @@ local function drawGibs()
             local sq = cell:getGridSquare(math.floor(px), math.floor(py), m.z)
             local tex = sq and sq:isCanSee(0) and gibTex("Mist")
             if tex then
-                drawQuad(rdr, tex, isoToScreenX(0, px, py, pz), isoToScreenY(0, px, py, pz), tileW * m.size * (0.25 + 0.6 * e),
-                    m.rot, 0.8, false, lightOf(sq), 1 - t)
+                local half, lv = tileW * m.size * (0.25 + 0.6 * e), lightOf(sq)
+                drawQuad(rdr, tex, isoToScreenX(0, px, py, pz) * scale, isoToScreenY(0, px, py, pz) * scale, half, half,
+                    m.rot, 0.8, false, lv, lv, lv, 1 - t)
             end
         end
     end
 end
 
-Events.OnPreUIDraw.Add(function()
-    local ok, err = pcall(drawGibs)
+local _gibPassLogged = false
+local function gibPass(world)
+    if world ~= R.GIB_WORLD_PASS then return end
+    if #_gibs == 0 and #_mist == 0 then return end
+    local scale = world and getCore():getZoom(0) or 1
+    if not _gibPassLogged then
+        _gibPassLogged = true
+        print(LOG .. "gib draw pass=" .. (world and "world(OnPostRender)" or "ui(OnPreUIDraw)") .. " zoom=" .. tostring(scale))
+    end
+    local ok, err = pcall(drawGibs, scale)
     if not ok then
         print(LOG .. "gib draw failed, gibs dropped err=" .. tostring(err))
         _gibs, _mist = {}, {}
     end
-end)
+end
+Events.OnPostRender.Add(function() gibPass(true) end)
+Events.OnPreUIDraw.Add(function() gibPass(false) end)
 
 -- ── 폭발 연출 ─────────────────────────────────────────────────────────────────
 local function onBurst(args, zobj)

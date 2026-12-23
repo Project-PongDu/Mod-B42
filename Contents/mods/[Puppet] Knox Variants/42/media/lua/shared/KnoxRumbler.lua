@@ -106,13 +106,17 @@ R.PUDDLE_R  = 2
 R.PUDDLE_MS = 30000
 -- 폭발 파편 (클라 연출만, 판정 없음). 그림 번호 = textures/KnoxVariants/RumblerGib_<번호>.png
 -- 1·2 팔, 3·4 다리, 5·6 살덩이, 7·8 겉가죽 붙은 살, 9 창자, 10 갈비 조각
--- n 개수, tex 돌려 쓸 그림, size 크기 배율, min·max 거리(칸), h 포물선 정점(층), fly 비행 ms, stay 남는 ms, splat 착지 핏자국
+-- n 개수, tex 돌려 쓸 그림, size 크기 배율, min·max 거리(칸), h 포물선 정점(층), fly 비행 ms, melt 떨어진 뒤 녹아 없어지는 ms, splat 착지 핏자국
+-- 바닥에 남지 않는다 (12-24 사용자 지시): 떨어지는 즉시 납작하게 퍼지며 고름색으로 녹아 사라진다. melt 는 조각마다 0.8~1.3배
 R.GIB_SETS = {
-    { name = "limb",  n = 8,  tex = { 1, 2, 3, 4 },            size = 1.0,  min = 2.0, max = 5.5, h = 0.45, fly = 800, stay = 20000, splat = 6 },
-    { name = "chunk", n = 12, tex = { 5, 6, 7, 8, 9, 10 },     size = 0.9,  min = 0.8, max = 4.5, h = 0.50, fly = 750, stay = 20000, splat = 4 },
-    { name = "bit",   n = 18, tex = { 5, 6, 7, 8 },            size = 0.35, min = 0.5, max = 5.0, h = 0.60, fly = 650, stay = 8000,  splat = 0 },
+    { name = "limb",  n = 8,  tex = { 1, 2, 3, 4 },            size = 1.0,  min = 2.0, max = 5.5, h = 0.45, fly = 800, melt = 1400, splat = 6 },
+    { name = "chunk", n = 12, tex = { 5, 6, 7, 8, 9, 10 },     size = 0.9,  min = 0.8, max = 4.5, h = 0.50, fly = 750, melt = 1100, splat = 4 },
+    { name = "bit",   n = 18, tex = { 5, 6, 7, 8 },            size = 0.35, min = 0.5, max = 5.0, h = 0.60, fly = 650, melt = 700,  splat = 0 },
 }
-R.GIB_FADE_MS  = 1500    -- 사라질 때 흐려지는 시간
+-- 그리는 시점. true = 월드를 그린 직후(OnPostRender): 월드와 같은 프레임에 그려져 카메라가 움직여도 안 떨린다.
+-- false = UI 그리기 직전(OnPreUIDraw): UI 는 따로 낮은 주기(12-24 영상에서 40Hz, 월드 120Hz)로 그려져 카메라가 움직이면 조각이 떨린다.
+-- true 에서 조각이 아예 안 보일 때만 false 로 돌린다
+R.GIB_WORLD_PASS = true
 R.GIB_MAX      = 160     -- 화면에 동시에 남는 조각 상한 (넘으면 오래된 것부터 뺀다)
 R.GIB_MIST_N   = 5       -- 터지는 순간 퍼지는 피안개 덩이 수
 R.GIB_MIST_MS  = 550
