@@ -260,37 +260,30 @@ local function dropTick()
 end
 
 -- ── 로치 ────────────────────────────────────────────────────────────────────
--- 첫 방향은 무작위, 나머지는 120도 간격. 막혔으면 럼블러가 있던 칸.
+-- 셋 다 폭발 칸에 소환하고 날려 보낸다. 첫 방향은 무작위, 나머지는 120도 간격. 비행 클립은 셋이 서로 다르다.
+-- 날아가는 이동은 로치의 소유 클라가 한다 (client/KnoxVariants/rumbler.lua roachUpdate).
 local function spawnRoaches(cx, cy, cz)
-    local cell = getCell()
-    local home = cell:getGridSquare(math.floor(cx), math.floor(cy), cz)
+    local home = getCell():getGridSquare(math.floor(cx), math.floor(cy), cz)
     if not home then return end
-    local base = ZombRand(360)
-    local dirs = {}
+    local base, first = ZombRand(360), ZombRand(#R.LAUNCH_CLIPS)
+    local ids = {}
     for i = 0, 2 do
         local deg = (base + i * 120) % 360
         local a = math.rad(deg)
-        dirs[#dirs + 1] = { math.cos(a), math.sin(a), deg .. "deg" }
-    end
-    local ids = {}
-    for _, d in ipairs(dirs) do
-        local x, y = cx + d[1] * R.ROACH_DIST, cy + d[2] * R.ROACH_DIST
-        local sq = cell:getGridSquare(math.floor(x), math.floor(y), cz)
-        local own = false
-        if not sq or not sq:isFree(false) or not sq:TreatAsSolidFloor()
-            or LosUtil.lineClearCollide(home:getX(), home:getY(), cz, sq:getX(), sq:getY(), cz, false) then
-            sq, own = home, true
-        end
-        local zeds = addZombiesInOutfit(sq:getX(), sq:getY(), cz, 1, R.ROACH_OUTFIT, 0)
+        local dx, dy = math.cos(a), math.sin(a)
+        local clip = R.LAUNCH_CLIPS[(first + i) % #R.LAUNCH_CLIPS + 1]
+        local zeds = addZombiesInOutfit(home:getX(), home:getY(), cz, 1, R.ROACH_OUTFIT, 0)
         local z = zeds and zeds:size() > 0 and zeds:get(0) or nil
         if z then
             z:DoZombieStats()
             z:makeInactive(true)
             z:makeInactive(false)
+            z:setForwardDirection(dx, dy)
+            R.sendAll("Launch", { ["zid"] = zidOf(z), ["dx"] = dx, ["dy"] = dy, ["clip"] = clip }, z)
         end
-        ids[#ids + 1] = d[3] .. "=" .. tostring(z and zidOf(z)) .. (own and "(home)" or "")
+        ids[#ids + 1] = deg .. "deg/" .. clip .. "=" .. tostring(z and zidOf(z))
     end
-    print(LOG .. "roaches " .. table.concat(ids, " "))
+    print(LOG .. "roaches launched " .. table.concat(ids, " "))
 end
 
 -- ── 시체 제거 ─────────────────────────────────────────────────────────────────

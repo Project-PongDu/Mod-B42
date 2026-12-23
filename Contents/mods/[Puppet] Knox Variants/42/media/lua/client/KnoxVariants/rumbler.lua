@@ -30,6 +30,7 @@ local _act     = {}   -- [키] = { z, zid, ph, seq, t0, ms, dx, dy, ... }
 local _atkAt   = {}   -- [IsoZombie] = 물기 상태에 들어간 시각
 local _puddles = {}   -- { untilMs, keys, objs, x, y, z }
 local _slow    = {}   -- [IsoPlayer] = true  장판 위라 달리기를 막은 플레이어
+local _launch  = {}   -- [키] = { zid, dx, dy, clip, at, t, last, sx, sy }  날아갈(날아가는) 로치
 local _lastTick, _lastPuddle = nil, 0
 
 local function keyOf(zid, z)
@@ -436,6 +437,72 @@ function R.clientUpdate(z)
     end
 end
 
+-- ── 로치 발사 ─────────────────────────────────────────────────────────────────
+-- 서버가 방향과 클립을 정해 방송한다. 모든 클라가 자기 화면에서 클립을 재생하고, 이동은 소유 클라의 클립 이동량이 한다.
+local LAUNCH_HOLD = { walktoward = true, lunge = true, idle = true, ["face-target"] = true, attack = true,
+                      thump = true, pathfind = true, turn = true }
+
+local function onLaunch(args, zobj)
+    local zid = tonumber(args["zid"])
+    local dx, dy, clip = tonumber(args["dx"]), tonumber(args["dy"]), args["clip"]
+    if not zid or not dx or not dy or type(clip) ~= "string" then
+        print(LOG .. "launch ignored: bad args zid=" .. tostring(args["zid"]) .. " clip=" .. tostring(clip))
+        return
+    end
+    _launch[keyOf(zid, zobj)] = { zid = zid, dx = dx, dy = dy, clip = clip, at = getTimestampMs() }
+end
+
+local function clearLaunch(z)
+    z:setVariable(R.VAR_LAUNCH, "")
+    z:clearVariable(R.VAR_LAUNCH_T)
+end
+
+-- variants.lua updateRoach 가 모든 클라에서 매 프레임 부른다 (기어가기로 바꾼 뒤). 반환 true = 날아가는 중
+function R.roachUpdate(z)
+    local k = keyOf(z:getOnlineID(), z)
+    local e = _launch[k]
+    if not e then return false end
+    if z:isDead() then
+        _launch[k] = nil
+        return false
+    end
+    local tnow, owner = getTimestampMs(), isOwner(z)
+    if not e.t then
+        if tnow - e.at > R.LAUNCH_WAIT_MS then
+            _launch[k] = nil
+            print(LOG .. "launch dropped (roach seen too late) zid=" .. tostring(e.zid) .. " after=" .. tostring(tnow - e.at) .. "ms")
+            return false
+        end
+        e.t, e.last, e.sx, e.sy = 0, tnow, z:getX(), z:getY()
+        z:setAlphaAndTarget(1.0)   -- 새로 나타난 좀비는 서서히 보이는데, 그러면 비행 앞부분이 안 보인다
+        z:setTargetAndCurrentDirection(e.dx, e.dy)
+        print(LOG .. "launch start zid=" .. tostring(e.zid) .. " clip=" .. e.clip .. string.format(" dir=%.2f,%.2f", e.dx, e.dy)
+            .. " owner=" .. tostring(owner) .. " state=" .. stateOf(z) .. " waited=" .. tostring(tnow - e.at) .. "ms")
+    end
+    e.t = e.t + math.min(tnow - e.last, 250) * getGameTime():getTrueMultiplier()
+    e.last = tnow
+    if owner then
+        if LAUNCH_HOLD[stateOf(z)] and S.holdAI and S.holdAI(z) then e.held = true end
+        z:setTargetAndCurrentDirection(e.dx, e.dy)
+    end
+    if e.t < R.LAUNCH_MS then
+        z:setVariable(R.VAR_LAUNCH_T, math.min(e.t / R.LAUNCH_MS, 0.999))
+        if z:getVariableString(R.VAR_LAUNCH) ~= e.clip then z:setVariable(R.VAR_LAUNCH, e.clip) end
+        return true
+    end
+    _launch[k] = nil
+    clearLaunch(z)
+    local mx, my = z:getX() - e.sx, z:getY() - e.sy
+    local raw, how = nil, "remote"
+    if owner then
+        how = "not held"
+        if e.held and S.resumeVanilla then raw, how = S.resumeVanilla(z) end
+    end
+    print(LOG .. "launch end zid=" .. tostring(e.zid) .. " clip=" .. e.clip .. string.format(" d=%.2f", math.sqrt(mx * mx + my * my))
+        .. " owner=" .. tostring(owner) .. " held=" .. tostring(e.held == true) .. " anim=" .. tostring(raw) .. " how=" .. tostring(how))
+    return false
+end
+
 -- ── 고름 장판 ─────────────────────────────────────────────────────────────────
 -- 장판 그림: 웅덩이 하나를 통째로 그려 21칸으로 자른 것 (textures/KnoxVariants/RumblerPus_<모양>_<dx+2>_<dy+2>.png).
 -- 칸마다 바닥이 아닌 오브젝트로 올리고, 스프라이트에 FloorOverlay 속성을 준다 (12-23):
@@ -620,6 +687,7 @@ R.clientHandler = function(command, args, zobj)
     args = args or {}
     if command == "Phase" then onPhase(args, zobj)
     elseif command == "Burst" then onBurst(args, zobj)
+    elseif command == "Launch" then onLaunch(args, zobj)
     elseif command == "DeadSwell" then
         playAt((tonumber(args["ms"]) or 0) <= 1500 and R.SND_SWELL_SHORT or R.SND_SWELL, tonumber(args["x"]), tonumber(args["y"]), tonumber(args["z"]))
     end
@@ -650,6 +718,11 @@ Events.OnZombieDead.Add(function(z)
     if not z then return end
     _atkAt[z] = nil
     local k = keyOf(z:getOnlineID(), z)
+    if _launch[k] then
+        _launch[k] = nil
+        clearLaunch(z)
+        print(LOG .. "launch cancelled (died) zid=" .. tostring(z:getOnlineID()))
+    end
     local e = _act[k]
     if e and e.z == z then
         stopOn(z, e.rollSnd)

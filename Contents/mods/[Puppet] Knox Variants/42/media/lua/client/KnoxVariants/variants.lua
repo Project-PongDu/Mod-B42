@@ -3151,6 +3151,8 @@ local function updateRoach(zombie)
     end
     zombie:setFallOnFront(true)
     zombie:setCanWalk(false)
+    -- 럼블러 폭발로 날아가는 중 (KnoxVariants/rumbler.lua). 공격하지 않는다
+    if RUMB.roachUpdate and RUMB.roachUpdate(zombie) then return end
 
     -- 공격 패턴: 물기 대신 담장 런지의 다리걸기만 사용.
     -- 물기 데미지는 애님 오버라이드(roach_attack_success)에서

@@ -6,6 +6,7 @@
 --     성공하면 같은 방향으로 3칸쯤 더 구른 뒤(over) 넘어지고(down) 바닐라 일어나기로 일어난다.
 --   구르다 구조물·차에 STUCK_MS 동안 막히면 부풀어(swell) 터진다. 체력이 0 이 돼도 부풀어 터진다.
 --   폭발: 반경 3칸 구조물 연소(산성), 플레이어 피해·화상, 로치 3구, 고름 장판. 시체는 안 남는다.
+--   로치 3구는 무작위 방향(서로 120도)으로 6칸 날아가 착지한다. 비행 클립은 셋이 서로 다르다.
 --   물기·두드리기·넘기·먹기 등 나머지 바닐라 동작은 전부 막는다.
 --   기획: 프로젝트 문서 이 모드_럼블러_로직_전수조사_20261223.md
 --
@@ -83,7 +84,15 @@ R.BLAST_FAR_HP   = 10
 R.BLAST_MIN_HP   = 10     -- 폭발만으로는 체력이 이 밑으로 안 내려간다
 R.NOISE_R        = 30
 R.ROACH_OUTFIT   = "KnoxVariant_R03_00"   -- 맨몸 로치 (처치 보상 없음)
-R.ROACH_DIST     = 1.5    -- 방향은 매번 무작위, 로치끼리는 120도 간격
+
+-- ── 로치 발사 ──
+-- 클립 Zombie_KnoxRoach_Launch*.X : 비행 0.8초 5.2칸 + 착지 0.4초 0.8칸. 이동은 Translation_Data, 높이는 뼈로만 (좀비 z 는 그대로).
+-- 소유 클라가 클립 이동량으로 옮기므로 벽·차에 막히면 그 앞에서 멈춘 채 떨어진다. 끝 자세 = 기어가기 첫 자세.
+R.VAR_LAUNCH      = "KnoxRoachLaunch"      -- STRING: R.LAUNCH_CLIPS 중 하나 (AnimSets/zombie-crawler/*/KnoxRoach_Launch_*.xml)
+R.VAR_LAUNCH_T    = "KnoxRoachLaunchT"     -- 재생 위치 0~0.999
+R.LAUNCH_CLIPS    = { "sway", "spin", "flip" }   -- 버둥거림 / 옆으로 한 바퀴 / 앞공중제비. 한 마리씩 다르게
+R.LAUNCH_MS       = 1200
+R.LAUNCH_WAIT_MS  = 3000                   -- 명령이 좀비보다 먼저 온다. 이 안에 로치가 안 보이면 버린다
 
 -- ── 고름 장판 ──
 R.PUDDLE_R  = 2
@@ -112,7 +121,8 @@ function R.isRumbler(zombie)
 end
 
 -- 서버 -> 모든 클라. SP 는 직접 부른다(좀비 onlineID 가 전부 -1 이라 객체를 같이 넘긴다)
---   Phase { zid, ph, seq, dx, dy, ms }  Burst { zid, x, y, z }  DeadSwell { zid, x, y, z }
+--   Phase { zid, ph, seq, dx, dy, ms }  Burst { zid, x, y, z }  DeadSwell { zid, x, y, z, ms }
+--   Launch { zid, dx, dy, clip } (zid = 로치)
 function R.sendAll(command, args, zombie)
     if isServer() then
         sendServerCommand(R.NET, command, args)
