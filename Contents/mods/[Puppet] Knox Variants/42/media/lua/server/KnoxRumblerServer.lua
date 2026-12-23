@@ -8,7 +8,7 @@
 --           서버의 좀비 위치는 몇 칸씩 늦어서(12-23 실측 4~8칸) 서버 좌표로는 막힘을 못 잰다
 --   over  : 소유 클라 OverEnd 보고나 R.OVER_MAX_MS -> down
 --   down  : 소유 클라 GotUp 보고나 R.DOWN_MAX_MS -> none
---   swell : 시간이 다 되면 폭발. 막힘으로 부풀던 중 체력이 다하면 남은 시간과 R.DEATH_SWELL_MS 중 짧은 쪽
+--   swell : 시간이 다 되면 폭발. 체력 0 도 막힘과 같은 시간. 부풀던 중 체력이 다해도 남은 시간 그대로 터진다
 --   어느 단계든 체력이 R.HP_BUFFER 이하로 내려가면 swell(체력 0)
 -- [폭발 순서] 피해 대상 판정(벽이 있을 때) -> 막던 면 부수기 -> 칸 태우기 -> 피해 -> 로치 -> 방송 -> 사망·시체 제거
 
@@ -260,12 +260,18 @@ local function dropTick()
 end
 
 -- ── 로치 ────────────────────────────────────────────────────────────────────
--- 박혀 있던 방향(등·오른쪽·왼쪽)으로 떨어진 칸. 막혔으면 럼블러가 있던 칸.
-local function spawnRoaches(cx, cy, cz, fx, fy)
+-- 첫 방향은 무작위, 나머지는 120도 간격. 막혔으면 럼블러가 있던 칸.
+local function spawnRoaches(cx, cy, cz)
     local cell = getCell()
     local home = cell:getGridSquare(math.floor(cx), math.floor(cy), cz)
     if not home then return end
-    local dirs = { { -fx, -fy, "back" }, { -fy, fx, "right" }, { fy, -fx, "left" } }
+    local base = ZombRand(360)
+    local dirs = {}
+    for i = 0, 2 do
+        local deg = (base + i * 120) % 360
+        local a = math.rad(deg)
+        dirs[#dirs + 1] = { math.cos(a), math.sin(a), deg .. "deg" }
+    end
     local ids = {}
     for _, d in ipairs(dirs) do
         local x, y = cx + d[1] * R.ROACH_DIST, cy + d[2] * R.ROACH_DIST
@@ -351,7 +357,7 @@ local function explode(o)
         blastHurt(v.p, v.d)
     end
     -- 5) 로치, 소음
-    local ok, err = pcall(spawnRoaches, cx, cy, cz, o.fx, o.fy)
+    local ok, err = pcall(spawnRoaches, cx, cy, cz)
     if not ok then print(LOG .. "roach spawn failed err=" .. tostring(err)) end
     addSound(nil, math.floor(cx), math.floor(cy), cz, R.NOISE_R, R.NOISE_R)
     -- 6) 연출
@@ -383,17 +389,19 @@ local function detonate(z, st)
     print(LOG .. "body removed=" .. tostring(removeBody(x, y, zf, tag)) .. " tag=" .. tag)
 end
 
--- 즉사 (여유분까지 한 번에 넘김): 시체 자리에서 DEATH_SWELL_MS 뒤 폭발
+-- 즉사 (여유분까지 넘김): 시체 자리에서 DEATH_SWELL_MS 뒤 폭발. 이미 부풀던 중이면 남은 시간만 기다린다
 Events.OnZombieDead.Add(function(z)
     if not z or not R.isRumbler(z) or z:getModData()[R.BOOM_KEY] ~= nil then return end
+    local st, ms = _st[z], R.DEATH_SWELL_MS
+    if st and st.ph == PH.SWELL and st.untilMs then ms = math.max(0, math.min(ms, st.untilMs - now())) end
     _st[z] = nil
     _boom = _boom + 1
     z:getModData()[R.BOOM_KEY] = _boom
     local fx, fy = facing(z)
-    _dead[#_dead + 1] = { at = now() + R.DEATH_SWELL_MS, x = z:getX(), y = z:getY(), z = math.floor(z:getZ()),
+    _dead[#_dead + 1] = { at = now() + ms, x = z:getX(), y = z:getY(), z = math.floor(z:getZ()),
                           fx = fx, fy = fy, zid = zidOf(z), obj = z, tag = _boom }
-    print(LOG .. "killed outright, blast in " .. R.DEATH_SWELL_MS .. "ms zid=" .. tostring(zidOf(z)) .. " tag=" .. _boom)
-    R.sendAll("DeadSwell", { ["zid"] = zidOf(z), ["x"] = z:getX(), ["y"] = z:getY(), ["z"] = math.floor(z:getZ()) }, z)
+    print(LOG .. "killed outright, blast in " .. ms .. "ms zid=" .. tostring(zidOf(z)) .. " tag=" .. _boom)
+    R.sendAll("DeadSwell", { ["zid"] = zidOf(z), ["x"] = z:getX(), ["y"] = z:getY(), ["z"] = math.floor(z:getZ()), ["ms"] = ms }, z)
 end)
 
 local function deadTick(tnow)

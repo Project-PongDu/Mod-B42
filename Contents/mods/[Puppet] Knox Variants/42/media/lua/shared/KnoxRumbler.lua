@@ -75,7 +75,7 @@ R.STUCK_DIST = 0.5
 R.STUCK_SWELL_MS = 2500
 
 -- ── 폭발 ──
-R.DEATH_SWELL_MS = 1000
+R.DEATH_SWELL_MS = R.STUCK_SWELL_MS   -- 체력 0·즉사도 막힘 자폭과 같은 시간 (보고 피할 수 있게)
 R.BLAST_R        = 3
 R.BLAST_NEAR     = 1.5
 R.BLAST_NEAR_HP  = 30
@@ -83,7 +83,7 @@ R.BLAST_FAR_HP   = 10
 R.BLAST_MIN_HP   = 10     -- 폭발만으로는 체력이 이 밑으로 안 내려간다
 R.NOISE_R        = 30
 R.ROACH_OUTFIT   = "KnoxVariant_R03_00"   -- 맨몸 로치 (처치 보상 없음)
-R.ROACH_DIST     = 1.5
+R.ROACH_DIST     = 1.5    -- 방향은 매번 무작위, 로치끼리는 120도 간격
 
 -- ── 고름 장판 ──
 R.PUDDLE_R  = 2
@@ -93,7 +93,7 @@ R.PUDDLE_MS = 30000
 R.SND_ROLL   = "KnoxRumbler_Roll"
 R.SND_RAM    = "KnoxRumbler_Ram"
 R.SND_SWELL  = "KnoxRumbler_Swell"
-R.SND_SWELL_SHORT = "KnoxRumbler_SwellShort"   -- 1초 부풀기 (체력 0, 즉사)
+R.SND_SWELL_SHORT = "KnoxRumbler_SwellShort"   -- 남은 시간이 1.5초 이하일 때 (부풀던 중 즉사)
 R.SND_BURST  = "KnoxRumbler_Burst"
 R.SND_PUDDLE = "KnoxRumbler_Puddle"
 

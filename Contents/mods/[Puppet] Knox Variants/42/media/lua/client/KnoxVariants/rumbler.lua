@@ -134,7 +134,7 @@ local function enter(e, tnow)
     elseif ph == PH.SWELL then
         z:setVariable(R.VAR_SWELL, 0)
         z:setVariable(R.VAR_PHASE, "swell")
-        playOn(z, e.ms <= 1500 and R.SND_SWELL_SHORT or R.SND_SWELL)   -- 체력 0 은 1초, 막힘은 2.5초
+        playOn(z, e.ms <= 1500 and R.SND_SWELL_SHORT or R.SND_SWELL)   -- 막힘·체력 0 모두 2.5초
     end
     if (ph == PH.ROLL and not e.pending) or ph == PH.OVER then
         if not e.rollSnd then e.rollSnd = playOn(z, R.SND_ROLL) end
@@ -621,7 +621,7 @@ R.clientHandler = function(command, args, zobj)
     if command == "Phase" then onPhase(args, zobj)
     elseif command == "Burst" then onBurst(args, zobj)
     elseif command == "DeadSwell" then
-        playAt(R.SND_SWELL_SHORT, tonumber(args["x"]), tonumber(args["y"]), tonumber(args["z"]))
+        playAt((tonumber(args["ms"]) or 0) <= 1500 and R.SND_SWELL_SHORT or R.SND_SWELL, tonumber(args["x"]), tonumber(args["y"]), tonumber(args["z"]))
     end
 end
 
