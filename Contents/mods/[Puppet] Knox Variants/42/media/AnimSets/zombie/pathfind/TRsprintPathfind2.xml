@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 스프린터 경로탐색 이속 오버라이드 (B42).
+     바닐라 pathfind/sprintPathfindN.xml은 x_extends="sprintPathfind.xml" 상속으로
+     실효 조건이 3개(bMoving/intrees/zombieWalkType)다. m_ConditionPriority로 우선권 확보. -->
+<animNode>
+	<m_Name>TRsprintPathfind2</m_Name>
+	<m_AnimName>Zombie_Sprint02</m_AnimName>
+	<m_Priority>5</m_Priority>
+	<m_ConditionPriority>1</m_ConditionPriority>
+	<m_SpeedScale>TracerSpeed</m_SpeedScale>
+	<m_BlendTime>0.20</m_BlendTime>
+	<m_Conditions>
+		<m_Name>bMoving</m_Name>
+		<m_Type>BOOL</m_Type>
+		<m_Value>true</m_Value>
+	</m_Conditions>
+	<m_Conditions>
+		<m_Name>intrees</m_Name>
+		<m_Type>BOOL</m_Type>
+		<m_Value>false</m_Value>
+	</m_Conditions>
+	<m_Conditions>
+		<m_Name>zombieWalkType</m_Name>
+		<m_Type>STRING</m_Type>
+		<m_Value>sprint2</m_Value>
+	</m_Conditions>
+	<m_Conditions>
+		<m_Name>KVTracer</m_Name>
+		<m_Type>BOOL</m_Type>
+		<m_Value>true</m_Value>
+	</m_Conditions>
+	<m_Events>
+		<m_EventName>Footstep</m_EventName>
+		<m_TimePc>0.15</m_TimePc>
+		<m_ParameterValue>sprint</m_ParameterValue>
+	</m_Events>
+	<m_Events>
+		<m_EventName>Footstep</m_EventName>
+		<m_TimePc>0.6</m_TimePc>
+		<m_ParameterValue>sprint</m_ParameterValue>
+	</m_Events>
+</animNode>

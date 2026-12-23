@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 슬래머(돌진 특수좀비) 문 두드리기 전용 해머링: 문·바리케이드·창문·건축물에 막혀 thump 상태가 되면
+     바닐라 ThumpType 3종(DoorBang/door/DoorClaw) 대신 이 클립을 튼다.
+     클립 ZAttack: 양손을 머리 위로 들었다 내려치는 2.40초 클립.
+     몸을 말아 양손을 모았다가(프레임 15) 허리를 젖히며 양손을 머리 위·뒤로 치켜들고(프레임 35)
+     5프레임에 몰아 가속해 내려와, 팔꿈치는 아래·아래팔은 선 망치질 자세로 주먹 새끼손가락 쪽 면이 문을 친다(프레임 41).
+     전 구간 주먹, 손목 일자, 손등은 몸 바깥.
+     조건 KnoxSlammerThump 는 모든 클라가 슬래머에 true 로 세운다(client/KnoxVariants/variants.lua initVariant).
+     애니메이션 변수는 네트워크로 안 가서 각 클라가 직접 세운다.
+     m_ConditionPriority 500: 바닐라 ThumpType 노드보다 높고, 돌진 중 thump 를 덮는 Sprint/Recovery(1000)보다 낮다.
+     ThumpFrame 57%: 양 주먹이 문에 닿는 프레임 41/72. ThumpState 가 이 이벤트마다
+     바닐라 Thump()·타격음을 낸다(ThumpAnimations 는 ThumpFrame 이벤트가 있는 노드면 무엇이든 찾는다).
+     확정 즉시 파괴: 소유 클라가 thump 진입 + 1.71초, 그 뒤 3.00초(2.40초 / 0.80)마다 서버에 ThumpHit 를 보내고
+     서버가 받는 즉시 부순다(client/KnoxVariants/slammer.lua, server/KnoxSlammerServer.lua).
+     부서지면 남은 동작은 꼬리 노드(KnoxSlammer_ThumpTail.xml, 프레임 41~72)가 이어서 튼다.
+     클립 길이·속도·이벤트 위치를 바꾸면 shared/KnoxSlammer.lua 의 THUMP_* 상수도 같이 바꿀 것. -->
+<animNode>
+	<m_Name>KnoxSlammer_Thump</m_Name>
+	<m_Priority>10</m_Priority>
+	<m_ConditionPriority>500</m_ConditionPriority>
+	<m_AnimName>Zombie_KnoxSlammer_ZAttack</m_AnimName>
+	<m_Looped>true</m_Looped>
+	<m_BlendTime>0.20</m_BlendTime>
+	<m_SpeedScale>0.80</m_SpeedScale>
+	<m_Conditions>
+		<m_Name>KnoxSlammerThump</m_Name>
+		<m_Type>BOOL</m_Type>
+		<m_BoolValue>true</m_BoolValue>
+	</m_Conditions>
+	<m_Events>
+		<m_EventName>ThumpFrame</m_EventName>
+		<m_TimePc>0.57</m_TimePc>
+		<m_ParameterValue></m_ParameterValue>
+	</m_Events>
+</animNode>

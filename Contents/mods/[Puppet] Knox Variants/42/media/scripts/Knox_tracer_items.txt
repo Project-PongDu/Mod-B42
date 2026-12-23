@@ -1,0 +1,23 @@
+module KnoxVariants
+{
+    imports
+    {
+        Base
+    }
+
+    /* Tracer (KnoxVariant_04, escaped convict) prison jumpsuit with the top tied around the waist.
+       (models_X/Skinned/Clothes/Knox_TracerTiedSuit_M/F.glb). Texture is the vanilla orange prisoner jumpsuit.
+       This tied form only exists while the tracer wears it: it is a hidden item, and on death
+       KnoxVariantLoot.lua puts the vanilla Base.Boilersuit_Prisoner into the corpse inventory instead.
+       Looting that jumpsuit also removes this hidden item from the corpse. */
+
+    item KnoxTracerTiedSuit
+    {
+        DisplayCategory = ZedDmg,
+        ItemType = base:clothing,
+        BodyLocation = base:zeddmg,
+        ClothingItem = Knox_TracerTiedSuit,
+        WorldRender = false,
+        hidden = true,
+    }
+}

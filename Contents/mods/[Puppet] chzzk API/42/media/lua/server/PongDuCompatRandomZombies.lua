@@ -11,7 +11,7 @@
 --  루프로 돌려 같은 결과를 낸다. 체력도 distribution.normal ~= 100이면 매 주기
 --  버킷값으로 setHealth 된다.
 --
---  퐁듀 특수좀비의 스탯은 PuppetMutantInit 가드로 "1회만" 적용되므로,
+--  퐁듀 특수좀비의 스탯은 초기화 가드로 "1회만" 적용되므로,
 --  RZ의 무한 재적용이 항상 이긴다 -> 소환 직후엔 정상, 수 초 뒤 일반 좀비화.
 --
 --  [해결]
@@ -32,7 +32,7 @@ PongDuCompat = PongDuCompat or {}
 
 -- 퐁듀가 스탯 소유권을 주장하는 좀비 판별.
 --   전용 아웃핏  : 뮤턴트(banshee/brute/roach/tracer/slammer) + 스프린터
---                   (PongDuMutant_<슬롯>, shared/PongDuMutantId.lua. 소환·좀비 레인·부활 공통)
+--                   (Knox Variants 모드, KnoxVariantId.kindOf. 소환·좀비 레인·부활 공통)
 --   isSprinter    : 예전 makeSprinter 경로 마커 (남은 개체 호환)
 -- 영구 소유(개체 정체성 자체가 퐁듀 것). 블러드문처럼 "한시적으로 스탯만
 -- 빌려 쓰는" 마커는 여기 포함하지 않는다 -- 블러드문이 매 스윕 재변환 대상을
@@ -41,7 +41,7 @@ PongDuCompat = PongDuCompat or {}
 -- 복구 불가).
 function PongDuCompat.isSpecialZombie(zombie)
     if not zombie then return false end
-    if PongDuMutantId and PongDuMutantId.kindOf(zombie) then return true end
+    if KnoxVariantId and KnoxVariantId.kindOf(zombie) then return true end
     local md = zombie:getModData()
     if md then
         if md["isSprinter"] then return true end

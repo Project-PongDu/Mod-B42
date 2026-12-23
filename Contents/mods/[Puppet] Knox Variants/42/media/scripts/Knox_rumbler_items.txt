@@ -1,0 +1,21 @@
+module KnoxVariants
+{
+    imports
+    {
+        Base
+    }
+
+    /* 럼블러 전용 외형. 아웃핏 KnoxVariant_08 에만 들어간다.
+       몸 전체(비만 체형 + 종양 + 박힌 로치 3구 + 사지 4개 + 벗겨 내린 해즈맷)를 메시 하나로 그리고, 바닐라 몸은 마스크 0~11 로 전부 가린다.
+       메시는 바닐라 뼈 위치에 맞춘 1/1.2 크기이고 셰이더 knox_rumblerscale 이 발 기준으로 1.2배 키운다.
+       숨김 아이템이라 시체 루팅창에 안 보인다. */
+    item KnoxRumbler_M
+    {
+        DisplayCategory = ZedDmg,
+        ItemType = base:clothing,
+        BodyLocation = base:zeddmg,
+        ClothingItem = Knox_Rumbler_M,
+        WorldRender = false,
+        hidden = true,
+    }
+}

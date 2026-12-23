@@ -36,7 +36,7 @@ local RAIN_DUR_MIN_S     = 5
 local RAIN_DUR_MAX_S     = 120
 local RAIN_CNT_MAX       = 500                              -- 전 종류 합계 상한 (스퀘어 생성 부하)
 
--- 낙하 종류. "normal" 외에는 특좀 종류 이름(shared/PongDuMutantId.lua)과 같다
+-- 낙하 종류. "normal" 외에는 특좀 종류 이름(shared/KnoxVariantId.lua)과 같다
 -- (sprinter = server.lua spawnZombies 뛰좀, 나머지 = features/mutantspawn.lua KINDS).
 -- 순서는 로그 출력 순서일 뿐, 실제 낙하 순서는 셔플된다.
 local RAIN_KINDS = { "normal", "sprinter", "banshee", "brute", "roach", "tracer", "slammer", "rumbler" }
@@ -172,16 +172,17 @@ local function buildKindList(kinds)
 end
 
 -- 1마리 스폰: 지면(z=0)에 생성 후 바로 z=session.dropZ 로 올린다(파일 머리 주석). 일반 좀비는
--- 랜덤 아웃핏(outfit=nil), 특좀은 종류별 전용 아웃핏(shared/PongDuMutantId.lua)으로 소환하고
--- 후원자 번호를 옷 ID 변형 번호에 박는다. 스탯/행동 적용은 각 클라 특좀 적용기(mutantspawn)가
+-- 랜덤 아웃핏(outfit=nil), 특좀은 종류별 전용 아웃핏(Knox Variants 모드)으로 소환하고
+-- 후원자 번호를 옷 ID 변형 번호에 박는다. 스탯/행동 적용은 Knox Variants 의 클라 적용기가
 -- 아웃핏으로 종류를 알아내 처리한다 (좀비는 클라 권한). 아웃핏은 시체·강령술 부활에도 유지된다.
 local function spawnRainZombie(session, col, kind)
-    local mutant = kind ~= nil and kind ~= "normal"
+    -- 특수좀비는 Knox Variants 모드가 켜져 있을 때만. 없으면 그 칸은 일반 좀비로 떨어진다.
+    local mutant = kind ~= nil and kind ~= "normal" and KnoxVariantId ~= nil
     -- addZombiesInOutfit 는 해당 z 스퀘어가 있어야 스폰한다(LuaManager). 지면은 isRainColumn 이 보장.
     local zeds
     if mutant then
-        zeds = addZombiesInOutfit(col.x, col.y, 0, 1, PongDuMutantId.outfitOf(kind),
-            PongDuMutantId.femaleChance(kind))
+        zeds = addZombiesInOutfit(col.x, col.y, 0, 1, KnoxVariantId.outfitOf(kind),
+            KnoxVariantId.femaleChance(kind))
     else
         zeds = addZombiesInOutfit(col.x, col.y, 0, 1, nil, nil)
     end
@@ -189,7 +190,7 @@ local function spawnRainZombie(session, col, kind)
     local zed = zeds:get(0)
     if mutant then
         -- 소환과 같은 호출 안에서 옷 ID 를 바꿔야 첫 패킷에 실린다 (setZ 보다 먼저)
-        PongDuMutantId.applyDonor(zed, session.sender)
+        KnoxVariantId.applySummoner(zed, session.sender)
     end
     zed:setZ(session.dropZ)
     zed:setLastZ(session.dropZ)

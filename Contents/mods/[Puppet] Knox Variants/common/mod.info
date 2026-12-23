@@ -1,0 +1,6 @@
+name=[Puppet] Knox Variants - Special Infected
+id=PuppetKnoxVariants
+author=t3qquq
+description=Special infected for Build 42: Banshee, Brute, Roach, Tracer, Slammer and Rumbler. They can spawn naturally (rate = vanilla "Random Sprinter Amount", per-kind weights and health in the Zombie sandbox page) and other mods can summon them.
+versionMin=42.21
+modversion=0.3.0

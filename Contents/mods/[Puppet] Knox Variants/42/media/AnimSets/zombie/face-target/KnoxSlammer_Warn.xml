@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 슬래머(돌진 특수좀비) 예고: 발을 구르고 포효한 뒤 몸을 뒤로 젖힌다 (shared/KnoxSlammer.lua, client/KnoxVariants/slammer.lua).
+     클립(12-22): Zombie_KnoxSlammer_RoarLean = 정면 고정한 포효(0~1.1초) + 이전 클립의 뒤로 젖힘(1.1~1.5초).
+     1.5초 전체를 쓴다. 재생 위치는 KnoxSlammerProgress 가 0 -> S.WARN_CLIP_END(0.999) 로 보낸다.
+     이전 클립(Zombie_KnoxSlammer_Warn, 퓨커 젖히기)으로 되돌리려면 m_AnimName 과 S.WARN_CLIP_END = 40 / 90 을 같이 되돌린다.
+     조건은 단계 변수 KnoxSlammerPhase 하나를 쓴다.
+     각 클라가 좀비에 KnoxSlammerPhase 를 세우면 좀비가 지금 어느 상태에 있든 이 노드가 덮어쓴다.
+     애니메이션 변수는 네트워크로 안 가므로(ZombiePacket) 비소유 클라의 *-network 상태에도 같은 노드를 깐다.
+     원본과 같은 상태 폴더에 둔다: Warn/Sprint/Recovery 는 attack, attack-network, face-target, idle, lunge,
+     lunge-network, walktoward, walktoward-network / Sprint 는 bumped 도 / Sprint·Recovery 는 thump 도.
+     수정 시 같은 이름 파일을 전부 같이 바꿀 것. -->
+<animNode>
+	<m_Name>KnoxSlammer_Warn</m_Name>
+	<m_Priority>10</m_Priority>
+	<m_ConditionPriority>1000</m_ConditionPriority>
+	<m_AnimName>Zombie_KnoxSlammer_RoarLean</m_AnimName>
+	<m_useDeferredMovement>false</m_useDeferredMovement>
+	<m_Looped>false</m_Looped>
+	<m_BlendTime>0.10</m_BlendTime>
+	<m_BlendOutTime>0.10</m_BlendOutTime>
+	<m_StopAnimOnExit>true</m_StopAnimOnExit>
+	<m_SyncTrackingEnabled>false</m_SyncTrackingEnabled>
+	<m_TrackTimeToVariable>KnoxSlammerProgress</m_TrackTimeToVariable>
+	<m_Conditions>
+		<m_Name>KnoxSlammerPhase</m_Name>
+		<m_Type>STRING</m_Type>
+		<m_StringValue>warn</m_StringValue>
+	</m_Conditions>
+</animNode>

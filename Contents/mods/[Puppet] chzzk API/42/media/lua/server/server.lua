@@ -54,8 +54,8 @@ Events.OnZombieCreate.Add(function(z)
 end)
 
 -- ── 특수좀비 정체성 ──────────────────────────────────────────────────────────
--- 특좀 종류·후원자는 좀비가 입은 전용 아웃핏(PongDuMutant_<슬롯>)과 옷 ID 변형 번호로
--- 정해진다 (shared/PongDuMutantId.lua). modData 표식·영속 레지스트리·분실 추적은 쓰지 않는다.
+-- 특좀 종류·후원자는 좀비가 입은 전용 아웃핏과 옷 ID 변형 번호로
+-- 정해진다 (Knox Variants 모드의 shared/KnoxVariantId.lua). 그 모드가 꺼져 있으면 KnoxVariantId 는 nil 이다. modData 표식·영속 레지스트리·분실 추적은 쓰지 않는다.
 
 -- Spawn zombies at (x,y,z), with optional sprinter/sender settings.
 local function spawnZombies(x, y, z, amount, useHighStats, sprint, sender)
@@ -79,10 +79,10 @@ local function spawnZombies(x, y, z, amount, useHighStats, sprint, sender)
             getSandboxOptions():set("ZombieLore.Memory",    highMemory)
             getSandboxOptions():set("ZombieLore.Hearing",   highHearing)
         end
-        -- 스프린터는 뮤턴트 스프린터 전용 아웃핏(PongDuMutant_06)으로 소환한다.
-        if sprint then
-            lastSpawned = addZombiesInOutfit(x, y, z, 1, PongDuMutantId.outfitOf("sprinter"),
-                PongDuMutantId.femaleChance("sprinter"))
+        -- 스프린터는 Knox Variants 의 스프린터 전용 아웃핏으로 소환한다 (모드가 없으면 일반 복장 뛰좀).
+        if sprint and KnoxVariantId then
+            lastSpawned = addZombiesInOutfit(x, y, z, 1, KnoxVariantId.outfitOf("sprinter"),
+                KnoxVariantId.femaleChance("sprinter"))
         else
             lastSpawned = addZombiesInOutfit(x, y, z, 1, nil, nil)
         end
@@ -103,7 +103,7 @@ local function spawnZombies(x, y, z, amount, useHighStats, sprint, sender)
                 zsp:setWalkType("sprint4")
                 -- 후원자 번호를 옷 ID 변형 번호에 넣는다 (같은 호출 안 -> 첫 패킷에 실림).
                 -- 종류·이름표·부활 유지는 아웃핏이 담당하므로 modData 표식·MutantMark 는 없다.
-                local idx = PongDuMutantId.applyDonor(zsp, sender)
+                local idx = KnoxVariantId and KnoxVariantId.applySummoner(zsp, sender) or nil
                 print("[PongDuServer] sprinter spawned zid=" .. tostring(zsp:getOnlineID())
                     .. " outfit=" .. tostring(zsp:getOutfitName()) .. " donorSlot=" .. tostring(idx))
             else
@@ -133,17 +133,21 @@ end
 
 -- ── 뮤턴트 소환 (mutant_spawn) ────────────────────────────────────────────────
 -- 서버는 종류별 전용 아웃핏으로 소환하고 후원자 번호만 박는다. 스탯·행동(HP/스프린트/괴력/
--- 비명/밀치기/3배속 크롤)은 각 클라이언트의 적용기(features/mutantspawn.lua, OnZombieUpdate)가
+-- 비명/밀치기/3배속 크롤)은 Knox Variants 모드의 클라이언트 적용기(OnZombieUpdate)가
 -- 아웃핏으로 종류를 알아내 처리한다 (좀비 클라 권한).
 local function spawnSpecialZombie(x, y, z, kind, sender)
-    local zed = PongDuMutantId.spawn(x, y, z, kind, sender)
+    if not KnoxVariantId then
+        print("[PongDuServer] mutant spawn skipped: Knox Variants mod is not enabled")
+        return false
+    end
+    local zed = KnoxVariantId.spawn(x, y, z, kind, sender)
     if not zed then return false end
     zed:DoZombieStats()
     zed:makeInactive(true)
     zed:makeInactive(false)
     -- 후원자 번호를 옷 ID 변형 번호에 넣고 다시 입힌다. 소환과 같은 Lua 호출 안에서 해야
     -- 클라가 받는 첫 ZombiePacket 에 새 옷 ID 가 실린다.
-    local idx = PongDuMutantId.applyDonor(zed, sender)
+    local idx = KnoxVariantId.applySummoner(zed, sender)
     if sender and sender ~= "" then
         zed:getModData()["_cs"] = sender .. getText("IGUI_donation_zombie_owner")
     end
@@ -503,7 +507,7 @@ local function pickSniperTarget(job)
             local dx, dy = z:getX() - cx, z:getY() - cy
             local d2 = dx * dx + dy * dy
             if d2 <= r2 then
-                local isMut = PongDuMutantId.kindOf(z) and 1 or 0
+                local isMut = (KnoxVariantId and KnoxVariantId.kindOf(z)) and 1 or 0
                 if isMut > bm or (isMut == bm and d2 < (bd or math.huge)) then
                     best, bd, bm = z, d2, isMut
                 end
@@ -1398,7 +1402,7 @@ DOServer["PongDuRiseUp"]["RiseUp"] = function(player, data)
                                     body   = o,
                                     sq     = sq,
                                     floor  = floor,
-                                    kind   = PongDuMutantId.kindOf(o),
+                                    kind   = KnoxVariantId and KnoxVariantId.kindOf(o) or nil,
                                 }
                             end
                         end
@@ -1427,15 +1431,15 @@ DOServer["PongDuRiseUp"]["RiseUp"] = function(player, data)
                 .. tostring(sq:getX()) .. "," .. tostring(sq:getY())
                 .. " -> zombie may rise naked, check DisableFakeDead")
         end
-        -- 특좀 시체: 부활 아웃핏으로 일으킨다 (PongDuMutantRisenServer.lua 머리 주석).
+        -- 특좀 시체: 부활 아웃핏으로 일으킨다 (KnoxVariantRisenServer.lua 머리 주석).
         -- reanimateNow(다음 갱신에 reanimate) 대신 여기서 바로 reanimate 해야 첫 좀비 패킷이 나가기 전에
         -- 옷 ID 를 바꿀 수 있다(클라는 처음 받은 옷 ID 로만 옷을 입힌다). IsoDeadBody.update 도 reanimate() 만 부른다.
         -- fakeDead 경로라 서버는 입은 옷(wornItems)을 쓰고 옷 ID 로 다시 입히지 않는다.
-        if kind and PongDuMutantRisen and PongDuMutantRisen.apply then
-            local recPid = PongDuMutantId.recordedPidOf and PongDuMutantId.recordedPidOf(b)
+        if kind and KnoxVariantRisen and KnoxVariantRisen.apply then
+            local recPid = KnoxVariantId.recordedPidOf and KnoxVariantId.recordedPidOf(b)
             local zed = b:reanimate()
             if zed and instanceof(zed, "IsoZombie") then
-                local ok, err = pcall(PongDuMutantRisen.apply, zed, kind, recPid, sq)
+                local ok, err = pcall(KnoxVariantRisen.apply, zed, kind, recPid, sq)
                 if not ok then
                     print("[PongDu][RiseUp] risen outfit error kind=" .. tostring(kind) .. " err=" .. tostring(err))
                 end
@@ -1497,7 +1501,7 @@ end
 -- 예전엔 modData 표식을 서버가 추적해(_live/_lost, 옷 ID + 거리) 청크를 나갔다 온 특좀에 되살리고
 -- MutantSync 로 클라에 재통지했다. 옷 ID 의 변형 번호(1~500)가 같은 옷의 일반 좀비와 겹쳐 호드 좀비를
 -- 특좀으로 둔갑시켰으므로 걷어냈다. 지금은 전용 아웃핏 자체가 표식이라 가상화·재시작을 그대로 버틴다
--- (shared/PongDuMutantId.lua). 예전 세이브 키는 PongDuMutantId.removeLegacyKeys 가 지운다.
+-- (shared/KnoxVariantId.lua). 예전 세이브 키는 KnoxVariantId.removeLegacyKeys 가 지운다.
 
 -- ② 시체 로드 시 부활 예약 무효화. 플레이어 시체(감염 사망 -> 좀비화)는
 --    바닐라의 정상 부활 경로이므로 건드리지 않는다. 좀비 시체는 바닐라에서

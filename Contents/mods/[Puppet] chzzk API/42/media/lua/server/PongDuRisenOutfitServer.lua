@@ -16,7 +16,7 @@
 --
 -- ── 가상화 ────────────────────────────────────────────────────────────────
 -- 부활 좀비가 가상화(주변 플레이어 이탈·서버 재시작)되면 엔진이 옷 ID 로 다시 입힌다. 이 목록은 지운다(RisenClear).
---   · 특좀: 옷 ID 가 부활 아웃핏(PongDuMutantRisenServer)이라 같은 모습으로 돌아온다. 엔진이 입힐 때 붙이는
+--   · 특좀: 옷 ID 가 부활 아웃핏(KnoxVariantRisenServer)이라 같은 모습으로 돌아온다. 엔진이 입힐 때 붙이는
 --     무작위 속옷(UnderwearDefinition)만 아웃핏에 없으므로, 다시 만들어진 부활 특좀은 여기서 서버 옷에서
 --     PongDu_ 장식·몸 메시가 아닌 것을 벗기고 그 목록을 클라에 보낸다(속옷이 다시 루팅되지 않게).
 --   · 일반 좀비: 처음 복장으로 돌아온다(그대로 둠).
@@ -147,20 +147,20 @@ local function scan()
                 if _api == nil then checkApi(z) end
                 if not _api then return end
                 local fake = z:wasFakeDead()
-                local risenMutant = PongDuMutantId and PongDuMutantId.isRisenPid
-                    and PongDuMutantId.isRisenPid(z:getPersistentOutfitID())
+                local risenMutant = KnoxVariantId and KnoxVariantId.isRisenPid
+                    and KnoxVariantId.isRisenPid(z:getPersistentOutfitID())
                 if fake or risenMutant then
                     if risenMutant and not fake then
                         local n = stripRisenExtras(z)
                         print(LOG .. "reloaded risen mutant zid=" .. tostring(zid) .. " slot="
-                            .. tostring(PongDuMutantId.slotOfPid(z:getPersistentOutfitID())) .. " extrasRemoved=" .. n)
+                            .. tostring(KnoxVariantId.slotOfPid(z:getPersistentOutfitID())) .. " extrasRemoved=" .. n)
                     end
                     local worn, att, vis, attl = collect(z)
                     rec = { z = z, pid = z:getPersistentOutfitID(), worn = worn, att = att, vis = vis, attl = attl }
                     _sent[zid] = rec
                     seen[zid] = true
                     sendServerCommand(MODULE, "RisenWorn", payload(zid, rec))
-                    local kind = PongDuMutantId and PongDuMutantId.kindOf(z)
+                    local kind = KnoxVariantId and KnoxVariantId.kindOf(z)
                     print(LOG .. "worn sent zid=" .. tostring(zid) .. " pid=" .. tostring(rec.pid)
                         .. " kind=" .. tostring(kind) .. " worn=" .. #worn .. " att=" .. #att)
                 end

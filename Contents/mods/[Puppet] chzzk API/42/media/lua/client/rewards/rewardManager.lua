@@ -355,8 +355,12 @@ local rewardHandlers = {
     ["mutant_spawn"] = {
         immediate = false,
         fn = function(sender)
-            fx.notifyNearby(global.player, "mutant_spawn", "IGUI_donation_nearby_mutant_spawn", 5)
-            mutantspawn.a(sender)            -- 밴시/브루트/로치 중 1마리
+            if mutantspawn.available() then
+                fx.notifyNearby(global.player, "mutant_spawn", "IGUI_donation_nearby_mutant_spawn", 5)
+                mutantspawn.a(sender)
+            else
+                print("[PongDu] mutant_spawn NOT AVAILABLE: Knox Variants mod is not enabled")
+            end
             global.processingEvent = false
         end,
     },

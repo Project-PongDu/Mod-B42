@@ -1,0 +1,100 @@
+module Base
+{
+
+    /* Banshee scream: Inhuman_banshee_shri_1 (3.0 s, 48 kHz stereo). Loudness baked into the wav to match the old screamer files (about -18.8 LUFS); keep volume at 0.9 */
+    sound variant_scream1
+    {
+        category = Object,
+        loop = false,
+        is3D = true,
+        clip
+        {
+            file = media/sound/variant_scream1.wav,
+            distanceMin = 1,
+            distanceMax = 50,
+            reverbFactor = 0.3,
+            volume = 0.9,
+        }
+    }
+
+    /* Slammer charge warn: custom gender-neutral roar. Loudness is baked into the ogg (mono, mean about -24 dB); keep volume at 1.0 */
+    sound KnoxSlammer_ChargeWarn
+    {
+        category = Zombie,
+        is3D = true,
+        maxInstancesPerEmitter = 1,
+
+        clip
+        {
+            file = media/sound/KnoxSlammer_ChargeWarn.ogg,
+            volume = 1.0,
+            distanceMin = 2,
+            distanceMax = 100,
+        }
+    }
+
+    /* Slammer hammering shout: vanilla male melee grunt (JL_MalePlayer_MeleeHeavySlow_06) cross-synthesized with the charge-warn roar, pitched down. 0.90 s, peak at 0.15 s, peak -6 dB */
+    sound KnoxSlammer_ThumpShout
+    {
+        category = Zombie,
+        is3D = true,
+        maxInstancesPerEmitter = 1,
+
+        clip
+        {
+            file = media/sound/KnoxSlammer_ThumpShout.ogg,
+            volume = 1.0,
+            distanceMin = 2,
+            distanceMax = 80,
+        }
+    }
+
+    /* Slammer ground slam wind-up "hup": vanilla JL_MalePlayer_ExerciseGrunts_15 processed like ThumpShout (cross-synth with charge-warn roar). 0.79 s, peak at 0.41 s, peak -6 dB . 12-09: volume 0.75 (-2.5 dB) so it sits just under ThumpShout */
+    sound KnoxSlammer_GroundHup
+    {
+        category = Zombie,
+        is3D = true,
+        maxInstancesPerEmitter = 1,
+
+        clip
+        {
+            file = media/sound/KnoxSlammer_GroundHup.ogg,
+            volume = 0.75,
+            distanceMin = 2,
+            distanceMax = 80,
+        }
+    }
+
+    /* Slammer ground slam exhale "cha": vanilla JL_MalePlayer_MeleeStandardHit_13 processed like ThumpShout. 0.31 s, peak at 0.12 s, peak -6 dB . 12-09: volume 0.85 (-1.4 dB) so it sits just under ThumpShout */
+    sound KnoxSlammer_GroundCha
+    {
+        category = Zombie,
+        is3D = true,
+        maxInstancesPerEmitter = 1,
+
+        clip
+        {
+            file = media/sound/KnoxSlammer_GroundCha.ogg,
+            volume = 0.85,
+            distanceMin = 2,
+            distanceMax = 80,
+        }
+    }
+
+    /* Slammer ground slam impact: Mono 3.9 s, impact at 0.65 s (KnoxSlammer.lua GROUND_SOUND_LEAD_MS), peak -4 dB . 12-09: volume 0.8 (80 %, -1.9 dB) */
+    sound KnoxSlammer_GroundSlam
+    {
+        category = Zombie,
+        is3D = true,
+        maxInstancesPerEmitter = 1,
+
+        clip
+        {
+            file = media/sound/KnoxSlammer_GroundSlam.ogg,
+            volume = 0.8,
+            distanceMin = 2,
+            distanceMax = 80,
+        }
+    }
+
+}

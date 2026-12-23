@@ -91,6 +91,11 @@ local function WriteTierTable()
     local count = 0
 
     local function addTier(fid)
+        -- 특수좀비 소환은 Knox Variants 모드가 켜져 있을 때만 금액표에 싣는다
+        if fid == "mutant_spawn" and not KnoxVariantId then
+            print("[PongDu] tier dump: mutant_spawn skipped (Knox Variants mod is not enabled)")
+            return
+        end
         local amount = sv["Tier_" .. fid]
         if amount == nil then
             print("[PongDu] tier dump: missing sandbox option Tier_" .. fid)

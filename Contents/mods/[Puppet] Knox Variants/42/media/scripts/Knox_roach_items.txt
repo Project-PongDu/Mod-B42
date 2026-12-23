@@ -1,0 +1,56 @@
+module KnoxVariants
+{
+    imports
+    {
+        Base
+    }
+
+    /* 로치 전용 몸통 크롤러 외형. 아웃핏 KnoxVariant_03 에만 들어간다. */
+    item KnoxRoachTorso_M
+    {
+        DisplayCategory = ZedDmg,
+        ItemType = base:clothing,
+        BodyLocation = base:zeddmg,
+        ClothingItem = Knox_RoachTorso_M,
+        WorldRender = false,
+        hidden = true,
+    }
+
+    item KnoxRoachTorso_F
+    {
+        DisplayCategory = ZedDmg,
+        ItemType = base:clothing,
+        BodyLocation = base:zeddmg,
+        ClothingItem = Knox_RoachTorso_F,
+        WorldRender = false,
+        hidden = true,
+    }
+
+    /* 로치 반면형 마스크. 바닐라 Hat_BuildersRespirator 와 같은 모델·텍스처.
+       바닐라는 ChanceToFall = 10 이라 맞거나 밀치면 떨어지지만(IsoZombie.helmetFallFromVisuals 는
+       ChanceToFall > 0 인 옷만 떨어뜨린다) 이 장식엔 없어서 안 떨어진다.
+       숨김 장식이라 루팅창에 안 보이고, 죽을 때 서버가 바닐라 마스크를 따로 넣는다 (KnoxVariantLoot.lua). */
+    item KnoxRoachRespirator
+    {
+        DisplayCategory = ZedDmg,
+        ItemType = base:clothing,
+        BodyLocation = base:zeddmg,
+        ClothingItem = Knox_RoachRespirator,
+        WorldRender = false,
+        hidden = true,
+    }
+
+    /* 로치 형광 조끼. 바닐라 Vest_HighViz 모델·마스크 그대로, 텍스처만 연두 형광(색상각 약 90도, KnoxVariants\RoachHighVisVest).
+       바닐라 조끼는 노랑(색상각 약 51도)이라 형광으로 안 보여서 좀비가 입은 모습만 바꾼다.
+       숨김 장식이라 루팅창에 안 보이고, 죽을 때 서버가 바닐라 노랑 조끼(Base.Vest_HighViz)를 넣는다.
+       그 조끼를 시체에서 꺼내면 이 장식도 빠진다 (KnoxVariantLoot.lua). */
+    item KnoxRoachVest
+    {
+        DisplayCategory = ZedDmg,
+        ItemType = base:clothing,
+        BodyLocation = base:zeddmg,
+        ClothingItem = Knox_RoachVest,
+        WorldRender = false,
+        hidden = true,
+    }
+}

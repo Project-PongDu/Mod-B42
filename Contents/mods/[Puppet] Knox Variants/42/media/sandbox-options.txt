@@ -1,0 +1,79 @@
+VERSION = 1,
+
+/**************************************************
+    KNOX VARIANTS (special infected)
+    All options sit on the vanilla "Zombie" page. client/KnoxFieldSpawnUI.lua moves them right
+    below "Random Sprinter Amount" (ZombieLore.SprinterPercentage) under one section title.
+    Weight_* are relative weights (any sum works; all 0 = every pick is a normal sprinter).
+    The spawn rate itself is the vanilla option, so its default (3%) is set in shared/KnoxFieldSpawnDefaults.lua.
+**************************************************/
+
+option KnoxVariants.NameTag = {
+    type = boolean, default = true,
+    page = Zombie, translation = KnoxVariants_NameTag,
+}
+
+option KnoxVariants.Weight_Sprinter = {
+    type = integer, min = 0, max = 1000, default = 0,
+    page = Zombie, translation = KnoxVariants_Weight_Sprinter,
+}
+
+option KnoxVariants.Weight_Banshee = {
+    type = integer, min = 0, max = 1000, default = 3,
+    page = Zombie, translation = KnoxVariants_Weight_Banshee,
+}
+
+option KnoxVariants.Weight_Brute = {
+    type = integer, min = 0, max = 1000, default = 5,
+    page = Zombie, translation = KnoxVariants_Weight_Brute,
+}
+
+option KnoxVariants.Weight_Roach = {
+    type = integer, min = 0, max = 1000, default = 3,
+    page = Zombie, translation = KnoxVariants_Weight_Roach,
+}
+
+option KnoxVariants.Weight_Tracer = {
+    type = integer, min = 0, max = 1000, default = 4,
+    page = Zombie, translation = KnoxVariants_Weight_Tracer,
+}
+
+option KnoxVariants.Weight_Slammer = {
+    type = integer, min = 0, max = 1000, default = 2,
+    page = Zombie, translation = KnoxVariants_Weight_Slammer,
+}
+
+option KnoxVariants.Weight_Rumbler = {
+    type = integer, min = 0, max = 1000, default = 1,
+    page = Zombie, translation = KnoxVariants_Weight_Rumbler,
+}
+
+option KnoxVariants.Health_Banshee = {
+    type = double, min = 0.50, max = 30, default = 3.00,
+    page = Zombie, translation = KnoxVariants_Health_Banshee,
+}
+
+option KnoxVariants.Health_Brute = {
+    type = double, min = 0.50, max = 30, default = 5.00,
+    page = Zombie, translation = KnoxVariants_Health_Brute,
+}
+
+option KnoxVariants.Health_Roach = {
+    type = double, min = 0.50, max = 30, default = 3.00,
+    page = Zombie, translation = KnoxVariants_Health_Roach,
+}
+
+option KnoxVariants.Health_Tracer = {
+    type = double, min = 0.50, max = 30, default = 3.00,
+    page = Zombie, translation = KnoxVariants_Health_Tracer,
+}
+
+option KnoxVariants.Health_Slammer = {
+    type = double, min = 0.50, max = 30, default = 5.00,
+    page = Zombie, translation = KnoxVariants_Health_Slammer,
+}
+
+option KnoxVariants.Health_Rumbler = {
+    type = double, min = 0.50, max = 10, default = 3.00,
+    page = Zombie, translation = KnoxVariants_Health_Rumbler,
+}

@@ -698,11 +698,6 @@ option PongDu.Delay_mutant_spawn = {
     page = PongDu_Debuff, translation = PongDu_Delay_mutant_spawn,
 }
 
-option PongDu.Mutant_NameTag = {
-    type = boolean, default = true,
-    page = PongDu_Debuff, translation = PongDu_Mutant_NameTag,
-}
-
 option PongDu.Mutant_Banshee = {
     type = boolean, default = true,
     page = PongDu_Debuff, translation = PongDu_Mutant_Banshee,
@@ -731,36 +726,6 @@ option PongDu.Mutant_Slammer = {
 option PongDu.Mutant_Rumbler = {
     type = boolean, default = false,
     page = PongDu_Debuff, translation = PongDu_Mutant_Rumbler,
-}
-
-option PongDu.Mutant_Health_Banshee = {
-    type = double, min = 0.50, max = 30, default = 3.00,
-    page = PongDu_Debuff, translation = PongDu_Mutant_Health_Banshee,
-}
-
-option PongDu.Mutant_Health_Brute = {
-    type = double, min = 0.50, max = 30, default = 5.00,
-    page = PongDu_Debuff, translation = PongDu_Mutant_Health_Brute,
-}
-
-option PongDu.Mutant_Health_Roach = {
-    type = double, min = 0.50, max = 30, default = 3.00,
-    page = PongDu_Debuff, translation = PongDu_Mutant_Health_Roach,
-}
-
-option PongDu.Mutant_Health_Tracer = {
-    type = double, min = 0.50, max = 30, default = 3.00,
-    page = PongDu_Debuff, translation = PongDu_Mutant_Health_Tracer,
-}
-
-option PongDu.Mutant_Health_Slammer = {
-    type = double, min = 0.50, max = 30, default = 5.00,
-    page = PongDu_Debuff, translation = PongDu_Mutant_Health_Slammer,
-}
-
-option PongDu.Mutant_Health_Rumbler = {
-    type = double, min = 0.50, max = 10, default = 3.00,
-    page = PongDu_Debuff, translation = PongDu_Mutant_Health_Rumbler,
 }
 
 option PongDu.Divider_RiseUp = {
