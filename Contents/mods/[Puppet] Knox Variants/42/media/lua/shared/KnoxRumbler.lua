@@ -104,6 +104,18 @@ R.LAUNCH_WAIT_MS  = 3000                   -- 명령이 좀비보다 먼저 온�
 -- ── 고름 장판 ──
 R.PUDDLE_R  = 2
 R.PUDDLE_MS = 30000
+-- 폭발 파편 (클라 연출만, 판정 없음). 그림 번호 = textures/KnoxVariants/RumblerGib_<번호>.png
+-- 1·2 팔, 3·4 다리, 5·6 살덩이, 7·8 겉가죽 붙은 살, 9 창자, 10 갈비 조각
+-- n 개수, tex 돌려 쓸 그림, size 크기 배율, min·max 거리(칸), h 포물선 정점(층), fly 비행 ms, stay 남는 ms, splat 착지 핏자국
+R.GIB_SETS = {
+    { name = "limb",  n = 8,  tex = { 1, 2, 3, 4 },            size = 1.0,  min = 2.0, max = 5.5, h = 0.45, fly = 800, stay = 20000, splat = 6 },
+    { name = "chunk", n = 12, tex = { 5, 6, 7, 8, 9, 10 },     size = 0.9,  min = 0.8, max = 4.5, h = 0.50, fly = 750, stay = 20000, splat = 4 },
+    { name = "bit",   n = 18, tex = { 5, 6, 7, 8 },            size = 0.35, min = 0.5, max = 5.0, h = 0.60, fly = 650, stay = 8000,  splat = 0 },
+}
+R.GIB_FADE_MS  = 1500    -- 사라질 때 흐려지는 시간
+R.GIB_MAX      = 160     -- 화면에 동시에 남는 조각 상한 (넘으면 오래된 것부터 뺀다)
+R.GIB_MIST_N   = 5       -- 터지는 순간 퍼지는 피안개 덩이 수
+R.GIB_MIST_MS  = 550
 
 -- ── 소리 (scripts/Knox_rumbler_sounds.txt) ──
 R.SND_ROLL   = "KnoxRumbler_Roll"

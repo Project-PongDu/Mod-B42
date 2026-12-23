@@ -196,7 +196,8 @@ end
 
 -- 바닐라 연소는 보관함 안 아이템을 전부 지운다. 태우기 전에 목록을 적어 두고, 보관함이 타 없어졌으면 바닥에 떨군다.
 -- 바닐라 dumpContentsInSquare 는 앞에서부터 지우면서 번호를 올려 한 개씩 건너뛰므로 쓰지 않는다.
-local function burnSquare(sq, ash)
+-- 재 타일(floors_burnt_01_1)은 깔지 않는다 (12-24 사용자 지시: 부식이라 태우기만 하고 탄 흔적 타일은 없이).
+local function burnSquare(sq)
     local boxes = {}
     local objs = sq:getObjects()
     for i = 0, objs:size() - 1 do
@@ -221,9 +222,6 @@ local function burnSquare(sq, ash)
             end
         end
     end
-    if ash and sq:isFree(false) and ZombRand(100) < 50 then
-        sq:transmitAddObjectToSquare(IsoObject.new(sq, "floors_burnt_01_1", ""), -1)
-    end
     return #boxes, n
 end
 
@@ -236,7 +234,7 @@ local function burnAround(cx, cy, cz)
             local d = math.sqrt(dx * dx + dy * dy)
             local sq = d <= r and cell:getGridSquare(ix + dx, iy + dy, cz) or nil
             if sq then
-                local ok, b, n = pcall(burnSquare, sq, d > R.PUDDLE_R)
+                local ok, b, n = pcall(burnSquare, sq)
                 if ok then
                     squares, boxes, items = squares + 1, boxes + b, items + n
                 else

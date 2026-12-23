@@ -776,6 +776,150 @@ local function puddleTick(tnow)
     end
 end
 
+-- ── 폭발 파편 (연출만) ─────────────────────────────────────────────────────────
+-- 터질 때 팔다리·살덩이·창자·뼛조각이 사방으로 튀고 피안개가 퍼진다 (12-24 사용자 지시: 판정 없이 연출만,
+-- 고깃덩어리가 터지는 느낌). 종류·개수·거리는 KnoxRumbler.lua R.GIB_SETS.
+-- 클라마다 따로 만든다(전송 없음, 위치는 클라마다 다르다). 월드 오브젝트가 아니라 UI 를 그리기 직전에
+-- 화면 좌표로 직접 그린다: 프레임마다 움직여도 청크 다시 그리기가 없고 조각은 맵·세이브에 안 남는다.
+-- 대신 깊이가 없어 캐릭터·벽 위에 그려진다 (안 보이는 칸에 있으면 안 그린다).
+local GIB_CHECK_MS = 250     -- 떨어진 조각의 밝기·시야를 다시 재는 간격
+local _gibs = {}
+local _mist = {}
+local _gibTex = {}
+local function gibTex(name)
+    local t = _gibTex[name]
+    if t == nil then
+        t = getTexture("media/textures/KnoxVariants/RumblerGib_" .. name .. ".png") or false
+        _gibTex[name] = t
+        if not t then print(LOG .. "gib texture missing name=" .. tostring(name)) end
+    end
+    return t or nil
+end
+
+local function spawnGibs(x, y, zf)
+    local tnow, cell = getTimestampMs(), getCell()
+    local ix, iy = math.floor(x), math.floor(y)
+    local made = 0
+    for _, set in ipairs(R.GIB_SETS) do
+        local base, kinds = ZombRand(360), #set.tex
+        local first = ZombRand(kinds)
+        for i = 1, set.n do
+            local a = math.rad(base + (i - 1) * 360 / set.n + ZombRand(31) - 15)
+            local ux, uy = math.cos(a), math.sin(a)
+            local d = set.min + ZombRand(1001) / 1000 * (set.max - set.min)
+            -- 벽·닫힌 문에 막히면 그 앞에 떨어진다
+            while d > 0.6 and LosUtil.lineClearCollide(ix, iy, zf, math.floor(x + ux * d), math.floor(y + uy * d), zf, false) do
+                d = d - 0.5
+            end
+            local sq = cell and cell:getGridSquare(math.floor(x + ux * d), math.floor(y + uy * d), zf)
+            if sq and sq:TreatAsSolidFloor() then
+                made = made + 1
+                _gibs[#_gibs + 1] = {
+                    x0 = x, y0 = y, z = zf, dx = ux * d, dy = uy * d, t0 = tnow,
+                    fly = set.fly * (0.7 + 0.5 * d / set.max),
+                    h = set.h * (0.6 + ZombRand(801) / 1000),
+                    tex = set.tex[(first + i) % kinds + 1], rot0 = math.rad(ZombRand(360)),
+                    spin = (ZombRand(2) == 0 and 1 or -1) * math.rad(360 + ZombRand(540)),
+                    size = set.size * (0.8 + ZombRand(401) / 1000), flip = ZombRand(2) == 0,
+                    stay = set.stay, splat = set.splat, chk = 0,
+                }
+            end
+        end
+    end
+    while #_gibs > R.GIB_MAX do table.remove(_gibs, 1) end
+    for i = 1, R.GIB_MIST_N do
+        local a = math.rad(ZombRand(360))
+        local d = i == 1 and 0 or 0.5 + ZombRand(701) / 1000
+        _mist[#_mist + 1] = { x0 = x, y0 = y, z = zf, dx = math.cos(a) * d, dy = math.sin(a) * d, t0 = tnow,
+            size = (i == 1 and 1.3 or 0.8) + ZombRand(301) / 1000, rot = math.rad(ZombRand(360)) }
+    end
+    print(LOG .. "gibs spawned n=" .. tostring(made) .. " total=" .. tostring(#_gibs) .. " mist=" .. tostring(#_mist)
+        .. " at " .. tostring(ix) .. "," .. tostring(iy) .. "," .. tostring(zf))
+end
+
+-- 가운데 (sx, sy), 반폭 half, 각도 a 의 네모를 그린다. squash = 회전 뒤 세로 누름, lv = 밝기, alpha = 불투명도
+local function drawQuad(rdr, tex, sx, sy, half, a, squash, flip, lv, alpha)
+    local ca, sa = math.cos(a) * half, math.sin(a) * half
+    local fx = flip and -1 or 1
+    local x1, y1 = sx + (-ca * fx + sa), sy + (-sa * fx - ca) * squash
+    local x2, y2 = sx + (ca * fx + sa), sy + (sa * fx - ca) * squash
+    local x3, y3 = sx + (ca * fx - sa), sy + (sa * fx + ca) * squash
+    local x4, y4 = sx + (-ca * fx - sa), sy + (-sa * fx + ca) * squash
+    local c8 = math.floor(lv * 255)
+    local col = math.floor(alpha * 255) * 16777216 + c8 * 65536 + c8 * 256 + c8   -- ABGR
+    if col >= 2147483648 then col = col - 4294967296 end
+    rdr:render(tex, x1, y1, x2, y2, x3, y3, x4, y4, col, col, col, col)
+end
+
+local function lightOf(sq)
+    return math.max(0.25, math.min(sq:getLightLevel(0), 1))
+end
+
+local function drawGibs()
+    if #_gibs == 0 and #_mist == 0 then return end
+    local tnow, cell, rdr = getTimestampMs(), getCell(), getRenderer()
+    if not cell then
+        _gibs, _mist = {}, {}
+        return
+    end
+    local ref = _gibs[1] or _mist[1]
+    -- 화면에서 한 칸 마름모의 폭 (확대 배율이 같으니 프레임마다 한 번만 잰다)
+    local tileW = 2 * math.abs(isoToScreenX(0, ref.x0 + 1, ref.y0, ref.z) - isoToScreenX(0, ref.x0, ref.y0, ref.z))
+    local fade = R.GIB_FADE_MS
+    for i = #_gibs, 1, -1 do
+        local g = _gibs[i]
+        local el = tnow - g.t0
+        if el > g.fly + g.stay then
+            table.remove(_gibs, i)
+        else
+            local t = math.min(el / g.fly, 1)
+            local px, py = g.x0 + g.dx * t, g.y0 + g.dy * t
+            if t < 1 or tnow - g.chk >= GIB_CHECK_MS then
+                g.chk = tnow
+                local sq = cell:getGridSquare(math.floor(px), math.floor(py), g.z)
+                g.see = sq ~= nil and sq:isCanSee(0)
+                if g.see then g.lv = lightOf(sq) end
+                if t >= 1 and not g.landed then
+                    g.landed = true
+                    if sq and g.splat > 0 then addBloodSplat(sq, g.splat) end
+                end
+            end
+            local tex = g.see and gibTex(g.tex)
+            if tex then
+                local pz = g.z + g.h * 4 * t * (1 - t)
+                local squash = t < 0.85 and 1 or (1 - 0.4 * math.min((t - 0.85) / 0.15, 1))   -- 바닥에 누우면 납작하게
+                local left = g.fly + g.stay - el
+                drawQuad(rdr, tex, isoToScreenX(0, px, py, pz), isoToScreenY(0, px, py, pz), 0.21 * tileW * g.size,
+                    g.rot0 + g.spin * t, squash, g.flip, g.lv, left < fade and left / fade or 1)
+            end
+        end
+    end
+    for i = #_mist, 1, -1 do
+        local m = _mist[i]
+        local t = (tnow - m.t0) / R.GIB_MIST_MS
+        if t >= 1 then
+            table.remove(_mist, i)
+        else
+            local e = 1 - (1 - t) * (1 - t)                 -- 처음에 확 퍼지고 느려진다
+            local px, py, pz = m.x0 + m.dx * e, m.y0 + m.dy * e, m.z + 0.2 + 0.12 * e
+            local sq = cell:getGridSquare(math.floor(px), math.floor(py), m.z)
+            local tex = sq and sq:isCanSee(0) and gibTex("Mist")
+            if tex then
+                drawQuad(rdr, tex, isoToScreenX(0, px, py, pz), isoToScreenY(0, px, py, pz), tileW * m.size * (0.25 + 0.6 * e),
+                    m.rot, 0.8, false, lightOf(sq), 1 - t)
+            end
+        end
+    end
+end
+
+Events.OnPreUIDraw.Add(function()
+    local ok, err = pcall(drawGibs)
+    if not ok then
+        print(LOG .. "gib draw failed, gibs dropped err=" .. tostring(err))
+        _gibs, _mist = {}, {}
+    end
+end)
+
 -- ── 폭발 연출 ─────────────────────────────────────────────────────────────────
 local function onBurst(args, zobj)
     local zid = tonumber(args["zid"])
@@ -805,6 +949,8 @@ local function onBurst(args, zobj)
     end
     local ok, err = pcall(puddle, x, y, zf)
     if not ok then print(LOG .. "puddle failed err=" .. tostring(err)) end
+    local okG, errG = pcall(spawnGibs, x, y, zf)
+    if not okG then print(LOG .. "gib spawn failed err=" .. tostring(errG)) end
     print(LOG .. "burst zid=" .. tostring(zid) .. " hidden=" .. tostring(z ~= nil) .. string.format(" at %.1f,%.1f,%d", x, y, zf))
 end
 
