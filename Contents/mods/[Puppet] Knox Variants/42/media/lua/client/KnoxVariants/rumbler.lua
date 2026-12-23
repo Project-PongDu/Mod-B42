@@ -452,9 +452,13 @@ local function onLaunch(args, zobj)
     _launch[keyOf(zid, zobj)] = { zid = zid, dx = dx, dy = dy, clip = clip, at = getTimestampMs() }
 end
 
+-- 재생 위치 변수는 지우지 않고 끝(0.999)에 둔다 (12-23 인게임).
+-- clearVariable 은 슬롯을 남긴 채 값만 0 으로 만든다 (AnimationVariableSource.clearVariable -> slot.clear).
+-- 그러면 사라지는 중(m_BlendOutTime)인 발사 트랙이 0초(도약 자세)로 되감기고, 루트모션도 끝->처음으로
+-- 거꾸로 계산돼 좌표가 뒤로 끌려간다: 착지 직후 몸이 떠올랐다가 떨어진 자리보다 뒤에서 나타났다.
 local function clearLaunch(z)
     z:setVariable(R.VAR_LAUNCH, "")
-    z:clearVariable(R.VAR_LAUNCH_T)
+    z:setVariable(R.VAR_LAUNCH_T, 0.999)
 end
 
 -- variants.lua updateRoach 가 모든 클라에서 매 프레임 부른다 (기어가기로 바꾼 뒤). 반환 true = 날아가는 중

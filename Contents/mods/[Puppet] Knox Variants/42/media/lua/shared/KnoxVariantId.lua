@@ -433,6 +433,34 @@ M.FIXED_SKIN = {
     tracer   = "Knox_TracerInk_M",      -- 탈옥수 전신 문신(치카노 블랙앤그레이, 바닐라 흰 눈을 살린 해골 얼굴). 1024px, M_ZedBody01_level1 기반, 알파 유지
 }
 
+-- 하반신이 없는 종류: 바닐라가 무작위로 감는 붕대(IsoZombie.addRandomVisualBandages, 몸 장식 bodyVisuals)
+-- 중 다리 쪽은 모델이 허공에 뜬다. 이름에 아래 낱말이 든 붕대만 뺀다 (상체 붕대는 둔다).
+M.NO_LOWER_BANDAGE = { roach = true }
+local LOWER_BANDAGE_WORDS = { "Groin", "UpperLeg", "LowerLeg", "Foot" }
+
+--- 다리 쪽 붕대 장식을 뺀다. 반환: 뺀 개수 (대상 종류가 아니면 0)
+function M.stripLowerBandages(zombie, kind)
+    if not zombie or not M.NO_LOWER_BANDAGE[kind] then return 0 end
+    local hv = zombie:getHumanVisual()
+    local list = hv and hv:getBodyVisuals()
+    if not list then return 0 end
+    local removed = 0
+    for i = list:size() - 1, 0, -1 do
+        local iv = list:get(i)
+        local name = iv and (tostring(iv:getItemType()) .. " " .. tostring(iv:getClothingItemName())) or ""
+        if string.find(name, "Bandage_", 1, true) then
+            for _, w in ipairs(LOWER_BANDAGE_WORDS) do
+                if string.find(name, w, 1, true) then
+                    list:remove(i)
+                    removed = removed + 1
+                    break
+                end
+            end
+        end
+    end
+    return removed
+end
+
 --- 고정 피부가 있는 종류면 넣는다. 반환: 바뀌었으면 true
 function M.applyFixedSkin(zombie, kind)
     local name = M.FIXED_SKIN[kind]
@@ -700,6 +728,8 @@ if not isClient() then
                 .. " recorded=" .. tostring(M.recordedPidOf(z)) .. " zid=" .. tostring(z:getOnlineID()))
         end
         local kind = M.kindOf(z)
+        local nb = M.stripLowerBandages(z, kind)
+        if nb > 0 then M.log("lower bandages removed on death kind=" .. tostring(kind) .. " n=" .. tostring(nb)) end
         if not kind or not M.FIXED_SKIN[kind] then return end
         if M.applyFixedSkin(z, kind) then
             M.log("fixed skin set on death kind=" .. kind .. " skin=" .. tostring(z:getHumanVisual():getSkinTexture()))

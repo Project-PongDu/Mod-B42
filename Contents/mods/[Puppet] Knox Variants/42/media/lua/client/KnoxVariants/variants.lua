@@ -3146,6 +3146,14 @@ end
 
 local function updateRoach(zombie)
     blockForeignCrawl(zombie)
+    -- 다리 쪽 무작위 붕대 제거 (하반신이 없어 허공에 뜬다). 옷을 입은 뒤 한 번
+    local rmd = zombie:getModData()
+    if not rmd["KVBandageStripped"] and zombie:isPersistentOutfitInit() then
+        rmd["KVBandageStripped"] = true
+        local nb = KnoxVariantId.stripLowerBandages(zombie, "roach")
+        if nb > 0 then zombie:resetModelNextFrame() end
+        print("[KVVariant] roach lower bandages removed=" .. tostring(nb) .. " zid=" .. tostring(zombie:getOnlineID()))
+    end
     if not zombie:isCrawling() then
         zombie:toggleCrawling()
     end
