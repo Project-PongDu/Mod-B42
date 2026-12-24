@@ -791,6 +791,8 @@ local GIB_CHECK_MS = 250     -- 떨어진 조각의 밝기·시야를 다시 재
 local _gibs = {}
 local _mist = {}
 local _gibTex = {}
+-- 그림은 처음 요청할 때 백그라운드에서 읽힌다. 다 읽히기 전에 그리면 엔진이 빨강·흰색 체크무늬(오류 그림)를 대신 그린다
+-- (12-24 인게임: 첫 폭발만 체크무늬). 그래서 게임 시작 때 미리 요청해 두고(preloadGibTex), 준비 안 된 그림은 그리지 않는다.
 local function gibTex(name)
     local t = _gibTex[name]
     if t == nil then
@@ -798,8 +800,25 @@ local function gibTex(name)
         _gibTex[name] = t
         if not t then print(LOG .. "gib texture missing name=" .. tostring(name)) end
     end
-    return t or nil
+    if not t then return nil end
+    local ready = t.isReady
+    if ready and not ready(t) then return nil end
+    return t
 end
+
+local function preloadGibTex()
+    local n, ready = 0, 0
+    local names = { "Mist" }
+    for _, set in ipairs(R.GIB_SETS) do
+        for _, id in ipairs(set.tex) do names[#names + 1] = id end
+    end
+    for _, name in ipairs(names) do
+        if _gibTex[name] == nil then n = n + 1 end
+        if gibTex(name) then ready = ready + 1 end
+    end
+    print(LOG .. "gib textures preload requested=" .. tostring(n) .. " readyNow=" .. tostring(ready))
+end
+Events.OnGameStart.Add(preloadGibTex)
 
 local function spawnGibs(x, y, zf)
     local tnow, cell = getTimestampMs(), getCell()
