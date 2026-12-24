@@ -1,0 +1,13 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<clothingItem>
+	<m_MaleModel>skinned\clothes\Knox_CultistHoodMask_M</m_MaleModel>
+	<m_FemaleModel>skinned\clothes\Knox_CultistHoodMask_F</m_FemaleModel>
+	<m_GUID>eceeff71-5854-5661-91e2-ab8fd570a1d9</m_GUID>
+	<m_Static>false</m_Static>
+	<m_AllowRandomHue>false</m_AllowRandomHue>
+	<m_AllowRandomTint>false</m_AllowRandomTint>
+	<m_AttachBone></m_AttachBone>
+	<m_HatCategory>nohairnobeard</m_HatCategory>
+	<m_MasksFolder>none</m_MasksFolder>
+	<textureChoices>KnoxVariants\CultistHoodMask</textureChoices>
+</clothingItem>

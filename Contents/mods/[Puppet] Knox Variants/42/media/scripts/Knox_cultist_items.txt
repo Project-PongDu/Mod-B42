@@ -1,0 +1,108 @@
+module KnoxVariants
+{
+    imports
+    {
+        Base
+    }
+
+    /* 컬티스트(역병의사) 외형. 아웃핏 KnoxVariant_09 에 들어간다.
+       모자·후드 마스크·케이프·코트는 플레이어도 입는 일반 아이템이다. ChanceToFall 이 없어 맞거나 밀쳐도 안 떨어진다.
+       셔츠·바지·장갑·부츠는 바닐라(Shirt_Priest, Trousers_Suit, Gloves_FingerlessLeatherGloves_Black, Shoes_CowboyBoots_Black). */
+    item KnoxCultistHat
+    {
+        DisplayCategory = Clothing,
+        ItemType = base:clothing,
+        Icon = KnoxCultistHat,
+        BloodLocation = Head,
+        BodyLocation = base:hat,
+        ClothingItem = Knox_CultistHat,
+        Weight = 0.5,
+        CanHaveHoles = false,
+        Insulation = 0.35,
+        ScratchDefense = 10,
+        WaterResistance = 0.4,
+        WindResistance = 0.25,
+    }
+
+    /* 후드와 부리 마스크를 합친 한 아이템. 눈을 가리는 자리(maskeyes)라 안경과는 같이 못 쓰고, 모자와는 같이 쓴다. */
+    item KnoxCultistHoodMask
+    {
+        DisplayCategory = Clothing,
+        ItemType = base:clothing,
+        Icon = KnoxCultistHoodMask,
+        BloodLocation = FullHelmet;Neck,
+        BodyLocation = base:maskeyes,
+        ClothingItem = Knox_CultistHoodMask,
+        Weight = 0.8,
+        CanHaveHoles = false,
+        BiteDefense = 15,
+        ScratchDefense = 35,
+        Insulation = 0.7,
+        WaterResistance = 0.5,
+        WindResistance = 0.8,
+        Tags = base:isdisguise,
+    }
+
+    /* 어깨 케이프. 목도리 자리(scarf)라 코트 위에 겹쳐 입는다. */
+    item KnoxCultistCape
+    {
+        DisplayCategory = Clothing,
+        ItemType = base:clothing,
+        Icon = KnoxCultistCape,
+        BloodLocation = UpperBody;Neck,
+        BodyLocation = base:scarf,
+        ClothingItem = Knox_CultistCape,
+        Weight = 1.0,
+        FabricType = Leather,
+        BiteDefense = 5,
+        ScratchDefense = 15,
+        Insulation = 0.25,
+        WaterResistance = 0.45,
+        WindResistance = 0.35,
+        Tags = base:ripclothingleather,
+    }
+
+    /* 롱코트. 바닐라 JacketLong_Black(물림 20, 긁힘 40, 보온 0.65, 방수 0.45, 방풍 0.35)보다 조금 좋게. 무게·속도는 같다. */
+    item KnoxCultistCoat
+    {
+        DisplayCategory = Clothing,
+        ItemType = base:clothing,
+        Icon = KnoxCultistCoat,
+        BloodLocation = LongJacket,
+        BodyLocation = base:jacketsuit,
+        ClothingItem = Knox_CultistCoat,
+        Weight = 2.0,
+        BiteDefense = 25,
+        CombatSpeedModifier = 0.97,
+        FabricType = Leather,
+        Insulation = 0.7,
+        NeckProtectionModifier = 0.5,
+        RunSpeedModifier = 0.93,
+        ScratchDefense = 50,
+        WaterResistance = 0.55,
+        WindResistance = 0.45,
+        WorldStaticModel = JacketLong_Ground,
+        Tags = base:ripclothingleather,
+    }
+
+    /* 눈이 파이고 피눈물이 흐르는 얼굴 덧칠. 남녀 얼굴 위치가 달라 한 장씩이다. 숨김 아이템이라 루팅창에 안 보이고 시체에 남는다. */
+    item KnoxCultistEyes_M
+    {
+        DisplayCategory = ZedDmg,
+        ItemType = base:clothing,
+        BodyLocation = base:zeddmg,
+        ClothingItem = Knox_CultistEyes_M,
+        WorldRender = false,
+        hidden = true,
+    }
+
+    item KnoxCultistEyes_F
+    {
+        DisplayCategory = ZedDmg,
+        ItemType = base:clothing,
+        BodyLocation = base:zeddmg,
+        ClothingItem = Knox_CultistEyes_F,
+        WorldRender = false,
+        hidden = true,
+    }
+}

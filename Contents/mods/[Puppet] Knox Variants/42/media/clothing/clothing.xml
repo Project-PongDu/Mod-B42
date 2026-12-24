@@ -238,6 +238,42 @@
 		</m_items>
 	</m_FemaleOutfits>
 	<m_FemaleOutfits>
+		<m_Name>KnoxVariant_09</m_Name>
+		<m_Guid>79d206bf-df30-5f3a-bf07-0730346c5fc6</m_Guid>
+		<m_Top>false</m_Top>
+		<m_Pants>false</m_Pants>
+		<m_AllowPantsHue>false</m_AllowPantsHue>
+		<m_AllowTopTint>false</m_AllowTopTint>
+		<m_AllowTShirtDecal>false</m_AllowTShirtDecal>
+		<m_items>
+			<itemGUID>5772bb7c-ffe2-5fb3-95ea-3c1f3946f14c</itemGUID>
+		</m_items>
+		<m_items>
+			<itemGUID>eceeff71-5854-5661-91e2-ab8fd570a1d9</itemGUID>
+		</m_items>
+		<m_items>
+			<itemGUID>d006ae96-1b4f-50a6-8ed2-01c7bd9ad511</itemGUID>
+		</m_items>
+		<m_items>
+			<itemGUID>22cf3dec-2614-4ff3-ad37-6d25756da612</itemGUID>
+		</m_items>
+		<m_items>
+			<itemGUID>52acd769-424a-4cbb-b02a-441cb723b747</itemGUID>
+		</m_items>
+		<m_items>
+			<itemGUID>baec3522-a05d-4b62-ac11-24898d50f5f5</itemGUID>
+		</m_items>
+		<m_items>
+			<itemGUID>d1da54cc-ee8a-4094-89f0-004f09d41523</itemGUID>
+		</m_items>
+		<m_items>
+			<itemGUID>6d27fec4-88b1-5ac3-88ab-2e0d4cd440d4</itemGUID>
+		</m_items>
+		<m_items>
+			<itemGUID>be2acfa5-d234-505c-b668-f88b4eaf763e</itemGUID>
+		</m_items>
+	</m_FemaleOutfits>
+	<m_FemaleOutfits>
 		<m_Name>KnoxVariant_R01</m_Name>
 		<m_Guid>cb8888f7-b260-52b8-ab87-e8c6d612bc49</m_Guid>
 		<m_Top>false</m_Top>
@@ -613,6 +649,42 @@
 		<m_AllowTShirtDecal>false</m_AllowTShirtDecal>
 		<m_items>
 			<itemGUID>be39d1c2-a029-51db-9d2a-bed2062ea383</itemGUID>
+		</m_items>
+	</m_MaleOutfits>
+	<m_MaleOutfits>
+		<m_Name>KnoxVariant_09</m_Name>
+		<m_Guid>162ef889-6f77-5b34-ba4f-ddd4f95add83</m_Guid>
+		<m_Top>false</m_Top>
+		<m_Pants>false</m_Pants>
+		<m_AllowPantsHue>false</m_AllowPantsHue>
+		<m_AllowTopTint>false</m_AllowTopTint>
+		<m_AllowTShirtDecal>false</m_AllowTShirtDecal>
+		<m_items>
+			<itemGUID>de56078d-46ab-584f-ad00-02c09b6a8d8c</itemGUID>
+		</m_items>
+		<m_items>
+			<itemGUID>eceeff71-5854-5661-91e2-ab8fd570a1d9</itemGUID>
+		</m_items>
+		<m_items>
+			<itemGUID>d006ae96-1b4f-50a6-8ed2-01c7bd9ad511</itemGUID>
+		</m_items>
+		<m_items>
+			<itemGUID>22cf3dec-2614-4ff3-ad37-6d25756da612</itemGUID>
+		</m_items>
+		<m_items>
+			<itemGUID>52acd769-424a-4cbb-b02a-441cb723b747</itemGUID>
+		</m_items>
+		<m_items>
+			<itemGUID>baec3522-a05d-4b62-ac11-24898d50f5f5</itemGUID>
+		</m_items>
+		<m_items>
+			<itemGUID>d1da54cc-ee8a-4094-89f0-004f09d41523</itemGUID>
+		</m_items>
+		<m_items>
+			<itemGUID>6d27fec4-88b1-5ac3-88ab-2e0d4cd440d4</itemGUID>
+		</m_items>
+		<m_items>
+			<itemGUID>be2acfa5-d234-505c-b668-f88b4eaf763e</itemGUID>
 		</m_items>
 	</m_MaleOutfits>
 	<m_MaleOutfits>

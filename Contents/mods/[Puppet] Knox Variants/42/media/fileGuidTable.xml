@@ -224,4 +224,44 @@
 		<path>media/clothing/clothingItems/Bag_SheetSlingBag.xml</path>
 		<guid>fe40a259-aee3-4cf7-a3ca-3f7d19d3f5c7</guid>
 	</files>
+	<files>
+		<path>media/clothing/clothingItems/Knox_CultistHat.xml</path>
+		<guid>d006ae96-1b4f-50a6-8ed2-01c7bd9ad511</guid>
+	</files>
+	<files>
+		<path>media/clothing/clothingItems/Knox_CultistHoodMask.xml</path>
+		<guid>eceeff71-5854-5661-91e2-ab8fd570a1d9</guid>
+	</files>
+	<files>
+		<path>media/clothing/clothingItems/Knox_CultistCape.xml</path>
+		<guid>be2acfa5-d234-505c-b668-f88b4eaf763e</guid>
+	</files>
+	<files>
+		<path>media/clothing/clothingItems/Knox_CultistCoat.xml</path>
+		<guid>6d27fec4-88b1-5ac3-88ab-2e0d4cd440d4</guid>
+	</files>
+	<files>
+		<path>media/clothing/clothingItems/Knox_CultistEyes_M.xml</path>
+		<guid>de56078d-46ab-584f-ad00-02c09b6a8d8c</guid>
+	</files>
+	<files>
+		<path>media/clothing/clothingItems/Knox_CultistEyes_F.xml</path>
+		<guid>5772bb7c-ffe2-5fb3-95ea-3c1f3946f14c</guid>
+	</files>
+	<files>
+		<path>media/clothing/clothingItems/Shirt_Priest.xml</path>
+		<guid>22cf3dec-2614-4ff3-ad37-6d25756da612</guid>
+	</files>
+	<files>
+		<path>media/clothing/clothingItems/Trousers_Suit.xml</path>
+		<guid>52acd769-424a-4cbb-b02a-441cb723b747</guid>
+	</files>
+	<files>
+		<path>media/clothing/clothingItems/Gloves_FingerlessLeatherGloves_Black.xml</path>
+		<guid>baec3522-a05d-4b62-ac11-24898d50f5f5</guid>
+	</files>
+	<files>
+		<path>media/clothing/clothingItems/Shoes_CowboyBoots_Black.xml</path>
+		<guid>d1da54cc-ee8a-4094-89f0-004f09d41523</guid>
+	</files>
 </fileGuidTable>
