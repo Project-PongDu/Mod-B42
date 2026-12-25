@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 컬티스트 쥐 빠른 달리기 (벽 따라가기). 조건 KnoxRatDash(BOOL): 서버가 회수(retrieve)·돌진(dash) 중인 쥐에 세우고
+     RatDash 방송으로 각 클라 사본에도 세운다 (shared/KnoxCultist.lua). 조건 수가 run 노드보다 많아 먼저 골라진다.
+     m_SpeedScale 이 곧 이동 속도 배율이다 (루트모션). 바닐라 run 은 이 상태에서 1.00. -->
+<animNode>
+	<m_Name>dash</m_Name>
+	<m_AnimName>Rat_Run</m_AnimName>
+	<m_BlendTime>0.10</m_BlendTime>
+	<m_SpeedScale>2.50</m_SpeedScale>
+	<m_SyncTrackingEnabled>false</m_SyncTrackingEnabled>
+	<m_ConditionPriority>10</m_ConditionPriority>
+	<m_Conditions x_name="9def583e-5495-546d-b075-547efd7cadca">
+		<m_Name>bMoving</m_Name>
+		<m_Type>BOOL</m_Type>
+		<m_Value>true</m_Value>
+	</m_Conditions>
+	<m_Conditions x_name="c8c424d3-a9b4-5a62-a5b7-208af34fbb55">
+		<m_Name>animalRunning</m_Name>
+		<m_Type>BOOL</m_Type>
+		<m_Value>true</m_Value>
+	</m_Conditions>
+	<m_Conditions x_name="165669c3-e253-510e-85d9-1702bd231f31">
+		<m_Name>KnoxRatDash</m_Name>
+		<m_Type>BOOL</m_Type>
+		<m_Value>true</m_Value>
+	</m_Conditions>
+</animNode>
