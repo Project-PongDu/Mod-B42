@@ -10,7 +10,8 @@
 ---   Ground     땅 짚기 2.70초 (랫스웜 동작)
 ---
 --- [쥐 모형] 숨김 의류 KnoxVariants.KnoxCultistRats (models_X/Skinned/Clothes/Knox_CultistRats.x).
----   쥐 6마리를 1/1000 크기로 만들어 빈 뼈 Bip01_Prop1·Bip01_Prop2·Bip01_BackPack 에 2마리씩 실었다.
+---   쥐 11마리를 1/1000 크기로 만들어 빈 뼈 Bip01_Prop1 에 1마리, Bip01_Prop2·Bip01_BackPack 에 5마리씩 실었다.
+---   기도 2초 동안 14번(1마리 5번, 5마리 9번) 내려와 모두 50마리다.
 ---   PrayLoop 만 그 뼈들의 크기 키를 1000 으로 올린다 -> 그 클립이 재생될 때만 쥐가 보인다.
 ---   다른 모든 클립은 뼈 크기가 1 이라 쥐가 점으로 줄어 안 보인다.
 ---
