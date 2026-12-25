@@ -143,6 +143,7 @@ local function corpseItem(sq)
     if _corpseItem then return _corpseItem end
     local a = IsoAnimal.new(getCell(), sq:getX(), sq:getY(), sq:getZ(), P.TYPE, P.BREED)
     a:setDir(IsoDirections.S)
+    a:getData():setSizeForced(P.CORPSE_SIZE)   -- 유전자로 뽑힌 크기는 그림 쥐보다 작다
     a:setHealth(0)
     local body = IsoDeadBody.new(a, true, false)
     _corpseItem = body:getItem()
