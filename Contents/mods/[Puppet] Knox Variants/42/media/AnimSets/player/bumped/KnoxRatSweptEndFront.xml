@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 컬티스트의 쥐에 맞은 플레이어 (bumped). client/KnoxVariants/cultist_throw.lua 가 KnoxRatThrow(STRING)로 고르고 KnoxRatSweptEndFrontT(0~1)로 재생 위치를 정한다.
+     몸이 옮겨지는 것도 그 파일이 한다(클립에 루트모션 없음). 재생 위치를 Lua 가 정하므로 이벤트는 여기 두지 않는다.
+     bumped 는 BumpFallAnimFinished 로, knockeddown 은 마지막 클립이 끝(1)에 닿을 때의 ActiveAnimFinishing 으로 일어난다. 두 폴더를 같이 바꿀 것. -->
+<animNode>
+	<m_Name>KnoxRatSweptEndFront</m_Name>
+	<m_AnimName>Bob_KnoxRatSweptEndFront</m_AnimName>
+	<m_ConditionPriority>20</m_ConditionPriority>
+	<m_useDeferredMovement>false</m_useDeferredMovement>
+	<m_Looped>false</m_Looped>
+	<m_BlendTime>0.06</m_BlendTime>
+	<m_SyncTrackingEnabled>false</m_SyncTrackingEnabled>
+	<m_TrackTimeToVariable>KnoxRatSweptEndFrontT</m_TrackTimeToVariable>
+	<m_Conditions>
+		<m_Name>BumpFall</m_Name>
+		<m_Type>BOOL</m_Type>
+		<m_Value>true</m_Value>
+	</m_Conditions>
+	<m_Conditions>
+		<m_Name>KnoxRatThrow</m_Name>
+		<m_Type>STRING</m_Type>
+		<m_Value>SweptEndFront</m_Value>
+	</m_Conditions>
+</animNode>

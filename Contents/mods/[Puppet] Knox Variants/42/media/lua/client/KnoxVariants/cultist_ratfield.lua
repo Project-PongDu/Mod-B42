@@ -5,6 +5,7 @@
 --   빨강 = -T      T = 기도 반복(PrayLoop) 시작 뒤 초. 0.26~1.96초에 쥐가 한 마리씩 풀려 나선으로 퍼지고, 그 뒤 컬티스트 둘레를 돈다
 --   초록 = -S      S = 랫스웜 시작 뒤 초. 0~1.5초 회수(달려와 뛰어오름), 2.03~2.70초에 손끝에서 나와 10칸 돌진하고 끝에서 솟구쳤다 땅속으로 박힌다(4.4초까지). 아니면 1
 --                  배니시는 S 에 더하는 수로 구분한다: 100 + 콜랩스 시작 뒤 초 / 200 + 라이즈 시작 뒤 초
+--                  랫 스파우트는 300 + 시작 뒤 초. 이때 빨강 = -밀어낼 거리(모델 길이 단위), 파랑 = 미는 방향. 장판과 따로 그린다
 --                  라이즈부터는 T = 1000 + 라이즈 시작 뒤 초로 넘기고 그 뒤로도 계속 흘린다 (쥐탑에서 뛰어내린 각에 궤도를 맞춘다)
 --   파랑 = 방향/pi  랫스웜에서 컬티스트가 보는 방향. 모델 좌표 (x, z) = 타일 (x, -y) / 1.5
 -- 색 값은 엔진이 1 보다 큰 값만 자르므로(ImmutableColor) 음수로 넘긴다.
@@ -14,6 +15,7 @@
 --        vanish = 쥐가 눕는 몸을 덮고 같이 땅속으로 사라진 뒤, 목적지(opts.dest, 없으면 제자리)에서 쥐탑을 쌓았다가 흩어져 다시 장판이 된다
 --   F.setDest(z, dest)      : 배니시 목적지를 고친다 / F.has(z) : 이 클라에 장판이 깔려 있는지 (회수·돌진이 시작되면 false)
 --   F.keep(z)               : 장판이 켜져 있다는 서버 알림. 이 클라에 없으면(나중에 다가온 경우) 이미 도는 상태로 만든다
+--   F.spout(args)           : (x, y, z) 발밑에서 쥐 80마리가 솟아 (dx, dy) 쪽으로 넘어간다. 장판이 없어도 된다
 --   F.stop(z)               : 그 컬티스트의 장판을 끈다
 --   우클릭 메뉴 "[KV Test] Rat field" : 컬티스트 없이 내 발밑에 장판만 띄워 본다 (디버그 모드 또는 디버그 메뉴 권한)
 require "KnoxClock"
@@ -35,6 +37,9 @@ local KEEP_S      = 15       -- 서버의 장판 알림(4초마다)이 이만큼
 local LOST_MS     = 3000     -- 칸을 이만큼 못 얻으면 언로드로 본다 (순간이동 직후 잠깐 비는 것은 봐준다)
 
 local _fields = {}   -- [키] = { z = 좀비 | nil, x, y, h, t0, s0, ang }
+local SPOUT_END_S = 2.0      -- 마지막 쥐가 땅속으로 사라지는 때는 약 1.8초
+local SPOUT_PUSH  = 2.0      -- 밀어낼 거리 3칸 / 1.5. 셰이더 geyAx 의 LAND 와 짝이다
+local _spouts = {}   -- 배열: { x, y, h, t0, ang }
 local _item = nil
 local _itemFailed = false
 local _warned3d = false
@@ -108,6 +113,12 @@ function F.collapse(k, dx, dy, dest)
     return true
 end
 
+function F.spout(a)
+    local x, y, h, dx, dy = tonumber(a.x), tonumber(a.y), tonumber(a.z), tonumber(a.dx), tonumber(a.dy)
+    _spouts[#_spouts + 1] = { x = x, y = y, h = h, t0 = KnoxClock.now(), ang = angleOf(dx, dy) }
+    print(LOG .. string.format("spout x=%.2f y=%.2f z=%d dx=%.2f dy=%.2f", x, y, h, dx, dy))
+end
+
 function F.stop(z)
     drop(keyOf(z), "stop")
 end
@@ -161,8 +172,31 @@ function F.onPlay(z, seq, opts)
     end
 end
 
+-- 쥐기둥: 장판과 같은 메시를 솟는 자리에 한 번 더 그린다
+local function renderSpouts(now)
+    if #_spouts == 0 then return end
+    local item = getCore():isOption3DGroundItem() and getItem()
+    local keep = {}
+    for i = 1, #_spouts do
+        local e = _spouts[i]
+        local g = (now - e.t0) / 1000
+        if g < SPOUT_END_S then
+            keep[#keep + 1] = e
+            local sq = getCell():getGridSquare(math.floor(e.x), math.floor(e.y), e.h)
+            if item and sq then
+                item:setColorRed(-SPOUT_PUSH)
+                item:setColorGreen(-(300 + g))
+                item:setColorBlue(e.ang / math.pi)
+                Render3DItem(item, sq, e.x, e.y, e.h, 0)
+            end
+        end
+    end
+    _spouts = keep
+end
+
 local function render()
     local now = KnoxClock.now()
+    renderSpouts(now)
     -- 콜랩스가 끝난 장판: 목적지에서 라이즈로 잇는다 (도는 표를 고치므로 그리기 전에 따로 한다)
     local ended = nil
     for k, f in pairs(_fields) do
@@ -275,6 +309,9 @@ local function onTestField(playerObj, mode)
         if not _fields[TEST_KEY] then F.release(TEST_KEY, nil, x, y, h, -60000) end
         local v = playerObj:getForwardDirection()
         F.collapse(TEST_KEY, v:getX(), v:getY(), nil)
+    elseif mode == "spout" then
+        local v = playerObj:getForwardDirection()
+        F.spout({ x = x, y = y, z = math.floor(h), dx = v:getX(), dy = v:getY() })
     elseif mode == "off" then
         drop(TEST_KEY, "test off")
     end
@@ -298,6 +335,7 @@ local function onFillMenu(player, context, worldobjects, test)
     sub:addOption("At my feet: release (rats pour out, then circle)", playerObj, onTestField, "release")
     sub:addOption("At my feet: rat swarm (gather, then dash where I face)", playerObj, onTestField, "swarm")
     sub:addOption("At my feet: vanish (collapse, then rat tower and rise)", playerObj, onTestField, "vanish")
+    sub:addOption("At my feet: rat spout (toward where I face, no throw)", playerObj, onTestField, "spout")
     sub:addOption("Remove test field", playerObj, onTestField, "off")
 end
 Events.OnFillWorldObjectContextMenu.Add(onFillMenu)

@@ -1,20 +1,25 @@
--- KnoxCultistServer: 컬티스트 스킬 발동과 랫스웜 피해 (MP 서버 + SP). 규칙·수치는 shared/KnoxCultist.lua 머리 주석.
+-- KnoxCultistServer: 컬티스트 스킬 발동과 명중 판정 (MP 서버 + SP). 규칙·수치는 shared/KnoxCultist.lua 머리 주석.
 --
 -- 흐름:
 --   scan   2초마다 좀비 목록에서 컬티스트를 찾아 기록(rec)을 만든다
 --   think  0.3초마다 컬티스트별 판단:
+--            3칸 안에 사람            -> 랫 스파우트 (장판이 없어도, 기도보다 먼저)
 --            경계 + 장판 없음        -> 릴리즈
 --            장판 있음 + 표적 거리    -> 배니시(가깝거나 멀 때) / 랫스웜
 --            경계 풀림 + 장판 있음    -> 리콜
 --   소유 클라가 동작을 시작하지 못하면 Rejected 로 알려 오고, 서버는 그 스킬을 되돌린다 (S.rejected)
---   클라에 보내는 명령: Play { zid, seq, dx, dy, x2, y2, z2, dx2, dy2 } / VanishDest / Field(장판 유지 알림) / FieldOff / Bitten
--- 쥐는 클라 화면 연출이라 서버에는 없다. 돌진 피해는 셰이더와 같은 시간·속도 식으로 파도가 있는 구간을 계산해 준다.
+--   클라에 보내는 명령: Play { zid, seq, dx, dy, x2, y2, z2, dx2, dy2 } / VanishDest / Field(장판 유지 알림) / FieldOff
+--                        Spout { x, y, z, dx, dy }(쥐기둥이 솟는 자리) / Throw { pid, kind, side, dx, dy, along, lim }(맞은 플레이어를 날린다)
+-- 쥐는 클라 화면 연출이라 서버에는 없다. 돌진 명중은 셰이더와 같은 시간·속도 식으로 파도가 있는 구간을 계산해 정한다.
+-- 맞은 사람이 받는 피해는 아직 없다 (hurt 함수, 피해 모델 미정).
 if isClient() then return end
 
 require "KnoxClock"
 require "KnoxVariantId"
 require "KnoxCultist"
+require "KnoxCultistThrow"
 local C = KnoxCultist
+local THROW = KnoxCultistThrow
 
 local S = {}
 KnoxCultistServer = S
@@ -30,6 +35,7 @@ local IMMUNE_PAD_MS = 700    -- 같은 이유로 서버 무적을 더 유지하�
 local HEARD_MS      = 3500   -- 소유 클라가 알린 "소리에 끌림" 이 유효한 시간
 
 local _cult = {}    -- [IsoZombie] = rec
+local _thrown = {}  -- [플레이어 온라인 ID] = 날아갔다 일어날 때까지의 시각. 그동안 다시 맞지 않는다
 
 local function now() return KnoxClock.now() end
 
@@ -96,7 +102,7 @@ end
 
 -- ── 컬티스트 기록 ───────────────────────────────────────────────────────────
 local function newRec(z, t)
-    local rec = { z = z, field = false, nextThink = t, busyUntil = 0, nextRelease = 0, nextSwarm = 0, nextVanish = 0,
+    local rec = { z = z, field = false, nextThink = t, busyUntil = 0, nextRelease = 0, nextSwarm = 0, nextVanish = 0, nextSpout = 0,
         heardUntil = 0, immuneUntil = 0, seenAt = t }
     _cult[z] = rec
     log("cultist tracked zid=" .. tostring(z:getOnlineID()) .. " at " .. tostring(math.floor(z:getX())) .. ","
@@ -143,7 +149,7 @@ local function startSwarm(rec, target, t, why)
     rec.busyUntil = t + C.seqMs("swarm") + BUSY_PAD_MS
     rec.nextSwarm = rec.busyUntil + C.SWARM_COOLDOWN_MS
     rec.nextRelease = rec.busyUntil + C.RELEASE_AFTER_SWARM_MS
-    rec.dash = { t0 = t, x = z:getX(), y = z:getY(), z = math.floor(z:getZ()), dx = dx, dy = dy, nextHit = {}, hits = 0,
+    rec.dash = { t0 = t, x = z:getX(), y = z:getY(), z = math.floor(z:getZ()), dx = dx, dy = dy, hits = 0,
         gnawed = {}, nextGnaw = 0, broke = 0 }
     local a = argsFor(z)
     a.seq, a.dx, a.dy = "swarm", dx, dy
@@ -153,35 +159,108 @@ local function startSwarm(rec, target, t, why)
         .. " state=" .. stateOf(z))
 end
 
--- ── 랫스웜 피해 ─────────────────────────────────────────────────────────────
+-- ── 맞은 플레이어 ───────────────────────────────────────────────────────────
+local function isThrown(p, t)
+    return t < (_thrown[p:getOnlineID()] or 0)
+end
+
+--- 스킬에 맞을 수 있는 플레이어인지 (같은 층, 차 밖, 날아가는 중 아님)
+local function hittable(p, h, t)
+    return C.validPlayer(p) and math.floor(p:getZ()) == h and p:getVehicle() == nil and not isThrown(p, t)
+end
+
+--- 맞은 사람이 받는 피해. kind = "spout" | "swept". 피해 모델이 정해지면 여기에 넣는다 (한 번 맞을 때 한 번 불린다)
+local function hurt(rec, p, kind)
+    log("hit kind=" .. kind .. " player=" .. tostring(p:getUsername()) .. " zid=" .. tostring(rec.z:getOnlineID()) .. " damage=none(undecided)")
+end
+
+--- 플레이어를 날린다. (dx, dy) = 날아가는 방향, along = 컬티스트까지 거리(랫스웜), front = 엎드려 떨어지는지
+local function throwPlayer(rec, p, kind, front, dx, dy, along, t)
+    local side = front and "Front" or "Back"
+    local full = THROW.reach(kind, along)
+    local lim, block = THROW.limit(p:getX(), p:getY(), p:getZ(), dx, dy, full)
+    local pl = THROW.plan(kind, side, along, lim)
+    _thrown[p:getOnlineID()] = t + (pl.total + THROW.GETUP_S) * 1000
+    local a = { pid = p:getOnlineID(), kind = kind, side = side, dx = dx, dy = dy, along = along, lim = lim }
+    if not MP then a.pobj = p end
+    send("Throw", a)
+    hurt(rec, p, kind)
+    log("throw kind=" .. kind .. " side=" .. side .. " player=" .. tostring(p:getUsername())
+        .. string.format(" along=%.1f dist=%.2f/%.2f secs=%.2f", along, lim, full, pl.total) .. " blockedBy=" .. tostring(block))
+end
+
+-- ── 랫 스파우트 ─────────────────────────────────────────────────────────────
+--- 스파우트를 쓸 상대: 표적이 먼저, 아니면 3칸 안의 아무 플레이어 (옆에서 때리는 사람을 놓치지 않게)
+local function spoutTarget(rec, tg, t)
+    local z = rec.z
+    local h = math.floor(z:getZ())
+    local function ok(p)
+        return hittable(p, h, t) and dist(z:getX(), z:getY(), p:getX(), p:getY()) < C.SPOUT_RANGE
+            and C.lineOpen(z:getX(), z:getY(), h, p:getX(), p:getY(), h)
+    end
+    if tg and ok(tg) then return tg end
+    local list = playerList()
+    if not list then return nil end
+    for i = 0, list:size() - 1 do
+        local p = list:get(i)
+        if ok(p) then return p end
+    end
+    return nil
+end
+
+local function startSpout(rec, p, t, why)
+    local z = rec.z
+    rec.busyUntil = t + C.seqMs("strike") + BUSY_PAD_MS
+    rec.nextSpout = rec.busyUntil + C.SPOUT_COOLDOWN_MS
+    rec.spout = { t0 = t, target = p }
+    local a = argsFor(z)
+    a.seq = "strike"
+    a.dx, a.dy = dirTo(z:getX(), z:getY(), p:getX(), p:getY())
+    send("Play", a)
+    log("spout start zid=" .. tostring(z:getOnlineID()) .. " why=" .. tostring(why) .. " player=" .. tostring(p:getUsername())
+        .. string.format(" dist=%.1f", dist(z:getX(), z:getY(), p:getX(), p:getY())) .. " field=" .. tostring(rec.field) .. " state=" .. stateOf(z))
+end
+
+local function stepSpout(rec, t)
+    local e = rec.spout
+    local z = rec.z
+    if not e.x and t >= e.t0 + C.SPOUT_AIM_MS then
+        local p = e.target
+        local h = math.floor(z:getZ())
+        if not C.validPlayer(p) or math.floor(p:getZ()) ~= h then
+            rec.spout = nil
+            log("spout cancelled: target gone zid=" .. tostring(z:getOnlineID()))
+            return
+        end
+        e.dx, e.dy = dirTo(z:getX(), z:getY(), p:getX(), p:getY())
+        local d = math.min(dist(z:getX(), z:getY(), p:getX(), p:getY()), C.SPOUT_AIM_MAX)
+        e.x, e.y, e.z = z:getX() + e.dx * d, z:getY() + e.dy * d, h
+        send("Spout", { x = e.x, y = e.y, z = h, dx = e.dx, dy = e.dy })
+    end
+    if e.x and t >= e.t0 + C.SPOUT_HIT_MS then
+        rec.spout = nil
+        local hits = 0
+        local list = playerList()
+        if list then
+            for i = 0, list:size() - 1 do
+                local p = list:get(i)
+                if hittable(p, e.z, t) and dist(p:getX(), p:getY(), e.x, e.y) <= C.SPOUT_RADIUS then
+                    hits = hits + 1
+                    throwPlayer(rec, p, "spout", ZombRand(2) == 1, e.dx, e.dy, 0, t)
+                end
+            end
+        end
+        log("spout done zid=" .. tostring(z:getOnlineID()) .. string.format(" at=%.1f,%.1f", e.x, e.y) .. " hits=" .. hits)
+    end
+end
+
+-- ── 랫스웜 명중 ─────────────────────────────────────────────────────────────
 -- 손끝을 떠난 지 s 초 된 쥐가 컬티스트에게서 떨어진 거리 (칸). 셰이더의 돌진 식 x 1.5
 local function dashReach(s)
     if s <= 0 then return 0 end
     local d
     if s < 0.35 then d = 2.25 * s + 2.55 * s * s / 0.7 else d = 1.23375 + 4.8 * (s - 0.35) end
     return (0.24 + d) * 1.5
-end
-
-local BITE_PARTS = nil
-local function biteParts()
-    if not BITE_PARTS then
-        BITE_PARTS = { BodyPartType.Foot_L, BodyPartType.Foot_R, BodyPartType.LowerLeg_L, BodyPartType.LowerLeg_R }
-    end
-    return BITE_PARTS
-end
-
-local function dashHit(rec, p)
-    local parts = biteParts()
-    local part = p:getBodyDamage():getBodyPart(parts[ZombRand(#parts) + 1])
-    if not part then return end
-    part:AddDamage(C.DASH_DAMAGE)
-    local scratched = ZombRand(100) < C.DASH_SCRATCH_PCT
-    if scratched then part:setScratched(true, true) end   -- 두 번째 true = 좀비 감염 없음
-    if MP then syncBodyPart(part, 0xFFFFFFFFFFF) end
-    send("Bitten", {}, MP and p or nil)
-    rec.dash.hits = rec.dash.hits + 1
-    log("swarm hit player=" .. tostring(p:getUsername()) .. " scratched=" .. tostring(scratched)
-        .. " zid=" .. tostring(rec.z:getOnlineID()))
 end
 
 -- ── 랫스웜 오브젝트 피해 ────────────────────────────────────────────────────
@@ -293,23 +372,25 @@ local function stepDash(rec, t)
     local rear  = dashReach(s - C.DASH_OUT_B_S) - 0.4
     local spread = math.tan(math.rad(C.DASH_FAN_DEG))
     if t >= d.nextGnaw then
-        d.nextGnaw = t + C.DASH_HIT_MS
+        d.nextGnaw = t + C.DASH_GNAW_MS
         gnawBand(rec, d, front, rear, spread)
     end
     local list = playerList()
     if not list then return end
     for i = 0, list:size() - 1 do
         local p = list:get(i)
-        if C.validPlayer(p) and math.floor(p:getZ()) == d.z and p:getVehicle() == nil then
+        if hittable(p, d.z, t) then
             local px, py = p:getX() - d.x, p:getY() - d.y
             local along = px * d.dx + py * d.dy
             local side = math.abs(px * d.dy - py * d.dx)
-            if along > 0 and along >= rear and along <= front and side <= C.DASH_HALF_W + spread * along then
-                local k = p:getOnlineID()
-                if t >= (d.nextHit[k] or 0) and C.lineOpen(d.x, d.y, d.z, p:getX(), p:getY(), p:getZ()) then
-                    d.nextHit[k] = t + C.DASH_HIT_MS
-                    dashHit(rec, p)
-                end
+            if along > 0 and along >= rear and along <= C.DASH_TILES and s >= THROW.waveTime(along)
+                and side <= C.DASH_HALF_W + spread * along and C.lineOpen(d.x, d.y, d.z, p:getX(), p:getY(), p:getZ()) then
+                d.hits = d.hits + 1
+                local r = dist(d.x, d.y, p:getX(), p:getY())
+                local ux, uy = dirTo(d.x, d.y, p:getX(), p:getY())
+                local f = p:getForwardDirection()
+                -- 등 돌리고 있으면(가는 쪽을 보고 있으면) 엎어지고, 마주 보고 있으면 뒤로 넘어간다
+                throwPlayer(rec, p, "swept", f:getX() * ux + f:getY() * uy > 0, ux, uy, r, t)
             end
         end
     end
@@ -449,24 +530,35 @@ local function think(rec, t)
     end
     rec.calmAt = nil
     if not canAct(z) then return end
+    -- 붙은 상대에게는 스파우트가 먼저다. 장판이 없어도 되므로 기도보다도 먼저
+    if t >= rec.nextSpout then
+        local p = spoutTarget(rec, tg, t)
+        if p then
+            startSpout(rec, p, t, p == tg and "target" or "bystander")
+            return
+        end
+    end
     if not rec.field then
         if t >= rec.nextRelease then startRelease(rec, t, tg and "target" or "sound") end
         return
     end
     if not tg then return end
+    if tg:getVehicle() ~= nil then return end   -- 차에 탄 표적: 스킬이 안 닿는다. 바닐라 추적에 맡긴다
     local d = dist(z:getX(), z:getY(), tg:getX(), tg:getY())
     if not sameFloor(tg, z) then
         -- 표적이 다른 층: 그 층으로 배니시 (랫스웜은 같은 층에서만)
         if t >= rec.nextVanish then startVanish(rec, tg, t, "floor") end
         return
     end
-    if t >= rec.nextVanish and (d < C.VANISH_NEAR or d > C.VANISH_FAR) then
+    local open = C.lineOpen(z:getX(), z:getY(), z:getZ(), tg:getX(), tg:getY(), tg:getZ())
+    -- 가까워서 물러나는 건 보일 때만: 벽·닫힌 문 너머로 붙어 있는 상대에게서 물러나지 않는다
+    if t >= rec.nextVanish and ((d < C.VANISH_NEAR and open) or d > C.VANISH_FAR) then
         if startVanish(rec, tg, t, d < C.VANISH_NEAR and "near" or "far") then return end
     end
-    if t >= rec.nextSwarm and d >= C.SWARM_MIN_DIST and d <= C.SWARM_MAX_DIST then
-        -- 문을 두드리는 중이면 시선이 막혀 있어도 쏜다 (파도가 문·바리케이드를 깎는다)
-        local thumping = stateOf(z) == "thump"
-        if thumping or C.lineOpen(z:getX(), z:getY(), z:getZ(), tg:getX(), tg:getY(), tg:getZ()) then
+    -- 문을 두드리는 중이면 시선이 막혀 있어도, 바로 뒤에 있어도 쏜다 (파도가 문·바리케이드를 깎는다)
+    local thumping = stateOf(z) == "thump"
+    if t >= rec.nextSwarm and (d >= C.SWARM_MIN_DIST or thumping) and d <= C.SWARM_MAX_DIST then
+        if thumping or open then
             startSwarm(rec, tg, t, thumping and "thump" or "target")
         end
     end
@@ -497,6 +589,7 @@ local function stepCultist(rec, t)
     end
     if rec.aim then stepAim(rec, t) end
     if rec.dash then stepDash(rec, t) end
+    if rec.spout then stepSpout(rec, t) end
     if t >= rec.nextThink then
         rec.nextThink = t + 300
         think(rec, t)
@@ -577,6 +670,9 @@ function S.rejected(z, seq)
         rec.nextSwarm = t + 1000
         rec.nextRelease = 0
         send("Field", argsFor(z))
+    elseif seq == "strike" then
+        rec.spout = nil
+        rec.nextSpout = t + 1000
     elseif seq == "vanish" then
         rec.aim = nil
         rec.immuneUntil = 0
@@ -587,7 +683,7 @@ function S.rejected(z, seq)
 end
 
 -- ── 시험 ────────────────────────────────────────────────────────────────────
---- 시험 메뉴용. what = "release" | "swarm" | "vanish" | "recall" | "clear". 조건(표적·쿨다운)을 무시하고 바로 건다
+--- 시험 메뉴용. what = "spout" | "release" | "swarm" | "vanish" | "recall" | "clear". 조건(표적·쿨다운)을 무시하고 바로 건다
 function S.test(z, what, player)
     if not z or z:isDead() or not C.isCultist(z) then
         log("test rejected: not a cultist")
@@ -598,7 +694,7 @@ function S.test(z, what, player)
     local why = "test by " .. (player and player:getUsername() or "?")
     if what == "clear" then
         rec.field, rec.dash, rec.calmAt = false, nil, nil
-        rec.nextRelease, rec.nextSwarm, rec.nextVanish = 0, 0, 0   -- 재생 중인 동작(busyUntil)은 그대로 둔다
+        rec.nextRelease, rec.nextSwarm, rec.nextVanish, rec.nextSpout = 0, 0, 0, 0   -- 재생 중인 동작(busyUntil)은 그대로 둔다
         send("FieldOff", argsFor(z))
         log("clear, " .. why)
         return
@@ -609,6 +705,8 @@ function S.test(z, what, player)
     end
     if what == "release" then
         startRelease(rec, t, why)
+    elseif what == "spout" then
+        if player then startSpout(rec, player, t, why) else log("test rejected: no player") end
     elseif not rec.field then
         log("test rejected: no rat field (run release first), " .. why)
     elseif what == "recall" then

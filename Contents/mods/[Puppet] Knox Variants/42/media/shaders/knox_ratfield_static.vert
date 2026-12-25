@@ -45,6 +45,7 @@ bool riseKey(float i, out float hT, out float ph, out float lv, out float lt, ou
 	J = lv + lt + clamp((rho - Rl) / 3.3, 0.22, 1.2);
 	return arm;
 }
+
 void fieldPos(float i, float ta, out vec2 pos, out vec2 dir) {
 	float s = 0.7 + 0.3 * hsh(i, 1.0);
 	float rho = sqrt(0.2025 + (9.9225 - 0.2025) * (i + hsh(i, 2.0)) / RN);
@@ -87,7 +88,9 @@ vec4 bodyLine(float q, float w) {
 	if (q < 0.82) return mix(c, d, (q - 0.60) / 0.22);
 	return mix(d, e, (q - 0.82) / 0.18);
 }
+
 vec3 leanDir(vec3 v, float th) { return vec3(v.x, v.y * cos(th) - v.z * sin(th), v.y * sin(th) + v.z * cos(th)); }
+
 void bodySpot(float i, float t, float move, out vec3 P, out vec3 N, out vec3 T) {
 	float x = clamp(t / 2.4, 0.0, 1.0);
 	float th = 1.5707963 / 0.94 * (x < 0.06 ? x * x / 0.12 : (x < 0.94 ? x - 0.03 : 0.94 - (1.0 - x) * (1.0 - x) / 0.12));
@@ -144,6 +147,7 @@ void towerSpot(float i, float t, float h, float phi, vec2 F, out vec2 pos, out f
 	vec2 n = normalize(F * ef / k.y + R * er / k.z);
 	N = normalize(vec3(n.x, 0.35 * smoothstep(0.35, 0.0, h) + 2.2 * cap * cap, n.y));
 }
+
 void armSpot(float i, float t, float q, float psi, vec2 F, out vec2 pos, out float y, out vec3 N, out vec3 T) {
 	bool lf = mod(i, 12.0) < 6.0;
 	vec3 a = lf ? vec3(0.20, 0.549, 0.148) : vec3(-0.158, 0.545, 0.153);
@@ -252,13 +256,90 @@ float waveY(float i, float D, float s, float e) {
 	return y;
 }
 
+float geyR(float h) { return mix(0.285, 0.020, clamp(h / 1.28, 0.0, 1.0)); }
+const float GTW = 7.0;
+const float GN = 80.0;
+const float GHI = 0.95;
+const float GSP = 6.5;
+
+float geyC(float g) { float x = clamp((g - 0.48) / 0.80, 0.0, 1.0); return x * x * (3.0 - 2.0 * x); }
+
+vec2 geyAx(vec2 mv, float L, float u, float hp, float up) {
+	const float LAND = 0.90;
+	float T = up + 0.30 + 0.16 * hp;
+	return mv * LAND * u / T;
+}
+vec3 geyPos(float i, float g, float a, float L, float hp, float up, float dn, float lay, float b0, vec2 mv) {
+	float u = g - L;
+	float q = clamp(u / up, 0.0, 1.0);
+	float y = mix(b0, hp, 1.0 - (1.0 - q) * (1.0 - q));
+	float r = geyR(max(y, 0.0) * 1.28 / GHI) + lay * mix(1.0, 0.35, clamp(y / GHI, 0.0, 1.0));
+	float th = a + GTW * y + GSP * g;
+	vec2 c = geyAx(mv, L, u, hp, up);
+	if (u > up) {
+		q = (u - up) / dn;
+		y = hp - (hp + 0.20) * q * q;
+		r = geyR(max(y, 0.0) * 1.28 / GHI) + lay * mix(1.0, 0.35, clamp(y / GHI, 0.0, 1.0));
+		th = a + GTW * (2.0 * hp - y) + GSP * g;
+	}
+	return vec3(cos(th) * r + c.x, y, sin(th) * r + c.y);
+}
+void geyser(float i, float g, vec2 mv, out vec2 pos, out float y, out vec2 dir, out vec3 up3, out vec3 fw3, out float gait, out float sc, out float wd, out bool hide) {
+	float j = (mod(i * 73.0, GN) + 0.5) / GN;
+	bool pre = mod(i, 5.0) == 0.0;
+	float L = pre ? 0.38 + 0.12 * hsh(i, 40.0) : 0.40 + 0.48 * j;
+	float hp = GHI * (0.93 + 0.07 * hsh(i, 41.0));
+	float up = 0.26 + 0.16 * hp;
+	float dn = 0.30 + 0.16 * hp;
+	bool str = mod(i, 10.0) < 7.5;
+	float w = hsh(i, 47.0) * 2.0 - 1.0;
+	float a = str ? TAU * mod(floor(i / 10.0) + i, 3.0) / 3.0 + 0.42 * w : mod(i * 2.3999632, TAU);
+	float lay = str ? 0.030 + 0.105 * (1.0 - w * w) * (0.45 + 0.55 * hsh(i, 42.0)) : -0.015;
+	float b0 = pre ? 0.0 : -0.16;
+	pos = vec2(0.0); y = 0.0; dir = vec2(1.0, 0.0); up3 = vec3(0.0, 1.0, 0.0); fw3 = vec3(0.0); sc = 1.0; wd = 1.0; hide = false;
+	gait = g * 5.0 + hsh(i, 10.0);
+	if (i >= GN) { hide = true; return; }
+	if (g < L) {
+		float t0 = 0.16 * hsh(i, 43.0);
+		if (!pre || g < t0) { hide = true; return; }
+		float q = (g - t0) / (L - t0);
+		float r0 = 0.42 + 0.26 * hsh(i, 44.0);
+		float u = 0.35 * q + 0.65 * q * q;
+		float r = mix(r0, geyR(0.0) + lay, u);
+		float au = mod(i * 2.3999632, TAU);
+		float da = mod(a - au + 3.14159265, TAU) - 3.14159265;
+		float th = a + GSP * L - (2.4 + da) * (1.0 - u);
+		vec2 e = vec2(cos(th), sin(th));
+		pos = e * r;
+		dir = normalize(-e * (r0 - 0.2) + vec2(-e.y, e.x) * r * 2.4);
+		float n = 1.0 - smoothstep(0.0, 0.45, q);
+		y = -0.13 * n;
+		up3 = normalize(vec3(-dir.x * 1.2 * n, 1.0, -dir.y * 1.2 * n));
+		fw3 = normalize(vec3(dir.x, 1.2 * n, dir.y));
+		return;
+	}
+	float u = g - L;
+	if (u >= up + dn) { hide = true; return; }
+	float fat = smoothstep(0.0, 0.08, u) * (1.0 - smoothstep(up + dn * 0.75, up + dn, u));
+	sc = 1.0 + 0.12 * fat; wd = 1.0 + 0.12 * fat;
+	vec3 P = geyPos(i, g, a, L, hp, up, dn, lay, b0, mv);
+	vec3 Q = geyPos(i, g + 0.012, a, L, hp, up, dn, lay, b0, mv);
+	pos = P.xz; y = P.y;
+	vec2 c = geyAx(mv, L, u, hp, up);
+	vec2 dc = (geyAx(mv, L, u + 0.012, hp, up) - c) * 0.4 * (1.0 - smoothstep(up * 0.6, up, u));
+	fw3 = normalize(Q - P - vec3(dc.x, 0.0, dc.y));
+	vec3 e = normalize(vec3(P.x - c.x, 0.0, P.z - c.y));
+	up3 = normalize(e - fw3 * dot(e, fw3));
+}
+
 void main()
 {
 	float T = -TintColour.x;
 	float S = -TintColour.y;
 	bool vn = S > 50.0;
 	bool rs = S > 150.0;
-	if (vn) S -= rs ? 200.0 : 100.0;
+	bool gs = S > 250.0;
+	if (vn) S -= gs ? 300.0 : (rs ? 200.0 : 100.0);
 	float fa = TintColour.z * 3.14159265;
 	vec2 F = vec2(cos(fa), sin(fa));
 	vec2 R = vec2(F.y, -F.x);
@@ -279,7 +360,9 @@ void main()
 	vec3 up3 = vec3(0.0, 1.0, 0.0);
 	vec3 fw3 = vec3(0.0);
 
-	if (!hide) {
+	if (gs) {
+		geyser(i, S, F * T, pos, y, dir, up3, fw3, gait, sc, wd, hide);
+	} else if (!hide) {
 		fieldPos(i, ta, pos, dir);
 		if (rs) {
 			rise(i, S, ta, F, pos, y, dir, up3, fw3, gait, sc, wd, hide);

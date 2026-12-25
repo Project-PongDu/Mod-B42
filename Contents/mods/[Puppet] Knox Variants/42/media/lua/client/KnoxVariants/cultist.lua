@@ -4,7 +4,8 @@
 --   Play       { zid, seq, dx, dy, x2, y2, z2, dx2, dy2 } : 동작 클립 재생. (dx, dy) 를 보고 선다. vanish 는 (x2, y2, z2) 로 순간이동하고 (dx2, dy2) 를 본다
 --   VanishDest { zid, x2, y2, z2, dx2, dy2 }              : 잠기기 직전에 고쳐 정한 도착 자리
 --   Field      { zid } : 이 컬티스트의 쥐 장판이 켜져 있다. 이 클라에 없으면 만든다 / FieldOff { zid } : 끈다
---   Bitten     {}      : 돌진하는 쥐에 물린 플레이어가 신음한다
+--   Spout      { x, y, z, dx, dy }                        : 그 자리에서 쥐기둥이 솟는다 (cultist_ratfield.lua)
+--   Throw      { pid, kind, side, dx, dy, along, lim }    : 맞은 플레이어를 날린다 (cultist_throw.lua)
 -- 소유 클라만 하는 일: 이동 고정, 순간이동, 장판이 깔린 동안의 감각, 소리에 끌림 알리기(Heard)
 -- SP 는 서버 코드가 C.onServerCommand 를 직접 부른다.
 --   M.play(z, seq, opts) : 동작 클립을 순서대로 재생한다 (seq = C.SEQ 의 이름)
@@ -303,11 +304,6 @@ local function onField(args, on)
     if on then KnoxCultistRatField.keep(z) else KnoxCultistRatField.stop(z) end
 end
 
-local function onBitten()
-    local p = getPlayer()
-    if p and not p:isDead() then p:playerVoiceSound("PainFromHitBlunt") end
-end
-
 function C.onServerCommand(cmd, args)
     args = args or {}
     local ok, err = true, nil
@@ -315,7 +311,8 @@ function C.onServerCommand(cmd, args)
     elseif cmd == "VanishDest" then ok, err = pcall(onVanishDest, args)
     elseif cmd == "Field" then ok, err = pcall(onField, args, true)
     elseif cmd == "FieldOff" then ok, err = pcall(onField, args, false)
-    elseif cmd == "Bitten" then ok, err = pcall(onBitten)
+    elseif cmd == "Spout" then ok, err = pcall(KnoxCultistRatField.spout, args)
+    elseif cmd == "Throw" then ok, err = pcall(KnoxCultistThrow.start, args)
     end
     if not ok then print(LOG .. "ERROR command " .. tostring(cmd) .. ": " .. tostring(err)) end
 end
@@ -348,7 +345,7 @@ local function onTestPlay(z, name)
     print(LOG .. "test menu clip only seq=" .. tostring(name) .. " started=" .. tostring(ok))
 end
 
--- 서버에 스킬을 걸어 달라고 한다 (조건·쿨다운 무시). what = "release" | "swarm" | "vanish" | "recall" | "clear"
+-- 서버에 스킬을 걸어 달라고 한다 (조건·쿨다운 무시). what = "spout" | "release" | "swarm" | "vanish" | "recall" | "clear"
 local function onTestSkill(z, what, playerObj)
     print(LOG .. "test menu skill=" .. tostring(what) .. " zid=" .. tostring(z:getOnlineID()))
     if isClient() then
@@ -375,6 +372,7 @@ local function onFillMenu(player, context, worldobjects, test)
     if z then
         local tail = string.format(" (%.1f tiles away)", d)
         sub:addOption("Skill: Release (pray, rat field)" .. tail, z, onTestSkill, "release", playerObj)
+        sub:addOption("Skill: Rat Spout (throws me 3 tiles)" .. tail, z, onTestSkill, "spout", playerObj)
         sub:addOption("Skill: Rat Swarm (dash toward me)" .. tail, z, onTestSkill, "swarm", playerObj)
         sub:addOption("Skill: Vanish (teleport about 7 tiles from me)" .. tail, z, onTestSkill, "vanish", playerObj)
         sub:addOption("Skill: Recall (gather rats, back to idle)" .. tail, z, onTestSkill, "recall", playerObj)
