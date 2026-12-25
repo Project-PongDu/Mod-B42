@@ -74,6 +74,8 @@ function M.play(z, name, opts)
         dx = opts and tonumber(opts.dx), dy = opts and tonumber(opts.dy) }
     z:setVariable(C.progressVar(list[1]), 0)
     z:setVariable(C.VAR_ANIM, list[1])
+    -- 바닥을 달리는 쥐 장판 (화면 연출, cultist_ratfield.lua)
+    if KnoxCultistRatField then KnoxCultistRatField.onPlay(z, name, opts) end
     print(LOG .. "play start zid=" .. tostring(z:getOnlineID()) .. " seq=" .. tostring(name)
         .. " clip=" .. tostring(list[1]) .. " state=" .. tostring(st) .. " owner=" .. tostring(isOwner(z))
         .. " female=" .. tostring(z:isFemale()) .. " outfit=" .. tostring(z:getOutfitName()))
@@ -368,7 +370,9 @@ local function onFillMenu(player, context, worldobjects, test)
         sub:addOption("Skill: Rat Swarm - retrieve, dash toward me" .. tail, z, onTestSkill, "swarm", playerObj)
         sub:addOption("Remove rats, reset cooldowns" .. tail, z, onTestSkill, "clear", playerObj)
         sub:addOption("Clip only: Release" .. tail, z, onTestPlay, "release")
-        sub:addOption("Clip only: Rat Swarm" .. tail, z, onTestPlay, "swarm")
+        sub:addOption("Clip only: Rat Swarm (retrieve + swarm)" .. tail, z, onTestPlay, "swarm")
+        sub:addOption("Clip only: Retrieve only (recall rats, back to idle)" .. tail, z, onTestPlay, "recall")
+        sub:addOption("Clip only: Swarm only (from idle)" .. tail, z, onTestPlay, "swarmOnly")
     else
         local o = sub:addOption("No cultist within " .. tostring(TEST_RANGE) .. " tiles", nil, nil)
         o.notAvailable = true

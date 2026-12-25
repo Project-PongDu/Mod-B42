@@ -1,0 +1,23 @@
+module Base
+{
+    /* 컬티스트 쥐 장판 (릴리즈·리트리브·스웜에서 바닥을 달리는 쥐 200마리).
+       실제 동물이 아니라 화면 연출이다. 쥐 200마리가 든 정적 메시 하나를 전용 셰이더(media/shaders/knox_ratfield)가 움직인다.
+       클라 Lua(client/KnoxVariants/cultist_ratfield.lua)가 Render3DItem 으로 매 프레임 그리고, 아이템 색 값으로 시간·방향을 넘긴다.
+       월드에 놓거나 가방에 넣는 아이템이 아니다. 텍스처 이름 뒤에 TINT 를 붙인 파일을 만들면 색 값이 셰이더로 안 간다. */
+    model KnoxCultistRatField
+    {
+        mesh = WorldItems/Knox_CultistRatField,
+        texture = KnoxCultistRat,
+        shader = knox_ratfield,
+        scale = 1.0,
+    }
+
+    item KnoxCultistRatField
+    {
+        DisplayCategory = Junk,
+        ItemType = base:normal,
+        Weight = 0.1,
+        Icon = KnoxCultistHat,
+        WorldStaticModel = KnoxCultistRatField,
+    }
+}

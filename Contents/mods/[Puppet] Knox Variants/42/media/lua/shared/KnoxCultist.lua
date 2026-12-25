@@ -26,7 +26,8 @@
 ---   Retrieve  1.50초 : 아이들 -> 양팔을 옆으로 벌리고 손바닥을 하늘로, 허리·목을 젖힘, 발을 끌어 모음
 ---   Swarm     2.00초 : Retrieve 끝 자세 -> 오른팔을 휘둘러 0.52초에 땅을 짚음 -> 1.2초까지 유지 -> 일어나 아이들
 ---                      0.53~1.17초에 쥐 뼈 모형이 오른팔을 타고 손끝으로 내려간다(5번 x 2마리)
----   Ground    2.70초 : 아이들에서 시작하는 옛 땅 짚기. 지금은 안 쓴다(파일만 남아 있다)
+---   RetrieveEnd 0.95초 : Retrieve 끝 자세 -> 팔을 내리고 아이들 (Retrieve 앞부분을 거꾸로)
+---   Ground    2.13초 : 스웜 단독. 아이들 -> 0.65초에 땅을 짚음 -> 1.33초까지 유지 -> 일어나 아이들. 0.67~1.30초에 쥐 뼈 모형이 팔을 탄다
 ---
 --- [쥐 뼈 모형] 숨김 의류 KnoxVariants.KnoxCultistRats (models_X/Skinned/Clothes/Knox_CultistRats.x).
 ---   쥐 6마리를 1/1000 크기로 만들어 빈 뼈 Bip01_Prop1·Bip01_Prop2·Bip01_BackPack 에 앞뒤로 2마리씩 실었다.
@@ -41,7 +42,7 @@ local C = KnoxCultist
 C.NET  = "KnoxCultist"
 C.KIND = "cultist"
 
-C.VAR_ANIM     = "KnoxCultistAnim"   -- 노드 조건 (STRING): "" | PrayStart | PrayLoop | PrayEnd | Retrieve | Swarm | Ground
+C.VAR_ANIM     = "KnoxCultistAnim"   -- 노드 조건 (STRING): "" | PrayStart | PrayLoop | PrayEnd | Retrieve | RetrieveEnd | Swarm | Ground
 C.VAR_RAT_DASH = "KnoxRatDash"       -- 쥐 빠른 달리기 노드 조건 (BOOL)
 
 C.RAT_TYPE   = "knoxcultistrat"
@@ -54,14 +55,17 @@ C.CLIP_MS = {
     PrayLoop  = 2000,
     PrayEnd   = 1533,
     Retrieve  = 1500,
+    RetrieveEnd = 950,
     Swarm     = 2000,
-    Ground    = 2700,
+    Ground    = 2133,
 }
 
 -- 재생 순서
 C.SEQ = {
     release = { "PrayStart", "PrayLoop", "PrayEnd" },
-    swarm   = { "Retrieve", "Swarm" },
+    swarm   = { "Retrieve", "Swarm" },          -- 랫스웜 전체: 회수하고 바로 돌진
+    recall  = { "Retrieve", "RetrieveEnd" },    -- 리트리브만: 쥐를 회수하고 대기로 돌아온다 (경계 해제)
+    swarmOnly = { "Ground" },                  -- 스웜만: 대기 자세에서 바로 땅을 짚어 쥐를 돌진시킨다
 }
 
 -- 제자리에 고정하고 동작을 틀 수 있는 애니메이션 상태 (밴시 포효와 같다)
@@ -88,7 +92,7 @@ C.SWARM_OUT_B_MS = 1200         -- 마지막 쥐
 C.HAND_FWD   = 0.37             -- 땅을 짚은 손끝 위치: 컬티스트 앞으로 (칸)
 C.HAND_RIGHT = 0.11             -- 오른쪽으로 (칸)
 C.DASH_TILES   = 10             -- 돌진 거리 (칸)
-C.DASH_FAN_DEG = 8              -- 좌우로 퍼지는 각 (도)
+C.DASH_FAN_DEG = 8.53           -- 좌우로 퍼지는 각 (도). 10칸 끝에서 폭 3칸
 C.DASH_MAX_MS  = 4000           -- 이 시간이 지나면 못 닿아도 돌진을 끝낸다
 
 C.RAT_DETECT       = 6          -- 쥐가 플레이어를 알아채는 거리 (칸)
