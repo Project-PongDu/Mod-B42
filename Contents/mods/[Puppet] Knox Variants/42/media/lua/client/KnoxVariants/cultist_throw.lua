@@ -1,6 +1,6 @@
 -- 컬티스트의 쥐에 맞은 플레이어를 날린다 (B42, 클라). 계획·식은 shared/KnoxCultistThrow.lua.
 --
--- 서버 Throw 방송을 모든 클라가 받는다. 맞은 사람의 클라가 넘어짐 상태로 보내고(슬래머 knockLocal 과 같은 방법), 모든 클라가 같은 식으로
+-- 맞은 사람의 클라는 맞은 순간 스스로 시작하고(T.startOwn), 다른 클라는 서버 Throw 방송을 받아 시작한다. 맞은 사람의 클라가 넘어짐 상태로 보내고(슬래머 knockLocal 과 같은 방법), 모든 클라가 같은 식으로
 -- 위치와 재생 위치를 매 틱 정한다. 애니 변수는 네트워크로 안 가고, 넘어지는(bumped) 원격 플레이어는 엔진이 위치를 맞춰 주지 않기 때문이다.
 --   bumped 로 갈 수 있는 상태  : 바닐라 밀려 넘어지기와 같은 순서 -> 끝나면 BumpFallAnimFinished 로 일어난다
 --   그 밖(앉기·일어나는 중 등) : knockeddown -> 마지막 클립이 끝에 닿으면 일어난다
@@ -15,7 +15,7 @@ local LOG  = "[KnoxVariants][CultistThrow] "
 local VAR = "KnoxRatThrow"
 local ENTER_MS = 600      -- 이만큼 지나도 넘어짐 상태가 아니면 그만둔다
 local LINGER_MS = 1500    -- 끝난 뒤 넘어짐 상태를 벗어날 때까지 클립 변수를 남겨 두는 한도
-local STUCK = 0.8         -- 밀었는데도 이만큼 뒤처지면 엔진 충돌에 막힌 것으로 보고 그만 민다 (칸)
+local STUCK = 1.2         -- 밀었는데도 이만큼 뒤처지면 엔진 충돌에 막힌 것으로 보고 그만 민다 (칸)
 
 -- bumped 로 가는 전이가 없는 상태 (바닐라 actiongroups/player/*/to_bumped.xml 이 없고 to_knockeddown.xml 이 있는 것)
 local KNOCKDOWN_ROUTE = {}
@@ -26,6 +26,8 @@ for _, st in ipairs({ "actions", "aim-sneak", "collide", "falling", "fishing", "
 end
 local FALLING = { bumped = true, ["bumped-bump"] = true, knockeddown = true }
 
+local OWN_ECHO_MS = 5000   -- 스스로 시작한 뒤 이 안에 오는 서버 방송은 같은 일의 확인이다
+local _own = {}    -- [IsoPlayer] = 스스로 시작한 시각
 local _act = {}    -- [IsoPlayer] = 날아가는 중인 기록
 
 --- 날아가는 중이거나 아직 바닥에 있는지
@@ -88,6 +90,10 @@ function T.start(a)
         print(LOG .. "ignored: player not on this client pid=" .. tostring(pid))
         return
     end
+    if p:isLocalPlayer() and not a.own and KnoxClock.now() - (_own[p] or -OWN_ECHO_MS) < OWN_ECHO_MS then
+        _own[p] = nil
+        return
+    end
     if p:isDead() or p:getVehicle() then
         print(LOG .. "ignored: dead or in vehicle player=" .. tostring(p:getUsername()))
         return
@@ -114,6 +120,15 @@ function T.start(a)
     p:playerVoiceSound("PainFromFallLow")
     print(LOG .. "start player=" .. tostring(p:getUsername()) .. " kind=" .. pl.kind .. " side=" .. pl.side .. " route=" .. e.route
         .. " state=" .. tostring(st) .. string.format(" dist=%.2f secs=%.2f from=%.2f,%.2f dir=%.2f,%.2f", pl.lim, pl.total, e.x0, e.y0, dx, dy))
+end
+
+--- 맞은 사람의 클라가 서버를 기다리지 않고 바로 시작한다 (MP). 반환: 막히는 거리 (서버와 다른 클라도 같은 값을 쓴다)
+function T.startOwn(p, kind, front, dx, dy, along)
+    local lim, block = T.limit(p:getX(), p:getY(), p:getZ(), dx, dy, T.reach(kind, along))
+    _own[p] = KnoxClock.now()
+    T.start({ own = true, pobj = p, pid = p:getOnlineID(), kind = kind, side = front and "Front" or "Back", dx = dx, dy = dy, along = along, lim = lim })
+    if block then print(LOG .. "blocked by " .. tostring(block)) end
+    return lim
 end
 
 local function finish(p, e, why)

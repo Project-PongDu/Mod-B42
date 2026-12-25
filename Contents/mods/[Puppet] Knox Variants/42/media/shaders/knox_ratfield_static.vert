@@ -27,6 +27,7 @@ const float SPD = 1.95;
 const float RUNV = 2.625;
 const float FAR = 6.42;
 const float FAN = 0.2450;
+const float DSH = 1.5;
 const vec2 HAND = vec2(0.22, 0.078);
 
 float hsh(float i, float k) { float p = fract((i + 1.0) * 0.1031 + k * 0.7373); p *= p + 33.33; p *= p + p; return fract(p); }
@@ -418,7 +419,7 @@ void main()
 			float off = hit - 0.30;
 			float lr = 0.40 + 0.13 * mod(i * 7.0, 5.0) / 4.0;
 			float st = off - clamp((rho - lr) / RUNV, 0.18, off);
-			float outT = 2.03 + 0.67 * mod(i * 29.0, RN) / (RN - 1.0);
+			float outT = 2.03 + 0.67 / DSH * mod(i * 29.0, RN) / (RN - 1.0);
 			if (S >= st) {
 				vec2 A; vec2 tg;
 				fieldPos(i, ta - (S - st), A, tg);
@@ -479,12 +480,12 @@ void main()
 				} else if (S < outT) {
 					hide = true;
 				} else {
-					float x = S - outT;
+					float x = (S - outT) * DSH;
 					float D0 = FAR - 1.35 - 0.45 * hsh(i, 36.0);
 					float x0 = 0.35 + (D0 - 1.23375) / 4.8;
 					float q = clamp((x - x0) / 0.52, 0.0, 1.0);
 					float D = x < 0.35 ? 2.25 * x + 2.55 * x * x / 0.7 : 1.23375 + 4.8 * (min(x, x0) - 0.35);
-					float s = (outT - 2.03) / 0.67;
+					float s = (outT - 2.03) / 0.67 * DSH;
 					float e = fract(i * 0.754877) * 2.0 - 1.0;
 					float th = e * FAN;
 					float side = fract(i * 0.569840) * 2.0 - 1.0;

@@ -4,10 +4,11 @@
 --- 랫스웜(kind = "swept")      : 파도 앞머리에 치여 넘어지고, 물마루에 실려 가다 던져져 컬티스트에게서 11칸 자리에 멈춘다.
 ---                               보고 있던 쪽으로 넘어지는 방향을 정한다 (마주 보면 등으로, 등 돌리고 있으면 배로).
 ---
---- 서버가 막히는 거리(lim)까지 정해 방송하고, 모든 클라가 같은 식으로 위치를 옮긴다.
+--- 맞은 사람의 클라는 막히는 거리(lim)를 스스로 재서 바로 날아가고, 다른 클라는 서버 방송을 받아 시작한다. 모든 클라가 같은 식으로 위치를 옮긴다.
 ---   넘어지는 상태(BumpedState)의 원격 플레이어는 엔진이 위치 동기화를 건너뛰므로(IsoPlayer.updateRemotePlayer) 각 클라가 직접 옮겨야 한다.
 --- 거리는 칸, 시간은 초. 클립 뷰어의 값과 같다. 클립·셰이더를 바꾸면 같이 맞출 것.
 
+require "KnoxCultist"
 KnoxCultistThrow = KnoxCultistThrow or {}
 local T = KnoxCultistThrow
 
@@ -23,14 +24,16 @@ local SPOUT_Z = {
 
 -- 랫스웜
 T.SWEEP_END = 11         -- 멈추는 자리 (컬티스트에서, 칸)
-local SW_V    = 7.2      -- 쥐 파도의 속도 (칸/초)
+local SW_V    = 7.2 * KnoxCultist.DASH_SPEED      -- 쥐 파도의 속도 (칸/초)
 local SW_THROW = 7.5     -- 여기서부터 던져진다 (쥐가 마지막으로 솟구치는 자리)
-local SW_HIT, SW_LOOP, SW_END, SW_FLY = 0.45, 0.6, 0.75, 0.28   -- 토막 길이, 던져져 떠 있는 시간
-local function accel(u) if u < 0.35 then return u * u / 0.7 end return u - 0.175 end       -- 0.35초에 걸쳐 파도 속도가 된다
+local SW_K = KnoxCultist.DASH_SPEED                                -- 파도가 빨라진 만큼 날아가는 동작도 빨리 돌린다 (안 그러면 파도가 몸을 지나간다)
+local SW_HIT, SW_LOOP, SW_END, SW_FLY = 0.45 / SW_K, 0.6 / SW_K, 0.75 / SW_K, 0.28 / SW_K   -- 토막 길이, 던져져 떠 있는 시간
+local SW_ACC = 0.07       -- 이 시간에 파도 속도가 된다 (초). 길면 파도가 몸을 지나가 끝자락에서야 쓸려 간다 (12-26: 0.35 -> 0.07)
+local function accel(u) if u < SW_ACC then return u * u / (2 * SW_ACC) end return u - SW_ACC / 2 end
 local function brake(u)                                                                    -- 떠 있는 동안 등속, 닿은 뒤 미끄러지며 멈춤
     if u < SW_FLY then return u end
     local v = u - SW_FLY
-    return SW_FLY + v - v * v / (2 * 0.47)
+    return SW_FLY + v - v * v / (2 * 0.47 / SW_K)
 end
 local L1, L2 = accel(SW_HIT), brake(SW_END)
 
@@ -46,7 +49,7 @@ function T.waveTime(along)
     else
         x = 0.35 + (5.05 - 1.234) / 4.8 + (d - 5.05) * 0.3
     end
-    return 2.055 + x
+    return KnoxCultist.DASH_OUT_A_S + (0.025 + x) / KnoxCultist.DASH_SPEED
 end
 
 --- 막히지 않을 때 날아가는 거리. along = 맞은 자리에서 컬티스트까지 (랫스웜만 쓴다)
@@ -66,13 +69,14 @@ function T.plan(kind, side, along, lim)
     local v, k = SW_V, 1
     if cr < 0 then
         cr = 0
-        v = full / (L1 + L2)
+        v = math.min(SW_V, full / (L1 + 0.5 * L2))   -- 끝 가까이에서 맞아도 처음엔 파도와 비슷한 속도로 밀린다
+        k = (full - v * L1) / (v * L2)
     else
         k = (full - SW_V * (L1 + cr)) / (SW_V * L2)
     end
     if lim < full - 0.01 then cr = math.max(math.min(cr, lim / SW_V - L1 - L2), 0) end   -- 막히면 실려 가는 시간을 줄인다
     local loops = math.floor(cr / SW_LOOP + 0.5)
-    if loops < 1 and cr > 0.2 then loops = 1 end
+    if loops < 1 and cr > 0.2 / SW_K then loops = 1 end
     return { kind = kind, side = side, lim = lim, cr = cr, v = v, k = k, loops = loops,
         total = SW_HIT + cr + SW_END, land = SW_HIT + cr + SW_FLY }
 end

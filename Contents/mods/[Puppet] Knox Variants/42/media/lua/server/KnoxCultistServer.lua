@@ -5,7 +5,8 @@
 --   think  0.3초마다 컬티스트별 판단:
 --            경계 + 장판 없음        -> 릴리즈. 장판은 경계가 풀릴 때까지 켜 둔다
 --            3칸 안에 사람            -> 랫 스파우트 (쿨타임 없음)
---            멀거나 다른 층           -> 배니시 / 3~10칸 -> 랫스웜 (장판은 그대로)
+--            멀거나 다른 층           -> 배니시 / 3~10칸 -> 랫스웜, 쿨타임이면 즉발 스웜 (장판은 그대로)
+--            밀치기·근접 무기에 맞음  -> 배니시 (쿨타임이 아니면. 하던 스킬도 끊는다)
 --            경계 풀림 + 장판 있음    -> 리콜
 --   step   체력이 C.HP_BUFFER 이하        -> 너바나 (startDeath / stepDeath, 쥐는 KnoxPlagueRatServer.lua)
 --   소유 클라가 동작을 시작하지 못하면 Rejected 로 알려 오고, 서버는 그 스킬을 되돌린다 (S.rejected)
@@ -112,7 +113,7 @@ end
 
 -- ── 컬티스트 기록 ───────────────────────────────────────────────────────────
 local function newRec(z, t)
-    local rec = { z = z, field = false, nextThink = t, busyUntil = 0, nextSwarm = 0, nextVanish = 0, beganAt = 0,
+    local rec = { z = z, field = false, nextThink = t, busyUntil = 0, nextSwarm = 0, nextSnap = 0, nextVanish = 0, beganAt = 0,
         heardUntil = 0, aggroUntil = 0, immuneUntil = 0, seenAt = t }
     _cult[z] = rec
     log("cultist tracked zid=" .. tostring(z:getOnlineID()) .. " at " .. tostring(math.floor(z:getX())) .. ","
@@ -142,6 +143,7 @@ local function startRelease(rec, t, why)
     rec.field = true
     rec.busyUntil = t + C.seqMs("release") + BUSY_PAD_MS
     rec.nextSwarm = math.max(rec.nextSwarm, rec.busyUntil + C.SWARM_AFTER_RELEASE_MS)
+    rec.nextSnap = math.max(rec.nextSnap, rec.busyUntil + C.SWARM_AFTER_RELEASE_MS)
     rec.beatAt = rec.busyUntil + FIELD_BEAT_MS
     local a = argsFor(z)
     a.seq = "release"
@@ -160,7 +162,7 @@ local function startRecall(rec, t, why)
     log("recall start zid=" .. tostring(z:getOnlineID()) .. " why=" .. tostring(why))
 end
 
---- 장판은 그대로 둔다. snap = 즉발 스웜(시험 메뉴 전용)
+--- 장판은 그대로 둔다. snap = 즉발 스웜
 local function startSwarm(rec, target, t, why, snap)
     local z = rec.z
     local seq = snap and "swarmOnly" or "swarm"
@@ -170,8 +172,10 @@ local function startSwarm(rec, target, t, why, snap)
     local t0 = t
     if snap then
         t0 = t - C.SNAP_SKIP_S * 1000   -- 회수를 건너뛴 만큼 앞당겨, 아래 돌진 판정을 랫스웜과 같은 식으로 쓴다
+        rec.nextSnap = rec.busyUntil + C.SNAP_COOLDOWN_MS
     else
         rec.nextSwarm = rec.busyUntil + C.SWARM_COOLDOWN_MS
+        rec.nextSnap = math.max(rec.nextSnap, t + C.DASH_END_S * 1000 + 500)   -- 앞 파도가 다 사라진 뒤에
     end
     rec.dash = { t0 = t0, kind = snap and "snap" or "swarm", bites = snap and C.BITES_SNAP or C.BITES_SWARM, x = z:getX(), y = z:getY(), z = math.floor(z:getZ()), dx = dx, dy = dy, hits = 0,
         gnawed = {}, nextGnaw = 0, broke = 0 }
@@ -286,10 +290,11 @@ end
 
 --- 플레이어를 날린다. (dx, dy) = 날아가는 방향, along = 컬티스트까지 거리(랫스웜), front = 엎드려 떨어지는지,
 --- endAt = 이 스킬이 끝나는 시각 (그때까지 bites 번 물린다), (x, y) = 맞은 사람이 알려 온 자기 자리
-local function throwPlayer(rec, p, kind, front, dx, dy, along, t, endAt, bites, x, y)
+local function throwPlayer(rec, p, kind, front, dx, dy, along, t, endAt, bites, x, y, own)
     local side = front and "Front" or "Back"
     local full = THROW.reach(kind, along)
     local lim, block = THROW.limit(x, y, p:getZ(), dx, dy, full)
+    if own then lim = math.max(math.min(own, full), 0) end   -- 맞은 사람이 이미 이 거리로 날아가고 있다
     local pl = THROW.plan(kind, side, along, lim)
     _thrown[p:getOnlineID()] = t + (pl.total + THROW.GETUP_S) * 1000
     local a = { pid = p:getOnlineID(), kind = kind, side = side, dx = dx, dy = dy, along = along, lim = lim }
@@ -500,9 +505,9 @@ function S.hit(p, a)
     log("hit kind=" .. kind .. " player=" .. tostring(p:getUsername()) .. string.format(" at=%.1f,%.1f serverLag=%.2f", x, y, dist(x, y, p:getX(), p:getY())))
     local front = a.side == "Front"
     if kind == "spout" then
-        throwPlayer(rec, p, kind, front, dx, dy, 0, t, e.t0 + C.seqMs("strike"), C.BITES_SPOUT, x, y)
+        throwPlayer(rec, p, kind, front, dx, dy, 0, t, e.t0 + C.seqMs("strike"), C.BITES_SPOUT, x, y, tonumber(a.lim))
     else
-        throwPlayer(rec, p, kind, front, dx, dy, along, t, e.t0 + C.DASH_END_S * 1000, e.bites, x, y)
+        throwPlayer(rec, p, kind, front, dx, dy, along, t, e.t0 + C.DASH_END_S * 1000, e.bites, x, y, tonumber(a.lim))
     end
 end
 
@@ -591,7 +596,8 @@ local function putDest(a, dest, tx, ty)
     a.dx2, a.dy2 = dirTo(dest.x, dest.y, tx, ty)
 end
 
-local function startVanish(rec, target, t, why)
+--- struck = 맞아서 쓰는 배니시: 클라가 비틀거림과 하던 동작을 끊고 시작한다
+local function startVanish(rec, target, t, why, struck)
     local z = rec.z
     rec.ox, rec.oy = z:getX(), z:getY()
     local tx, ty = target:getX(), target:getY()
@@ -604,14 +610,17 @@ local function startVanish(rec, target, t, why)
         return false
     end
     rec.seq, rec.beganAt = "vanish", t
+    rec.field, rec.calmAt = true, nil   -- 라이즈가 끝나면 장판이 깔려 있다
     rec.busyUntil = t + C.seqMs("vanish") + BUSY_PAD_MS
     rec.immuneUntil = t + C.seqMs("vanish") + IMMUNE_PAD_MS
     rec.nextVanish = rec.busyUntil + C.VANISH_COOLDOWN_MS
     rec.nextSwarm = math.max(rec.nextSwarm, rec.busyUntil + 1000)
+    rec.nextSnap = math.max(rec.nextSnap, rec.busyUntil + 1000)
     rec.beatAt = rec.busyUntil + FIELD_BEAT_MS
     rec.aim = { at = t + C.VANISH_AIM_MS, target = target, x = dest.x, y = dest.y, z = dest.z }
     local a = argsFor(z)
     a.seq = "vanish"
+    if struck then a.force = 1 end
     a.dx, a.dy = dirTo(rec.ox, rec.oy, tx, ty)
     putDest(a, dest, tx, ty)
     send("Play", a)
@@ -619,6 +628,39 @@ local function startVanish(rec, target, t, why)
         .. string.format(" dist=%.1f from=%.1f,%.1f to=%.1f,%.1f,%d", d, rec.ox, rec.oy, dest.x, dest.y, dest.z)
         .. " searched=" .. tostring(searched) .. " state=" .. stateOf(z))
     return true
+end
+
+--- 밀치기나 근접 무기에 맞았다. 쿨타임이면 아무 일도 없다
+local function noteStruck(rec, p, t)
+    if rec.immune or rec.dying or t < rec.immuneUntil or t < rec.nextVanish or not C.validPlayer(p) then return end
+    if rec.struck then return end
+    rec.struck = { p = p, untilMs = t + C.STRUCK_KEEP_MS }
+    log("struck zid=" .. tostring(rec.z:getOnlineID()) .. " by=" .. tostring(p:getUsername()) .. " seq=" .. tostring(t < rec.busyUntil and rec.seq or "-")
+        .. " state=" .. stateOf(rec.z))
+end
+
+-- 넘어졌거나 담장을 넘는 중이면 끝날 때까지 기다린다. 비틀거리는 중이면 클라가 끊고 시작한다
+local function stepStruck(rec, t)
+    local e, z = rec.struck, rec.z
+    if t > e.untilMs or not C.validPlayer(e.p) then
+        rec.struck = nil
+        log("struck forgotten zid=" .. tostring(z:getOnlineID()) .. " state=" .. stateOf(z))
+        return
+    end
+    if t < rec.nextVanish then return end
+    if not C.STAGGER_STATES[stateOf(z)] and not canAct(z) then return end
+    if z:isKnockedDown() or z:isOnFloor() then return end
+    rec.struck = nil
+    if not startVanish(rec, e.p, t, "struck", true) then return end
+    rec.struckWas = e
+    -- 하던 스킬을 끊는다: 아직 쥐가 안 나간 파도와 자리를 안 잡은 쥐기둥은 없던 일로 하고 쿨타임도 돌려준다
+    local d = rec.dash
+    if d and (t - d.t0) / 1000 < C.DASH_OUT_A_S then
+        rec.dash = nil
+        if d.kind == "snap" then rec.nextSnap = rec.busyUntil + 1000 else rec.nextSwarm = rec.busyUntil + 1000 end
+        log(d.kind .. " cancelled by vanish zid=" .. tostring(z:getOnlineID()))
+    end
+    if rec.spout and not rec.spout.x then rec.spout = nil end
 end
 
 -- 잠기기 직전: 그동안 표적이 움직였으면 도착 자리를 다시 고른다
@@ -740,10 +782,11 @@ local function think(rec, t)
     if t >= rec.nextVanish and d > C.VANISH_FAR and startVanish(rec, tg, t, "far") then return end
     -- 문을 두드리는 중이면 시선이 막혀 있어도, 바로 뒤에 있어도 쏜다 (파도가 문·바리케이드를 깎는다)
     local thumping = stateOf(z) == "thump"
-    if t >= rec.nextSwarm and (d >= C.SWARM_MIN_DIST or thumping) and d <= C.SWARM_MAX_DIST then
-        if thumping or open then
-            startSwarm(rec, tg, t, thumping and "thump" or "target")
-        end
+    if rec.dash or d > C.SWARM_MAX_DIST or not (thumping or (open and d >= C.SWARM_MIN_DIST)) then return end
+    if t >= rec.nextSwarm then
+        startSwarm(rec, tg, t, thumping and "thump" or "target")
+    elseif t >= rec.nextSnap and not thumping and not isThrown(tg, t) then
+        startSwarm(rec, tg, t, "target", true)
     end
 end
 
@@ -785,6 +828,7 @@ local function stepCultist(rec, t)
         startDeath(rec, t, "health spent")
         return
     end
+    if rec.struck then stepStruck(rec, t) end
     if rec.aim then stepAim(rec, t) end
     if rec.dash then stepDash(rec, t) end
     if rec.spout then stepSpout(rec, t) end
@@ -793,7 +837,8 @@ local function stepCultist(rec, t)
         rec.nextThink = t + 300
         think(rec, t)
     end
-    if rec.field and t >= (rec.beatAt or 0) and t >= rec.busyUntil then
+    -- 스파우트가 쉬지 않고 이어져도 보낸다. 릴리즈·배니시는 beatAt 을 동작 뒤로 미뤄 둔다
+    if rec.field and t >= (rec.beatAt or 0) then
         rec.beatAt = t + FIELD_BEAT_MS
         send("Field", argsFor(z))
     end
@@ -850,9 +895,17 @@ Events.OnZombieDead.Add(function(z)
 end)
 
 -- 한 틱에 여러 번 맞아도 무적이 풀리지 않게, 맞는 순간 다시 세운다 (피해 계산보다 먼저 불린다)
-Events.OnWeaponHitCharacter.Add(function(_attacker, target, _weapon, _damage)
+-- 밀치기는 무기가 맨손(BareHands)으로 온다. 총·폭발·멀리서 온 것은 배니시를 부르지 않는다
+Events.OnWeaponHitCharacter.Add(function(attacker, target, weapon, _damage)
     local rec = _cult[target]
-    if rec and (rec.immune or rec.dying) then target:setAvoidDamage(true) end
+    if not rec then return end
+    if rec.immune or rec.dying then
+        target:setAvoidDamage(true)
+        return
+    end
+    if not weapon or weapon:isRanged() or weapon:isExplosive() or not instanceof(attacker, "IsoPlayer") then return end
+    if dist(attacker:getX(), attacker:getY(), target:getX(), target:getY()) > HIT_DRIFT then return end
+    noteStruck(rec, attacker, now())
 end)
 
 --- 소유 클라가 알림: 이 컬티스트가 p 를 쫓고 있다. p 가 없으면 소리에 끌려 움직이는 중
@@ -879,6 +932,7 @@ function S.started(z, seq, p)
         rec.dash, rec.aim = nil, nil
         if rec.seq == "vanish" then rec.immuneUntil, rec.nextVanish = 0, t + 1000 end
         if rec.seq == "swarm" then rec.nextSwarm = t + 1000 end
+        if rec.seq == "swarmOnly" then rec.nextSnap = t + 1000 end
     end
     if seq == "release" then
         if rec.field then
@@ -910,13 +964,17 @@ function S.rejected(z, seq)
         rec.field = true
     elseif seq == "swarm" or seq == "swarmOnly" then
         rec.dash = nil
-        rec.nextSwarm = t + 1000
+        if seq == "swarm" then rec.nextSwarm = t + 1000 else rec.nextSnap = t + 1000 end
     elseif seq == "strike" then
         rec.spout = nil
     elseif seq == "vanish" then
         rec.aim = nil
         rec.immuneUntil = 0
         rec.nextVanish = t + 1000
+        local e = rec.struckWas
+        if e and t < e.untilMs then
+            rec.struck, rec.nextVanish = e, t + 300   -- 맞은 순간 넘어져서 못 틀었다: 일어나면 다시
+        end
     end
     log("rolled back (client could not play) seq=" .. tostring(seq) .. " zid=" .. tostring(z:getOnlineID())
         .. " state=" .. stateOf(z) .. " field=" .. tostring(rec.field))
@@ -942,7 +1000,7 @@ function S.test(z, what, player)
     end
     if what == "clear" then
         rec.field, rec.dash, rec.calmAt = false, nil, nil
-        rec.nextSwarm, rec.nextVanish = 0, 0   -- 재생 중인 동작(busyUntil)은 그대로 둔다
+        rec.nextSwarm, rec.nextSnap, rec.nextVanish = 0, 0, 0   -- 재생 중인 동작(busyUntil)은 그대로 둔다
         send("FieldOff", argsFor(z))
         log("clear, " .. why)
         return

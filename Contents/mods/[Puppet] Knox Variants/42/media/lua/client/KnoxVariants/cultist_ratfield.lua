@@ -33,7 +33,7 @@ local THROW = KnoxCultistThrow
 local LOG = "[KnoxVariants][RatField] "
 
 local ITEM_TYPE   = "Base.KnoxCultistRatField"
-local SWARM_END_S = 4.8      -- 파도의 마지막 쥐가 땅속으로 사라지는 때는 약 4.4초
+local SWARM_END_S = 4.0      -- 파도의 마지막 쥐가 땅속으로 사라지는 때는 약 3.6초
 local RECALL_END_S = 1.55    -- 회수만 할 때: 마지막 쥐가 1.47초에 코트 속으로 들어간 뒤 장판을 지운다 (2.03초부터는 돌진이라 그 전에 꺼야 한다)
 local WAVE_S_MIN  = 1.48     -- 그 전까지 파도 쥐는 전부 코트 속이라 그리지 않는다
 local RISE_END_S  = 4.0      -- 라이즈: 3.5초면 전부 제 궤도에 든다. 그 뒤로는 보통 장판
@@ -101,6 +101,17 @@ function F.aim(z, dx, dy, x, y)
             w.dx, w.dy, w.ang = dx, dy, angleOf(dx, dy)
             if x then w.x, w.y, w.pinned = x, y, true end
             return
+        end
+    end
+end
+
+--- 쥐가 아직 안 나간 파도를 없앤다 (맞아서 스킬이 끊겼을 때)
+function F.cancelWave(z)
+    for i = #_waves, 1, -1 do
+        local w = _waves[i]
+        if w.z == z and (KnoxClock.now() - w.s0) / 1000 < C.DASH_OUT_A_S then
+            table.remove(_waves, i)
+            print(LOG .. "wave cancelled zid=" .. tostring(w.zid))
         end
     end
 end
@@ -397,13 +408,14 @@ end
 Events.RenderOpaqueObjectsInWorld.Add(render)
 
 -- ───────── 명중 판정 (이 클라의 플레이어만) ─────────
--- 화면에 보이는 쥐와 내 실제 위치로 정한다. 맞았으면 서버에 알리고, 서버가 확인해 Throw 를 방송한다. 시험용 장판(컬티스트 없음)은 판정하지 않는다
+-- 화면에 보이는 쥐와 내 실제 위치로 정한다. 맞았으면 바로 날아가면서 서버에 알리고, 서버가 확인해 물림 피해를 넣고 남들에게 Throw 를 방송한다. 시험용 장판(컬티스트 없음)은 판정하지 않는다
 
 local function report(p, kind, zid, zobj, dx, dy, along, front)
     local a = { zid = zid, kind = kind, x = p:getX(), y = p:getY(), dx = dx, dy = dy, along = along, side = front and "Front" or "Back" }
     print(LOG .. "hit by " .. kind .. " zid=" .. tostring(zid) .. " player=" .. tostring(p:getUsername())
         .. string.format(" at=%.2f,%.2f along=%.2f", a.x, a.y, along))
     if isClient() then
+        a.lim = THROW.startOwn(p, kind, front, dx, dy, along)   -- 서버 답을 기다리면 그만큼 늦게 쓸려 간다
         sendClientCommand(p, C.NET, "Hit", a)
     elseif KnoxCultistServer then
         a.zobj = zobj
@@ -415,8 +427,8 @@ local function canHit(p, h)
     return C.validPlayer(p) and math.floor(p:getZ()) == math.floor(h) and p:getVehicle() == nil and not THROW.active(p)
 end
 
-local function judgeSpout(e, p, now, lead)
-    if now - e.t0 < C.SPOUT_HIT_MS - C.SPOUT_AIM_MS - lead then return false end
+local function judgeSpout(e, p, now)
+    if now - e.t0 < C.SPOUT_HIT_MS - C.SPOUT_AIM_MS then return false end
     local x, y = p:getX() - e.x, p:getY() - e.y
     local d = math.sqrt(x * x + y * y)
     if canHit(p, e.h) then
@@ -429,8 +441,8 @@ local function judgeSpout(e, p, now, lead)
     return true
 end
 
-local function judgeDash(f, p, now, lead)
-    local s = (now - f.s0 + lead) / 1000
+local function judgeDash(f, p, now)
+    local s = (now - f.s0) / 1000
     if s < C.DASH_OUT_A_S or s > C.DASH_END_S or not canHit(p, f.h) then return end
     local px, py = p:getX() - f.x, p:getY() - f.y
     local along = px * f.dx + py * f.dy
@@ -449,20 +461,20 @@ end
 
 Events.OnTick.Add(function()
     if #_waves == 0 and #_spouts == 0 then return end
-    local now, lead = KnoxClock.now(), isClient() and C.HIT_LEAD_MS or 0
+    local now = KnoxClock.now()
     for i = 0, getNumActivePlayers() - 1 do
         local p = getSpecificPlayer(i)
         if p then
             for j = 1, #_spouts do
                 local e = _spouts[j]
-                if (e.zid or e.zobj) and not (e.judged and e.judged[i]) and judgeSpout(e, p, now, lead) then
+                if (e.zid or e.zobj) and not (e.judged and e.judged[i]) and judgeSpout(e, p, now) then
                     e.judged = e.judged or {}
                     e.judged[i] = true
                 end
             end
             for j = 1, #_waves do
                 local w = _waves[j]
-                if w.z and not w.hit[p] then judgeDash(w, p, now, lead) end
+                if w.z and not w.hit[p] then judgeDash(w, p, now) end
             end
         end
     end

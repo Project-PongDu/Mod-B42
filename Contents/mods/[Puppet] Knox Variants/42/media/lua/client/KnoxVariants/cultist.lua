@@ -80,6 +80,13 @@ local function resume(z, k)
     return SLAM.resumeVanilla(z)
 end
 
+-- 맞아서 비틀거리는 상태를 바로 끝낸다. staggerback 은 타이머, hitreaction·bumped 는 클립이 끝났다는 이벤트로 빠져나간다
+-- (actiongroups/zombie/staggerback/to_idle.xml, hitreaction/to_idle.xml)
+local function endStagger(z)
+    z:setStateEventDelayTimer(0)
+    z:reportEvent("ActiveAnimFinishing")
+end
+
 local _dying = {} -- 죽는 동작이 끝나고 서버의 사망 통지를 기다리는 컬티스트 { z, untilMs }
 
 -- 랫스웜 조준 (소유 클라). 준비하는 동안 표적을 따라보다가, 첫 쥐가 나가는 순간의 방향으로 고정하고 서버에 알린다.
@@ -143,12 +150,20 @@ function M.play(z, name, opts)
     local k = zkey(z)
     local death = name == "death"
     if death and _seq[k] then finish(k, _seq[k], "dying") end   -- 하던 동작을 끊고 바로 죽는 동작으로
+    local force = name == "vanish" and opts ~= nil and tonumber(opts.force) == 1   -- 맞아서 쓰는 배니시
+    if force and not z:isOnFloor() and not z:isKnockedDown() then
+        KnoxCultistRatField.cancelWave(z)
+        if _seq[k] then
+            _seq[k].aimed = true   -- 안 나간 파도는 쏘지 않는다
+            finish(k, _seq[k], "struck")
+        end
+    end
     if _seq[k] then
         print(LOG .. "play rejected: busy zid=" .. tostring(z:getOnlineID()) .. " seq=" .. tostring(_seq[k].name))
         return false
     end
     local st = stateOf(z)
-    if z:isDead() or z:isOnFloor() or z:isKnockedDown() or not (death or C.HOLD_STATES[st or ""]) then
+    if z:isDead() or z:isOnFloor() or z:isKnockedDown() or not (death or C.HOLD_STATES[st or ""] or (force and C.STAGGER_STATES[st or ""])) then
         print(LOG .. "play rejected: state=" .. tostring(st) .. " onFloor=" .. tostring(z:isOnFloor())
             .. " zid=" .. tostring(z:getOnlineID()))
         return false
@@ -169,6 +184,7 @@ function M.play(z, name, opts)
         e.immune = true
         C.keepImmune(z)
         if opts and tonumber(opts.x2) then e.dest = opts end
+        if C.STAGGER_STATES[st or ""] then endStagger(z) end
     end
     if name == "vanish" and not (e.dx and e.dy) then
         -- 배니시: 쥐가 몸 모양에 맞춰 붙으므로 재생하는 동안 보는 방향이 바뀌면 안 된다
@@ -240,6 +256,7 @@ local function tick(z, k)
     -- 애니 변수는 다른 코드나 좀비 재로드로 지워질 수 있어 계속 세운다
     z:setVariable(C.progressVar(clip), el / len)
     if z:getVariableString(C.VAR_ANIM) ~= clip then z:setVariable(C.VAR_ANIM, clip) end
+    if e.name == "vanish" and C.STAGGER_STATES[stateOf(z) or ""] then endStagger(z) end   -- 비틀거리는 상태 폴더에는 배니시 노드가 없다
     if not isOwner(z) then
         e.held = false   -- 남의 소유 좀비는 고정하지 못한다 (모션만 보인다)
         return
@@ -557,7 +574,7 @@ local function onFillMenu(player, context, worldobjects, test)
         sub:addOption("Skill: Release (pray, rat field)" .. tail, z, onTestSkill, "release", playerObj)
         sub:addOption("Skill: Rat Spout (throws me 3 tiles)" .. tail, z, onTestSkill, "spout", playerObj)
         sub:addOption("Skill: Rat Swarm (dash toward me, field stays)" .. tail, z, onTestSkill, "swarm", playerObj)
-        sub:addOption("Skill: Instant Swarm (no rat field needed)" .. tail, z, onTestSkill, "snap", playerObj)
+        sub:addOption("Skill: Instant Swarm (dash toward me, 50 rats)" .. tail, z, onTestSkill, "snap", playerObj)
         sub:addOption("Skill: Vanish (teleport about 7 tiles from me)" .. tail, z, onTestSkill, "vanish", playerObj)
         sub:addOption("Skill: Recall (gather rats, back to idle)" .. tail, z, onTestSkill, "recall", playerObj)
         sub:addOption("Remove rat field, reset cooldowns" .. tail, z, onTestSkill, "clear", playerObj)
