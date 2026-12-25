@@ -11,7 +11,7 @@
 --   클라에 보내는 명령: Play { zid, seq, dx, dy, x2, y2, z2, dx2, dy2 } / VanishDest / Field(장판 유지 알림) / FieldOff
 --                        Spout { x, y, z, dx, dy }(쥐기둥이 솟는 자리) / Throw { pid, kind, side, dx, dy, along, lim }(맞은 플레이어를 날린다)
 -- 쥐는 클라 화면 연출이라 서버에는 없다. 돌진 명중은 셰이더와 같은 시간·속도 식으로 파도가 있는 구간을 계산해 정한다.
--- 맞은 사람이 받는 피해는 아직 없다 (hurt 함수, 피해 모델 미정).
+-- 맞은 사람은 맞은 순간부터 그 스킬이 끝날 때까지 같은 간격으로 C.BITE_COUNT 번 물린다 (startBites / stepBites / biteOnce).
 if isClient() then return end
 
 require "KnoxClock"
@@ -110,8 +110,14 @@ local function newRec(z, t)
     return rec
 end
 
+local endBites   -- 아래 '쥐에게 물리기' 에서 정의
+
 local function drop(rec, why)
     _cult[rec.z] = nil
+    if rec.bites then
+        for i = 1, #rec.bites do endBites(rec.bites[i], why) end
+        rec.bites = nil
+    end
     if rec.immune then
         rec.immune = false
         C.endImmune(rec.z)
@@ -169,13 +175,97 @@ local function hittable(p, h, t)
     return C.validPlayer(p) and math.floor(p:getZ()) == h and p:getVehicle() == nil and not isThrown(p, t)
 end
 
---- 맞은 사람이 받는 피해. kind = "spout" | "swept". 피해 모델이 정해지면 여기에 넣는다 (한 번 맞을 때 한 번 불린다)
-local function hurt(rec, p, kind)
-    log("hit kind=" .. kind .. " player=" .. tostring(p:getUsername()) .. " zid=" .. tostring(rec.z:getOnlineID()) .. " damage=none(undecided)")
+-- ── 쥐에게 물리기 ───────────────────────────────────────────────────────────
+-- 한 번 무는 판정은 KE WildLifes 감염된 쥐의 공격과 같다: 바닐라 BodyDamage.DamageFromAnimal (베임·깊은 상처 없는 동물) + 좀비 감염 없음.
+-- 그 함수는 IsoAnimal 을 받아야 해서 같은 순서로 옮겨 적었다. 맞은 반응(HitReaction)은 날아가는 동작을 끊으므로 뺐다.
+
+--- 쥐 한 마리의 힘. 바닐라 strength 유전자 (AnimalGene.initAllele + doMutation): 보통 0.2~0.6
+local function ratStrength()
+    local v = ZombRandFloat(0.2, 0.6)
+    if ZombRand(100) < 15 then v = ZombRandFloat(0, 1) end
+    if ZombRand(100) <= 10 then v = v + (ZombRand(2) == 0 and 0.05 or -0.05) end
+    if ZombRand(100) <= 5 then v = v + 0.2 end
+    return math.max(v, 0.05)
 end
 
---- 플레이어를 날린다. (dx, dy) = 날아가는 방향, along = 컬티스트까지 거리(랫스웜), front = 엎드려 떨어지는지
-local function throwPlayer(rec, p, kind, front, dx, dy, along, t)
+--- 한 번 문다
+local function biteOnce(b)
+    local p = b.p
+    local bd = p:getBodyDamage()
+    local i = ZombRand(BodyPartType.ToIndex(BodyPartType.MAX))
+    local part, blood = bd:getBodyPart(BodyPartType.FromIndex(i)), BloodBodyPartType.FromIndex(i)
+    if ZombRand(100) < p:getBodyPartClothingDefense(i, true, false) then
+        b.blocked = b.blocked + 1
+        p:addHoleFromZombieAttacks(blood, false)
+        return
+    end
+    p:addHole(blood)
+    for _ = 1, 3 do p:splatBloodFloorBig() end
+    if ZombRand(2) == 0 then
+        b.scratches = b.scratches + 1
+        part:setScratched(true, true)   -- 둘째 true = 좀비 감염 없음
+    end
+    local dmg = C.BITE_DAMAGE * ratStrength()
+    local ty = part:getType()
+    if ty == BodyPartType.Head or ty == BodyPartType.Neck then
+        dmg = dmg * 4
+    elseif ty == BodyPartType.Torso_Upper then
+        dmg = dmg * 2
+    end
+    part:AddDamage(dmg)
+    b.health = b.health + dmg * BodyPartType.getDamageModifyer(i)
+    p:getStats():add(CharacterStat.PAIN, bd:getInitialScratchPain() * BodyPartType.getPainModifyer(i))
+    if MP then
+        syncBodyPart(part, 0xFFFFFFFFFFF)
+        syncPlayerStats(p, SyncPlayerStatsPacket.getBitMaskForStat(CharacterStat.PAIN))
+    end
+end
+
+--- 물리기가 끝났다. 옷 구멍은 여기서 한 번만 다른 클라에 알린다
+endBites = function(b, why)
+    if MP and b.n > 0 then b.p:syncVisuals() end
+    log("bites end kind=" .. b.kind .. " player=" .. tostring(b.p:getUsername()) .. " why=" .. tostring(why)
+        .. " bites=" .. b.n .. "/" .. C.BITE_COUNT .. " blocked=" .. b.blocked .. " scratches=" .. b.scratches
+        .. string.format(" healthLoss=%.2f", b.health))
+end
+
+--- 지금부터 endAt(스킬이 끝나는 시각)까지 같은 간격으로 C.BITE_COUNT 번: 첫 번은 맞은 순간, 마지막은 endAt
+local function startBites(rec, p, kind, t, endAt)
+    if p:isGodMod() then
+        log("bites skipped: god mode player=" .. tostring(p:getUsername()))
+        return
+    end
+    rec.bites = rec.bites or {}
+    local gap = math.max(endAt - t, 0) / (C.BITE_COUNT - 1)
+    rec.bites[#rec.bites + 1] = { p = p, kind = kind, t0 = t, gap = gap, n = 0, blocked = 0, scratches = 0, health = 0 }
+    log("bites start kind=" .. kind .. " player=" .. tostring(p:getUsername()) .. " zid=" .. tostring(rec.z:getOnlineID())
+        .. string.format(" gapMs=%.0f", gap))
+end
+
+local function stepBites(rec, t)
+    local keep = {}
+    for k = 1, #rec.bites do
+        local b = rec.bites[k]
+        local why = nil
+        while not why and t >= b.t0 + b.gap * b.n do
+            if b.p:isDead() then
+                why = "player dead"
+            elseif not b.p:isExistInTheWorld() then
+                why = "player gone"
+            else
+                b.n = b.n + 1
+                biteOnce(b)
+                if b.n >= C.BITE_COUNT then why = "done" end
+            end
+        end
+        if why then endBites(b, why) else keep[#keep + 1] = b end
+    end
+    rec.bites = #keep > 0 and keep or nil
+end
+
+--- 플레이어를 날린다. (dx, dy) = 날아가는 방향, along = 컬티스트까지 거리(랫스웜), front = 엎드려 떨어지는지,
+--- endAt = 이 스킬이 끝나는 시각 (그때까지 물린다)
+local function throwPlayer(rec, p, kind, front, dx, dy, along, t, endAt)
     local side = front and "Front" or "Back"
     local full = THROW.reach(kind, along)
     local lim, block = THROW.limit(p:getX(), p:getY(), p:getZ(), dx, dy, full)
@@ -184,7 +274,7 @@ local function throwPlayer(rec, p, kind, front, dx, dy, along, t)
     local a = { pid = p:getOnlineID(), kind = kind, side = side, dx = dx, dy = dy, along = along, lim = lim }
     if not MP then a.pobj = p end
     send("Throw", a)
-    hurt(rec, p, kind)
+    startBites(rec, p, kind, t, endAt)
     log("throw kind=" .. kind .. " side=" .. side .. " player=" .. tostring(p:getUsername())
         .. string.format(" along=%.1f dist=%.2f/%.2f secs=%.2f", along, lim, full, pl.total) .. " blockedBy=" .. tostring(block))
 end
@@ -246,7 +336,7 @@ local function stepSpout(rec, t)
                 local p = list:get(i)
                 if hittable(p, e.z, t) and dist(p:getX(), p:getY(), e.x, e.y) <= C.SPOUT_RADIUS then
                     hits = hits + 1
-                    throwPlayer(rec, p, "spout", ZombRand(2) == 1, e.dx, e.dy, 0, t)
+                    throwPlayer(rec, p, "spout", ZombRand(2) == 1, e.dx, e.dy, 0, t, e.t0 + C.seqMs("strike"))
                 end
             end
         end
@@ -390,7 +480,7 @@ local function stepDash(rec, t)
                 local ux, uy = dirTo(d.x, d.y, p:getX(), p:getY())
                 local f = p:getForwardDirection()
                 -- 등 돌리고 있으면(가는 쪽을 보고 있으면) 엎어지고, 마주 보고 있으면 뒤로 넘어간다
-                throwPlayer(rec, p, "swept", f:getX() * ux + f:getY() * uy > 0, ux, uy, r, t)
+                throwPlayer(rec, p, "swept", f:getX() * ux + f:getY() * uy > 0, ux, uy, r, t, d.t0 + C.DASH_END_S * 1000)
             end
         end
     end
@@ -590,6 +680,7 @@ local function stepCultist(rec, t)
     if rec.aim then stepAim(rec, t) end
     if rec.dash then stepDash(rec, t) end
     if rec.spout then stepSpout(rec, t) end
+    if rec.bites then stepBites(rec, t) end
     if t >= rec.nextThink then
         rec.nextThink = t + 300
         think(rec, t)
