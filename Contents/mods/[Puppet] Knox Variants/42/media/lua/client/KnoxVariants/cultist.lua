@@ -2,7 +2,7 @@
 --
 -- 스킬 판단은 서버(server/KnoxCultistServer.lua)가 하고, 이 파일은 서버 방송을 받아 동작을 재생하고 좀비를 움직인다:
 --   Play       { zid, seq, dx, dy, x2, y2, z2, dx2, dy2 } : 동작 클립 재생. (dx, dy) 를 보고 선다. vanish 는 (x2, y2, z2) 로 순간이동하고 (dx2, dy2) 를 본다
---   VanishDest { zid, x2, y2, z2, dx2, dy2 }              : 잠기기 직전에 고쳐 정한 도착 자리
+--   VanishDest { zid, x2, y2, z2, dx2, dy2 }              : 소유 클라가 잠기는 순간에 고쳐 정한 도착 자리
 --   WaveAim    { zid, x, y, dx, dy }                      : 랫스웜 쥐가 나가는 순간에 정해진 자리와 방향
 --   Field      { zid } : 이 컬티스트의 쥐 장판이 켜져 있다. 이 클라에 없으면 만든다 / FieldOff { zid } : 끈다
 --   Spout      { zid, x, y, z, dx, dy }                   : 그 자리에서 쥐기둥이 솟는다 (cultist_ratfield.lua)
@@ -111,6 +111,47 @@ local function aimWave(e, now)
     end
 end
 
+-- 배니시 도착 자리 (소유 클라). 콜랩스 동안 상대가 움직이는 속도를 재다가, 몸이 다 잠길 때 마지막으로 정하고 서버에 알린다.
+-- 서버가 정하면 상대 위치가 뒤처져 있고, 드러나기까지 약 2초 동안 뛰어간 거리만큼 멀리 나온다
+local function aimVanish(e, el)
+    if not e.dest or e.placed or e.i ~= 1 then return end
+    local p, z, t = e.target, e.z, KnoxClock.now()
+    if not C.validPlayer(p) then return end
+    local x, y = p:getX(), p:getY()
+    local s = e.track
+    if not s then
+        e.track = { x = x, y = y, t = t, vx = 0, vy = 0 }
+        return
+    end
+    if t - s.t >= 300 then
+        local dt = (t - s.t) / 1000
+        s.vx, s.vy, s.x, s.y, s.t = (x - s.x) / dt, (y - s.y) / dt, x, y, t
+    end
+    if el < C.CLIP_MS.VanishCollapse - (isClient() and C.HIT_LEAD_MS or 0) then return end
+    e.placed = true
+    local lx, ly = s.vx * C.VANISH_LEAD_S, s.vy * C.VANISH_LEAD_S
+    local l = math.sqrt(lx * lx + ly * ly)
+    if l > C.VANISH_LEAD_MAX then lx, ly = lx * C.VANISH_LEAD_MAX / l, ly * C.VANISH_LEAD_MAX / l end
+    local ms = getTimestampMs()
+    local d, searched = C.pickDest(z:getX(), z:getY(), z:getZ(), x, y, p:getZ(), x + lx, y + ly)
+    if not d then
+        print(LOG .. "vanish keeps place zid=" .. tostring(z:getOnlineID()) .. " searched=" .. tostring(searched))
+        return
+    end
+    local dx, dy = x + lx * 0.5 - d.x, y + ly * 0.5 - d.y
+    local n = math.max(math.sqrt(dx * dx + dy * dy), 0.01)
+    local a = { zid = z:getOnlineID(), x2 = d.x, y2 = d.y, z2 = d.z, dx2 = dx / n, dy2 = dy / n }
+    e.dest = a
+    KnoxCultistRatField.setDest(z, a)
+    print(LOG .. "vanish aimed zid=" .. tostring(z:getOnlineID()) .. string.format(" to=%.1f,%.1f player=%.1f,%.1f dist=%.1f speed=%.1f searched=%d ms=%d",
+        d.x, d.y, x, y, math.sqrt((d.x - x) * (d.x - x) + (d.y - y) * (d.y - y)), math.sqrt(s.vx * s.vx + s.vy * s.vy), searched, getTimestampMs() - ms))
+    if isClient() then
+        sendClientCommand(getPlayer(), C.NET, "VanishDest", a)
+    elseif KnoxCultistServer then
+        KnoxCultistServer.vanishDest(z, a.x2, a.y2, a.z2, a.dx2, a.dy2)
+    end
+end
+
 local function finish(k, e, why)
     if e.z and not e.z:isDead() and e.name ~= "death" then aimWave(e, true) end
     _seq[k] = nil
@@ -181,6 +222,7 @@ function M.play(z, name, opts)
         e.immune = true
         C.keepImmune(z)
         if opts and tonumber(opts.x2) then e.dest = opts end
+        if e.dest and isOwner(z) then e.target = opts.pobj or (opts.pid and getPlayerByOnlineID(tonumber(opts.pid))) end
         if C.STAGGER_STATES[st or ""] then endStagger(z) end
     end
     if name == "vanish" and not (e.dx and e.dy) then
@@ -231,6 +273,7 @@ local function tick(z, k)
     local el = KnoxClock.now() - e.t0
     if e.immune then C.keepImmune(z) end
     aimWave(e)
+    aimVanish(e, el)
     while el >= len do
         -- 끝난 클립은 끝 자세에 세워 둔다 (빠져나가는 노드가 처음 자세로 튀지 않게)
         z:setVariable(C.progressVar(clip), 1)
@@ -247,8 +290,16 @@ local function tick(z, k)
         if clip == "VanishRise" and e.dest then
             if isOwner(z) then teleport(z, e.dest) end
             e.dx, e.dy = tonumber(e.dest.dx2), tonumber(e.dest.dy2)
+            local p = e.target
+            if C.validPlayer(p) then
+                print(LOG .. string.format("vanish arrived playerDist=%.1f", math.sqrt((z:getX() - p:getX()) ^ 2 + (z:getY() - p:getY()) ^ 2)))
+            end
         end
         print(LOG .. "clip zid=" .. tostring(z:getOnlineID()) .. " seq=" .. tostring(e.name) .. " -> " .. tostring(clip))
+    end
+    if clip == "VanishRise" and el >= 1950 and e.target and not e.shown then
+        e.shown = true
+        print(LOG .. string.format("vanish shown playerDist=%.1f", math.sqrt((z:getX() - e.target:getX()) ^ 2 + (z:getY() - e.target:getY()) ^ 2)))
     end
     -- 애니 변수는 다른 코드나 좀비 재로드로 지워질 수 있어 계속 세운다
     z:setVariable(C.progressVar(clip), el / len)
@@ -480,11 +531,13 @@ end
 local function onVanishDest(args)
     local z = args.zobj or findZombie(tonumber(args.zid))
     local e = z and _seq[zkey(z)]
-    if not e or e.name ~= "vanish" or e.i ~= 1 then
+    if e and e.placed then return end   -- 내가 정한 자리의 방송
+    if not e or e.name ~= "vanish" or (e.i ~= 1 and KnoxClock.now() - e.t0 > C.VANISH_LATE_MS) then
         print(LOG .. "vanish destination ignored (too late or not playing) zid=" .. tostring(args.zid))
         return
     end
     e.dest = args
+    if e.i == 2 then e.dx, e.dy = tonumber(args.dx2), tonumber(args.dy2) end
     if KnoxCultistRatField then KnoxCultistRatField.setDest(z, args) end
 end
 

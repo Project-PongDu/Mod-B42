@@ -162,15 +162,77 @@ C.VANISH_GOAL = 5               -- 도착 자리의 표적까지 거리 (칸)
 C.VANISH_GOAL_MIN = 4
 C.VANISH_GOAL_MAX = 6.5
 C.VANISH_GOAL_MIN_FLOOR = 3     -- 표적이 다른 층일 때는 이만큼만 떨어져도 된다 (위층은 좁다)
-C.VANISH_RANGE = 15             -- 원래 자리에서 최대 이동 거리 (칸)
+C.VANISH_RANGE = 35             -- 원래 자리에서 최대 이동 거리 (칸). 15 로는 뛰는 사람을 못 따라잡았다 (12-26 로그)
 C.VANISH_MIN_MOVE = 4.5         -- 최소 이동 거리 (칸). 다른 클라는 3칸 넘게 떨어져야 좌표를 바로 옮긴다 (NetworkZombieAI.parse)
 C.VANISH_COOLDOWN_MS = 10000    -- 배니시가 끝난 뒤부터 (12-25 사용자: 일단 10초)
 C.VANISH_RETRY_MS = 3000        -- 갈 자리를 못 찾았을 때 다시 찾기까지
 C.STRUCK_KEEP_MS = 8000         -- 맞고 넘어졌을 때, 일어나서 배니시하려고 기억하는 시간
-C.VANISH_AIM_MS  = 2600         -- 잠기기 직전에 표적 위치로 도착 자리를 다시 정하는 시각
+C.VANISH_LEAD_S  = 2.0          -- 도착 자리를 정한 뒤 모습이 드러날 때까지 (초). 그동안 상대가 움직일 거리를 미리 셈한다
+C.VANISH_LEAD_MAX = 12          -- 미리 셈하는 거리의 한도 (칸)
+C.VANISH_LATE_MS = 400          -- 라이즈가 이만큼 지날 때까지는 늦게 온 도착 자리로 옮긴다 (쥐탑이 아직 안 보인다)
 
 -- 맞아서 비틀거리는 상태. 맞은 배니시만 이 상태에서 시작한다 (cultist.lua 가 상태를 바로 끝낸다)
 C.STAGGER_STATES = { staggerback = true, hitreaction = true, ["hitreaction-hit"] = true, bumped = true }
+
+--- 배니시 도착 자리를 고른다 (서버: 시작할 때, 소유 클라: 잠기는 순간 마지막으로).
+--- (ox, oy, oz) = 컬티스트, (tx, ty, tz) = 상대가 지금 있는 자리, (px, py) = 모습이 드러날 때 상대가 있을 자리 (안 움직이면 지금 자리와 같다).
+--- 두 자리 모두에서 C.VANISH_GOAL 칸에 가까운 칸을 고른다: 계속 뛰어도, 갑자기 멈춰도 거리가 맞는다.
+--- 같은 층이면 원래 자리에서, 다른 층이면 상대의 칸에서 걸어갈 수 있는 칸만 본다 (벽·닫힌 문·창문은 못 넘는다). 그만큼 가까운 칸이 없으면 갈 수 있는 데까지 다가간다.
+--- 반환: { x, y, z }(칸 가운데) 또는 nil, 훑은 칸 수
+local STEPS = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }
+function C.pickDest(ox, oy, oz, tx, ty, tz, px, py)
+    ox, oy, oz, tz = math.floor(ox), math.floor(oy), math.floor(oz), math.floor(tz)
+    local cross = tz ~= oz
+    local cell = getCell()
+    local function len(ax, ay, bx, by) return math.sqrt((ax - bx) * (ax - bx) + (ay - by) * (ay - by)) end
+    local sx, sy = ox, oy
+    if cross then sx, sy = math.floor(tx), math.floor(ty) end
+    local start = cell:getGridSquare(sx, sy, tz)
+    if not start or len(sx, sy, ox, oy) > C.VANISH_RANGE then return nil, 0 end
+    local goalMin = cross and C.VANISH_GOAL_MIN_FLOOR or C.VANISH_GOAL_MIN
+    local before = len(ox + 0.5, oy + 0.5, tx, ty)
+    -- 훑는 범위: 두 점(원래 자리, 드러날 때 상대 자리)을 잇는 길쭉한 타원. 넓은 원을 다 훑으면 한 프레임이 끊긴다
+    local wide = len(ox, oy, px, py) + 14
+    local function keyOf(x, y) return (x - ox + 100) * 1000 + (y - oy + 100) end
+    local seen = { [keyOf(sx, sy)] = true }
+    local queue = { { start, sx, sy } }
+    local head, cand = 1, {}
+    while head <= #queue do
+        local q = queue[head]
+        head = head + 1
+        local sq, qx, qy = q[1], q[2], q[3]
+        if len(qx, qy, ox, oy) >= C.VANISH_MIN_MOVE then
+            local d0, d1 = len(qx + 0.5, qy + 0.5, tx, ty), len(qx + 0.5, qy + 0.5, px, py)
+            if d0 >= goalMin and d1 >= goalMin and (d0 <= C.VANISH_GOAL_MAX or d0 < before - 3) then
+                cand[#cand + 1] = { x = qx, y = qy, s = math.abs(d0 - C.VANISH_GOAL) + math.abs(d1 - C.VANISH_GOAL) + ZombRandFloat(0, 0.5) }
+            end
+        end
+        for i = 1, 4 do
+            local nx, ny = qx + STEPS[i][1], qy + STEPS[i][2]
+            local key = keyOf(nx, ny)
+            local d = len(nx, ny, ox, oy)
+            if not seen[key] and d <= C.VANISH_RANGE and d + len(nx, ny, px, py) <= wide then
+                local to = cell:getGridSquare(nx, ny, tz)
+                if to and to:TreatAsSolidFloor() and to:isFree(false) and not to:isVehicleIntersecting()
+                    and not sq:isBlockedTo(to) and not sq:isWindowTo(to) then
+                    seen[key] = true
+                    queue[#queue + 1] = { to, nx, ny }
+                end
+            end
+        end
+    end
+    if #cand == 0 then return nil, #queue end
+    table.sort(cand, function(a, b) return a.s < b.s end)
+    local best = cand[1]
+    for i = 1, math.min(#cand, 12) do
+        if cand[i].s > cand[1].s + 2 then break end
+        if C.lineOpen(cand[i].x, cand[i].y, tz, tx, ty, tz) then
+            best = cand[i]
+            break
+        end
+    end
+    return { x = best.x + 0.5, y = best.y + 0.5, z = tz }, #queue
+end
 
 --- 클립 이름 -> 재생 위치 변수 이름
 function C.progressVar(clip)

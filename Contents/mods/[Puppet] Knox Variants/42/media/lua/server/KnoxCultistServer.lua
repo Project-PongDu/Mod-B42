@@ -14,6 +14,7 @@
 --   클라에 보내는 명령: Play { zid, seq, dx, dy, x2, y2, z2, dx2, dy2 } / VanishDest / Field(장판 유지 알림) / FieldOff
 --                        Spout { zid, x, y, z, dx, dy }(쥐기둥이 솟는 자리) / Throw { pid, kind, side, dx, dy, along, lim }(맞은 플레이어를 날린다)
 --   클라가 보내는 것: Hit { zid, kind, x, y, dx, dy, along, side }(맞았다) / Aim { zid, x, y, dx, dy }(쥐가 나가는 순간의 자리와 방향) / Rejected /
+--                        VanishDest { zid, x2, y2, z2, dx2, dy2 }(잠기는 순간에 정한 도착 자리) /
 --                        Aggro { zid, pid }(쫓는 표적, 소리면 pid -1) / Started { zid, seq, pid }(소유 클라가 먼저 시작한 동작)
 -- 쥐는 클라 화면 연출이라 서버에는 없다. 명중은 맞는 사람의 클라가 판정하고(cultist_ratfield.lua) 서버는 확인만 한다 (S.hit).
 -- 오브젝트 피해는 셰이더와 같은 시간·속도 식으로 파도가 있는 구간을 서버가 계산한다.
@@ -532,66 +533,6 @@ function S.aim(z, x, y, dx, dy)
 end
 
 -- ── 배니시 ──────────────────────────────────────────────────────────────────
-local STEPS = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }
-
---- 도착 자리를 고른다. 표적까지 C.VANISH_GOAL 칸에 가깝고 표적이 보이는 칸을 우선한다.
----   같은 층: 컬티스트 자리에서 걸어서 갈 수 있는 칸만 훑는다(벽·닫힌 문·창문을 넘지 않는다).
----   다른 층: 표적 자리에서 걸어서 갈 수 있는 칸을 표적의 층에서 훑는다(계단은 안 따라간다).
---- 어느 쪽이든 원래 자리에서 수평으로 C.VANISH_RANGE 칸 안, C.VANISH_MIN_MOVE 칸 이상 떨어진 칸.
---- 반환: { x, y, z }(칸 가운데) 또는 nil, 훑은 칸 수
-local function pickDest(rec, tx, ty, tz)
-    local z = rec.z
-    local ox, oy, oz = math.floor(rec.ox or z:getX()), math.floor(rec.oy or z:getY()), math.floor(z:getZ())
-    tz = math.floor(tz or oz)
-    local cross = tz ~= oz
-    local cell = getCell()
-    local sx, sy = ox, oy
-    if cross then sx, sy = math.floor(tx), math.floor(ty) end
-    local start = cell:getGridSquare(sx, sy, tz)
-    if not start then return nil, 0 end
-    local R = C.VANISH_RANGE
-    if (sx - ox) * (sx - ox) + (sy - oy) * (sy - oy) > R * R then return nil, 0 end
-    local goalMin = cross and C.VANISH_GOAL_MIN_FLOOR or C.VANISH_GOAL_MIN
-    local function keyOf(x, y) return (x - ox + 100) * 1000 + (y - oy + 100) end
-    local seen = { [keyOf(sx, sy)] = true }
-    local queue = { { start, sx, sy } }
-    local head, cand = 1, {}
-    while head <= #queue do
-        local q = queue[head]
-        head = head + 1
-        local sq, qx, qy = q[1], q[2], q[3]
-        local moved = dist(qx, qy, ox, oy)
-        if moved >= C.VANISH_MIN_MOVE then
-            local d = dist(qx + 0.5, qy + 0.5, tx, ty)
-            if d >= goalMin and d <= C.VANISH_GOAL_MAX then
-                cand[#cand + 1] = { x = qx, y = qy, s = math.abs(d - C.VANISH_GOAL) + ZombRandFloat(0, 0.5) }
-            end
-        end
-        for i = 1, 4 do
-            local nx, ny = qx + STEPS[i][1], qy + STEPS[i][2]
-            local key = keyOf(nx, ny)
-            if not seen[key] and (nx - ox) * (nx - ox) + (ny - oy) * (ny - oy) <= R * R then
-                local to = cell:getGridSquare(nx, ny, tz)
-                if to and to:TreatAsSolidFloor() and to:isFree(false) and not to:isVehicleIntersecting()
-                    and not sq:isBlockedTo(to) and not sq:isWindowTo(to) then
-                    seen[key] = true
-                    queue[#queue + 1] = { to, nx, ny }
-                end
-            end
-        end
-    end
-    if #cand == 0 then return nil, #queue end
-    table.sort(cand, function(a, b) return a.s < b.s end)
-    local best = cand[1]
-    for i = 1, math.min(#cand, 12) do
-        if C.lineOpen(cand[i].x, cand[i].y, tz, tx, ty, tz) then
-            best = cand[i]
-            break
-        end
-    end
-    return { x = best.x + 0.5, y = best.y + 0.5, z = tz }, #queue
-end
-
 local function putDest(a, dest, tx, ty)
     a.x2, a.y2, a.z2 = dest.x, dest.y, dest.z
     a.dx2, a.dy2 = dirTo(dest.x, dest.y, tx, ty)
@@ -614,7 +555,7 @@ local function startVanish(rec, target, t, why, force)
     rec.ox, rec.oy = z:getX(), z:getY()
     local tx, ty = target:getX(), target:getY()
     local d = dist(rec.ox, rec.oy, tx, ty)
-    local dest, searched = pickDest(rec, tx, ty, target:getZ())
+    local dest, searched = C.pickDest(rec.ox, rec.oy, z:getZ(), tx, ty, target:getZ(), tx, ty)
     if not dest then
         rec.nextVanish = t + C.VANISH_RETRY_MS
         log("vanish skipped: no place zid=" .. tostring(z:getOnlineID()) .. " searched=" .. tostring(searched)
@@ -629,9 +570,9 @@ local function startVanish(rec, target, t, why, force)
     rec.nextSwarm = math.max(rec.nextSwarm, rec.busyUntil + 1000)
     rec.nextSnap = math.max(rec.nextSnap, rec.busyUntil + 1000)
     rec.beatAt = rec.busyUntil + FIELD_BEAT_MS
-    rec.aim = { at = t + C.VANISH_AIM_MS, target = target, x = dest.x, y = dest.y, z = dest.z }
     local a = argsFor(z)
-    a.seq = "vanish"
+    a.seq, a.pid = "vanish", target:getOnlineID()   -- 도착 자리는 소유 클라가 pid 를 보고 다시 정한다 (S.vanishDest)
+    if not MP then a.pobj = target end
     rec.forced, rec.struckWas = force == true, nil
     if force then
         a.force = 1
@@ -671,27 +612,18 @@ local function stepStruck(rec, t)
     rec.struckWas = e
 end
 
--- 잠기기 직전: 그동안 표적이 움직였으면 도착 자리를 다시 고른다
-local function stepAim(rec, t)
-    local aim = rec.aim
-    if t < aim.at then return end
-    rec.aim = nil
-    local p, z = aim.target, rec.z
-    if not C.validPlayer(p) then return end
-    local tx, ty = p:getX(), p:getY()
-    local d = dist(aim.x, aim.y, tx, ty)
-    local same = math.floor(p:getZ()) == aim.z
-    local near = aim.z == math.floor(z:getZ()) and C.VANISH_GOAL_MIN or C.VANISH_GOAL_MIN_FLOOR
-    if same and d >= near and d <= C.VANISH_GOAL_MAX then return end
-    local dest = pickDest(rec, tx, ty, p:getZ())
-    if not dest then
-        log("vanish keeps place zid=" .. tostring(z:getOnlineID()) .. string.format(" dist=%.1f", d))
+--- 소유 클라가 알림: 잠기는 순간에 마지막으로 정한 도착 자리. 서버가 아는 상대 위치는 뒤처져 있어 소유 클라가 정한다. 다른 클라에도 전한다
+function S.vanishDest(z, x, y, h, dx, dy)
+    local rec = z and _cult[z]
+    if not rec or rec.seq ~= "vanish" or not (x and y and h and dx and dy) then return end
+    if dist(rec.ox, rec.oy, x, y) > C.VANISH_RANGE + 2 then
+        log(string.format("vanish destination ignored: too far %.1f zid=", dist(rec.ox, rec.oy, x, y)) .. tostring(z:getOnlineID()))
         return
     end
+    log(string.format("vanish re-aimed to=%.1f,%.1f,%d zid=", x, y, h) .. tostring(z:getOnlineID()))
     local a = argsFor(z)
-    putDest(a, dest, tx, ty)
+    a.x2, a.y2, a.z2, a.dx2, a.dy2 = x, y, h, dx, dy
     send("VanishDest", a)
-    log("vanish re-aimed zid=" .. tostring(z:getOnlineID()) .. string.format(" dist=%.1f to=%.1f,%.1f", d, dest.x, dest.y))
 end
 
 -- ── 너바나 ───────────────────────────────────────────────────────────
@@ -716,7 +648,7 @@ end
 local function startDeath(rec, t, why)
     local z = rec.z
     rec.dying = { since = t }
-    rec.dash, rec.spout, rec.aim, rec.field = nil, nil, nil, false
+    rec.dash, rec.spout, rec.field = nil, nil, false
     if rec.bites then
         for i = 1, #rec.bites do endBites(rec.bites[i], "cultist dying") end
         rec.bites = nil
@@ -857,7 +789,6 @@ local function stepCultist(rec, t)
         return
     end
     if rec.struck then stepStruck(rec, t) end
-    if rec.aim then stepAim(rec, t) end
     if rec.dash then stepDash(rec, t) end
     if rec.spout then stepSpout(rec, t) end
     if rec.bites then stepBites(rec, t) end
@@ -959,7 +890,7 @@ function S.started(z, seq, p)
         -- 서버가 막 건 스킬과 엇갈렸다. 소유 클라는 이미 다른 동작 중이라 그 스킬은 나오지 않는다
         rec.beatAt = t   -- 미뤄 둔 장판 알림을 바로 다시 보낸다
         log("own start replaces seq=" .. tostring(rec.seq) .. " zid=" .. tostring(z:getOnlineID()))
-        rec.dash, rec.aim = nil, nil
+        rec.dash = nil
         if rec.seq == "vanish" then rec.immuneUntil, rec.nextVanish = 0, t + 1000 end
         if rec.seq == "swarm" then rec.nextSwarm = t + 1000 end
         if rec.seq == "swarmOnly" then rec.nextSnap = t + 1000 end
@@ -1001,7 +932,6 @@ function S.rejected(z, seq)
     elseif seq == "strike" then
         rec.spout = nil
     elseif seq == "vanish" then
-        rec.aim = nil
         rec.immuneUntil = 0
         rec.nextVanish = t + 1000
         local e = rec.struckWas
@@ -1038,6 +968,10 @@ if MP then
                     break
                 end
             end
+            return
+        end
+        if command == "VanishDest" then
+            S.vanishDest(findZombie(zid), tonumber(args["x2"]), tonumber(args["y2"]), tonumber(args["z2"]), tonumber(args["dx2"]), tonumber(args["dy2"]))
             return
         end
         if command == "Aggro" then

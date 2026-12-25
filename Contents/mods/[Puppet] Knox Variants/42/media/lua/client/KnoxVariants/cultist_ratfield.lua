@@ -198,7 +198,15 @@ end
 
 function F.setDest(z, dest)
     local f = _fields[keyOf(z)]
-    if f and f.col0 then f.dest = dest end
+    if not f then return end
+    if f.col0 then
+        f.dest = dest
+    elseif f.rise0 and KnoxClock.now() - f.rise0 <= C.VANISH_LATE_MS then
+        -- 방송이 라이즈보다 조금 늦게 왔다: 쥐탑이 보이기 전이라 자리만 옮긴다
+        f.x, f.y, f.h = tonumber(dest.x2), tonumber(dest.y2), tonumber(dest.z2)
+        f.dx, f.dy = tonumber(dest.dx2), tonumber(dest.dy2)
+        f.ang = angleOf(f.dx, f.dy)
+    end
 end
 
 function F.keep(z)
