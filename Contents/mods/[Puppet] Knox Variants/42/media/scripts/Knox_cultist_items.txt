@@ -105,4 +105,17 @@ module KnoxVariants
         WorldRender = false,
         hidden = true,
     }
+
+    /* 릴리즈 연출용 쥐 모형 (여성 아웃핏 KnoxVariant_09 전용, 숨김). 1/1000 크기로 접혀 있다가 기도 클립
+       (Zombie_KnoxCultist_PrayLoop)이 뼈 Bip01_Prop1·Bip01_Prop2·Bip01_BackPack 을 1000배로 키우는 동안만 보인다.
+       다른 클립에서는 뼈 크기가 1 이라 점으로 줄어 안 보인다. 루팅창에 안 보이고 시체에 남는다. */
+    item KnoxCultistRats
+    {
+        DisplayCategory = ZedDmg,
+        ItemType = base:clothing,
+        BodyLocation = base:zeddmg,
+        ClothingItem = Knox_CultistRats,
+        WorldRender = false,
+        hidden = true,
+    }
 }

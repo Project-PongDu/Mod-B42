@@ -1,6 +1,7 @@
 local _a = {}
 
 local banshee = require("KnoxVariants/banshee")
+local cultist = require("KnoxVariants/cultist")
 require "KnoxRumbler"
 local RUMB = KnoxRumbler
 
@@ -205,6 +206,8 @@ local function initVariant(zombie, kind)
     zombie:setVariable(SLAM.VAR_THUMP, kind == "slammer")
     -- 밴시 느린 달리기·포효 노드 조건도 같은 이유로 다른 종류면 지운다
     if kind ~= "banshee" then banshee.clearVars(zombie) end
+    -- 컬티스트 기도·땅 짚기 노드 조건도 같다
+    if kind ~= "cultist" then cultist.clearVars(zombie) end
     if kind == "brute" then
         -- 괴력(ZombieLore.Strength=1 스왑 + DoZombieStats)은 뺐다: B42 DoZombieStats 는
         -- strength == -1(최초 생성·재사용 리셋 직후)일 때만 근력을 정해 이 시점엔 효과가 없고,
@@ -246,6 +249,11 @@ local function initVariant(zombie, kind)
     elseif kind == "rumbler" then
         -- 럼블러: 빠른 걸음 고정 (speedType 2). 스프린터(1)로 두면 추격 중 스스로 넘어지는 판정과 공격 때 플레이어
         -- 감속이 붙는다. 구르기 속도는 구르기 노드가 정한다. 양팔이 없고 얼굴이 뭉개져 물지 못한다.
+        zombie:doFastShambler()
+        zombie:setNoTeeth(true)
+    elseif kind == "cultist" then
+        -- 컬티스트: 빠른 걸음 고정 (speedType 2, 12-25 사용자 결정). 직접 물지 않고 쥐를 부린다.
+        -- 스킬(릴리즈·버로우·랫스웜)은 아직 없고 시험 재생만 있다 (KnoxVariants/cultist.lua).
         zombie:doFastShambler()
         zombie:setNoTeeth(true)
     end
@@ -306,7 +314,7 @@ local _hpSnap = {}
 -- 밴시는 12-07 부터 뛰는 좀비(initVariant doSprinter)인데 여기서 빠져 있었다 (12-09 추가)
 local SPRINT_KIND = { brute = true, tracer = true, sprinter = true, banshee = true }
 -- 빠른 걸음이어야 하는 종류: walkType 이 숫자만("1"~"5")이어야 한다 (sprint*/slow* 면 덮어써진 것)
-local FAST_KIND = { slammer = true, roach = true, rumbler = true }
+local FAST_KIND = { slammer = true, roach = true, rumbler = true, cultist = true }
 
 local function guardStats(zombie, kind)
     if not zombie:getVariableBoolean("KVVariantInit") then return end
@@ -3346,6 +3354,8 @@ local function applyVariant(zombie)
         updateSlammerThump(zombie)
     elseif kind == "rumbler" then
         if RUMB.clientUpdate then RUMB.clientUpdate(zombie) end
+    elseif kind == "cultist" then
+        cultist.update(zombie)
     end
     applySensesOnce(zombie, kind)                      -- 종류별 갱신(로치 기어가기 전환) 뒤에
 end
@@ -3383,6 +3393,7 @@ local NAME_KEY = {
     tracer   = "IGUI_KnoxVariants_name_tracer",
     slammer  = "IGUI_KnoxVariants_name_slammer",
     rumbler  = "IGUI_KnoxVariants_name_rumbler",
+    cultist  = "IGUI_KnoxVariants_name_cultist",
 }
 
 local TAG_COLOR = {
@@ -3393,6 +3404,7 @@ local TAG_COLOR = {
     tracer   = {0, 200, 180},   -- 파쿠르 테마 청록
     slammer  = {230, 200, 0},   -- 중장비 노랑
     rumbler  = {160, 190, 70},  -- 고름 황록
+    cultist  = {150, 40, 60},   -- 검붉은 피
 }
 
 local _showTags = {}     -- [onlineID] = { zombie=, ttl=, tdo=TextDrawObject }

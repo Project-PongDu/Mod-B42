@@ -249,6 +249,10 @@
 		<guid>5772bb7c-ffe2-5fb3-95ea-3c1f3946f14c</guid>
 	</files>
 	<files>
+		<path>media/clothing/clothingItems/Knox_CultistRats.xml</path>
+		<guid>55cb07b0-fc6f-5da7-b2a8-12d34fabc447</guid>
+	</files>
+	<files>
 		<path>media/clothing/clothingItems/Shirt_Priest.xml</path>
 		<guid>22cf3dec-2614-4ff3-ad37-6d25756da612</guid>
 	</files>
