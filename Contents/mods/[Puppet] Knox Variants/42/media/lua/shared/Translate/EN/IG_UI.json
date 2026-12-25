@@ -1,5 +1,6 @@
 {
     "IGUI_KnoxVariants_SpawnMenu": "[Knox Variants] Spawn special zombie",
+    "IGUI_KnoxVariants_SweepPlagueRats": "Remove plague rat corpses (10 tiles)",
     "IGUI_KnoxVariants_name_banshee": "Banshee",
     "IGUI_KnoxVariants_name_brute": "Brute",
     "IGUI_KnoxVariants_name_roach": "Roach",

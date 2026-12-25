@@ -980,54 +980,6 @@ function S.rejected(z, seq)
         .. " state=" .. stateOf(z) .. " field=" .. tostring(rec.field))
 end
 
--- ── 시험 ────────────────────────────────────────────────────────────────────
---- 시험 메뉴용. what = "spout" | "release" | "swarm" | "vanish" | "recall" | "clear" | "death". 조건(표적·쿨다운)을 무시하고 바로 건다
-function S.test(z, what, player)
-    if not z or z:isDead() or not C.isCultist(z) then
-        log("test rejected: not a cultist")
-        return
-    end
-    local t = now()
-    local rec = _cult[z] or newRec(z, t)
-    local why = "test by " .. (player and player:getUsername() or "?")
-    if rec.dying then
-        log("test rejected: dying")
-        return
-    end
-    if what == "death" then
-        startDeath(rec, t, why)
-        return
-    end
-    if what == "clear" then
-        rec.field, rec.dash, rec.calmAt = false, nil, nil
-        rec.nextSwarm, rec.nextSnap, rec.nextVanish = 0, 0, 0   -- 재생 중인 동작(busyUntil)은 그대로 둔다
-        send("FieldOff", argsFor(z))
-        log("clear, " .. why)
-        return
-    end
-    if t < rec.busyUntil then
-        log("test rejected: busy what=" .. tostring(what) .. ", " .. why)
-        return
-    end
-    if what == "release" then
-        startRelease(rec, t, why)
-    elseif what == "spout" then
-        if player then startSpout(rec, player, t, why) else log("test rejected: no player") end
-    elseif what == "snap" then
-        if player then startSwarm(rec, player, t, why, true) else log("test rejected: no player") end
-    elseif not rec.field then
-        log("test rejected: no rat field (run release first), " .. why)
-    elseif what == "recall" then
-        startRecall(rec, t, why)
-    elseif not player then
-        log("test rejected: no player")
-    elseif what == "swarm" then
-        startSwarm(rec, player, t, why)
-    elseif what == "vanish" then
-        startVanish(rec, player, t, why)
-    end
-end
-
 if MP then
     local function findZombie(zid)
         local cell = getCell()
@@ -1072,18 +1024,6 @@ if MP then
                     break
                 end
             end
-        elseif command == "Test" then
-            local role = player and player:getRole()
-            if not role or not role:hasCapability(Capability.UseDebugContextMenu) then
-                log("test ignored: no permission from=" .. tostring(player and player:getUsername()))
-                return
-            end
-            local z = zid and findZombie(zid)
-            if not z then
-                log("test ignored: zombie not found zid=" .. tostring(zid))
-                return
-            end
-            S.test(z, tostring(args["what"]), player)
         end
     end)
 end

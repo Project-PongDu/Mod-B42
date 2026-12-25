@@ -206,14 +206,14 @@ local function stepLitters(t)
     _litters = keep
 end
 
---- 시험용: 둘레 10칸의 역병생쥐 시체를 치운다
+--- 둘레 10칸의 역병생쥐 시체를 치운다 (client/KnoxSpawnMenu.lua 의 관리자 메뉴)
 function S.sweep(x, y, z)
     local n = 0
     for ix = math.floor(x) - 10, math.floor(x) + 10 do
         for iy = math.floor(y) - 10, math.floor(y) + 10 do
             local sq = getCell():getGridSquare(ix, iy, math.floor(z))
             local list = sq and sq:getDeadBodys()
-            for i = 0, (list and list:size() or 0) - 1 do
+            for i = (list and list:size() or 0) - 1, 0, -1 do
                 local b = list:get(i)
                 if b:getAnimalType() == P.TYPE then
                     sq:removeCorpse(b, false)
@@ -222,7 +222,7 @@ function S.sweep(x, y, z)
             end
         end
     end
-    log("test sweep removed corpses=" .. n)
+    log("sweep removed corpses=" .. n .. string.format(" around %.0f,%.0f,%d", x, y, math.floor(z)))
 end
 
 local function burst(e, t)
@@ -459,14 +459,13 @@ end
 if MP then
     Events.OnClientCommand.Add(function(module, command, player, args)
         if module ~= P.NET or not player then return end
-        if command == "TestLitter" or command == "TestSweep" then
+        if command == "Sweep" then
             local role = player:getRole()
             if not role or not role:hasCapability(Capability.UseDebugContextMenu) then
-                log("test refused: no permission player=" .. tostring(player:getUsername()))
-            elseif command == "TestLitter" then
-                S.litter(player:getX(), player:getY(), player:getZ(), "test by " .. tostring(player:getUsername()))
+                log("sweep refused: no permission player=" .. tostring(player:getUsername()))
             else
-                S.sweep(player:getX(), player:getY(), player:getZ())
+                local x, y, z = tonumber(args and args["x"]), tonumber(args and args["y"]), tonumber(args and args["z"])
+                if x and y and z then S.sweep(x, y, z) end
             end
             return
         end

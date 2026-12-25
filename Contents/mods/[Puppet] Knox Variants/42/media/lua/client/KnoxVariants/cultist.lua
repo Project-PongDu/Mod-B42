@@ -12,8 +12,7 @@
 -- SP 는 서버 코드가 C.onServerCommand 를 직접 부른다.
 --   M.play(z, seq, opts) : 동작 클립을 순서대로 재생한다 (seq = C.SEQ 의 이름)
 --   M.update(z)          : variants.lua applyVariant 가 컬티스트마다 매 좀비 업데이트에 부른다
---   우클릭 메뉴 "[KV Test] Cultist" : 디버그 모드(SP) 또는 디버그 메뉴 권한(MP)일 때만 나온다.
---     소환은 client/KnoxSpawnMenu.lua 의 메뉴에서 한다
+--   소환은 client/KnoxSpawnMenu.lua 의 우클릭 메뉴에서 한다
 require "KnoxClock"
 require "KnoxCultist"
 require "KnoxSlammer"
@@ -27,8 +26,6 @@ local _seq = {}   -- [키] = { z, name, list, i, t0, held, dx, dy, dest }  재�
 local _sense = {} -- [키] = 다음 감각 판정 시각
 local _aggro = {} -- [키] = { p, untilMs }  소유 클라가 아는 표적. 엔진은 강제로 찾은 표적을 바로 버리므로(기억 시간이 안 늘어난다) 따로 기억한다
 local _sound = {} -- [키] = { x, y, z }  소리가 난 자리. 기도하는 동안 길이 지워지므로 끝난 뒤 다시 간다
-
-local TEST_RANGE = 20   -- 시험 메뉴가 컬티스트를 찾는 거리 (칸)
 
 local function zkey(z)
     if isClient() or isServer() then return z:getOnlineID() end
@@ -520,71 +517,5 @@ end
 Events.OnServerCommand.Add(function(module, command, args)
     if module == C.NET then C.onServerCommand(command, args) end
 end)
-
--- ── 시험 메뉴 ────────────────────────────────────────────────────────────────
--- 바닐라 디버그 메뉴와 같은 조건(DebugContextMenu.doDebugMenu)으로만 나온다.
--- 플레이어에게서 TEST_RANGE 칸 안의 가장 가까운 컬티스트에 동작을 건다.
-local function nearestCultist(p)
-    local cell = getCell()
-    local list = cell and cell:getZombieList()
-    if not list then return nil end
-    local best, bestD2 = nil, TEST_RANGE * TEST_RANGE
-    for i = 0, list:size() - 1 do
-        local z = list:get(i)
-        if z and not z:isDead() and C.isCultist(z) then
-            local dx, dy = z:getX() - p:getX(), z:getY() - p:getY()
-            local d2 = dx * dx + dy * dy
-            if d2 <= bestD2 then best, bestD2 = z, d2 end
-        end
-    end
-    return best, math.sqrt(bestD2)
-end
-
-local function onTestPlay(z, name)
-    local ok = M.play(z, name)
-    print(LOG .. "test menu clip only seq=" .. tostring(name) .. " started=" .. tostring(ok))
-end
-
--- 서버에 스킬을 걸어 달라고 한다 (조건·쿨다운 무시). what = "spout" | "release" | "swarm" | "snap" | "vanish" | "recall" | "clear" | "death"
-local function onTestSkill(z, what, playerObj)
-    print(LOG .. "test menu skill=" .. tostring(what) .. " zid=" .. tostring(z:getOnlineID()))
-    if isClient() then
-        sendClientCommand(playerObj, C.NET, "Test", { zid = z:getOnlineID(), what = what })
-    elseif KnoxCultistServer then
-        KnoxCultistServer.test(z, what, playerObj)
-    end
-end
-
-local function onFillMenu(player, context, worldobjects, test)
-    local playerObj = getSpecificPlayer(player)
-    if not playerObj then return end
-    if isClient() then
-        local role = playerObj:getRole()
-        if not role or not role:hasCapability(Capability.UseDebugContextMenu) then return end
-    elseif not isDebugEnabled() then
-        return
-    end
-    if test and ISWorldObjectContextMenu.Test then return true end
-    local opt = context:addOption("[KV Test] Cultist", worldobjects, nil)
-    local sub = ISContextMenu:getNew(context)
-    context:addSubMenu(opt, sub)
-    local z, d = nearestCultist(playerObj)
-    if z then
-        local tail = string.format(" (%.1f tiles away)", d)
-        sub:addOption("Skill: Release (pray, rat field)" .. tail, z, onTestSkill, "release", playerObj)
-        sub:addOption("Skill: Rat Spout (throws me 3 tiles)" .. tail, z, onTestSkill, "spout", playerObj)
-        sub:addOption("Skill: Rat Swarm (dash toward me, field stays)" .. tail, z, onTestSkill, "swarm", playerObj)
-        sub:addOption("Skill: Instant Swarm (dash toward me, 50 rats)" .. tail, z, onTestSkill, "snap", playerObj)
-        sub:addOption("Skill: Vanish (teleport about 7 tiles from me)" .. tail, z, onTestSkill, "vanish", playerObj)
-        sub:addOption("Skill: Recall (gather rats, back to idle)" .. tail, z, onTestSkill, "recall", playerObj)
-        sub:addOption("Remove rat field, reset cooldowns" .. tail, z, onTestSkill, "clear", playerObj)
-        sub:addOption("Kill: Nirvana (kneel, scatter 10 live + 290 dead plague rats)" .. tail, z, onTestSkill, "death", playerObj)
-        sub:addOption("Clip only: Vanish in place" .. tail, z, onTestPlay, "vanish")
-    else
-        local o = sub:addOption("No cultist within " .. tostring(TEST_RANGE) .. " tiles", nil, nil)
-        o.notAvailable = true
-    end
-end
-Events.OnFillWorldObjectContextMenu.Add(onFillMenu)
 
 return M

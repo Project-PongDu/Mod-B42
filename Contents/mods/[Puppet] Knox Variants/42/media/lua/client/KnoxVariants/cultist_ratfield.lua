@@ -21,7 +21,6 @@
 --   F.spout(args)           : (x, y, z) 발밑에서 쥐 80마리가 솟아 (dx, dy) 쪽으로 넘어간다. 장판이 없어도 된다
 --   F.nirvana(x, y, h, lim0, lim1) : 너바나. 쥐 시체가 날아가 떨어지는 모습. 서버가 만든 실제 시체가 나타나는 만큼 지워진다
 --   F.stop(z)               : 그 컬티스트의 장판을 끈다
---   우클릭 메뉴 "[KV Test] Rat field" : 컬티스트 없이 내 발밑에 장판만 띄워 본다 (디버그 모드 또는 디버그 메뉴 권한)
 require "KnoxClock"
 require "KnoxCultist"
 require "KnoxPlagueRat"
@@ -408,7 +407,7 @@ end
 Events.RenderOpaqueObjectsInWorld.Add(render)
 
 -- ───────── 명중 판정 (이 클라의 플레이어만) ─────────
--- 화면에 보이는 쥐와 내 실제 위치로 정한다. 맞았으면 바로 날아가면서 서버에 알리고, 서버가 확인해 물림 피해를 넣고 남들에게 Throw 를 방송한다. 시험용 장판(컬티스트 없음)은 판정하지 않는다
+-- 화면에 보이는 쥐와 내 실제 위치로 정한다. 맞았으면 바로 날아가면서 서버에 알리고, 서버가 확인해 물림 피해를 넣고 남들에게 Throw 를 방송한다.
 
 local function report(p, kind, zid, zobj, dx, dy, along, front)
     local a = { zid = zid, kind = kind, x = p:getX(), y = p:getY(), dx = dx, dy = dy, along = along, side = front and "Front" or "Back" }
@@ -479,57 +478,3 @@ Events.OnTick.Add(function()
         end
     end
 end)
-
--- ───────── 시험 메뉴 ─────────
-
-local TEST_KEY = "test"
-
-local function onTestField(playerObj, mode)
-    local x, y, h = playerObj:getX(), playerObj:getY(), playerObj:getZ()
-    if mode == "orbit" then
-        F.release(TEST_KEY, nil, x, y, h, -60000)
-    elseif mode == "release" then
-        F.release(TEST_KEY, nil, x, y, h, 0)
-    elseif mode == "swarm" then
-        local v = playerObj:getForwardDirection()
-        F.wave(nil, x, y, h, v:getX(), v:getY(), false)
-    elseif mode == "vanish" then
-        if not _fields[TEST_KEY] then F.release(TEST_KEY, nil, x, y, h, -60000) end
-        local v = playerObj:getForwardDirection()
-        F.collapse(TEST_KEY, v:getX(), v:getY(), nil)
-    elseif mode == "spout" then
-        local v = playerObj:getForwardDirection()
-        F.spout({ x = x, y = y, z = math.floor(h), dx = v:getX(), dy = v:getY() })
-    elseif mode == "nirvana" then
-        if isClient() then sendClientCommand(playerObj, KnoxPlagueRat.NET, "TestLitter", {}) else KnoxPlagueRatServer.litter(x, y, h, "test") end
-    elseif mode == "sweep" then
-        if isClient() then sendClientCommand(playerObj, KnoxPlagueRat.NET, "TestSweep", {}) else KnoxPlagueRatServer.sweep(x, y, h) end
-    elseif mode == "off" then
-        drop(TEST_KEY, "test off")
-    end
-    print(LOG .. "test mode=" .. tostring(mode))
-end
-
-local function onFillMenu(player, context, worldobjects, test)
-    local playerObj = getSpecificPlayer(player)
-    if not playerObj then return end
-    if isClient() then
-        local role = playerObj:getRole()
-        if not role or not role:hasCapability(Capability.UseDebugContextMenu) then return end
-    elseif not isDebugEnabled() then
-        return
-    end
-    if test and ISWorldObjectContextMenu.Test then return true end
-    local opt = context:addOption("[KV Test] Rat field", worldobjects, nil)
-    local sub = ISContextMenu:getNew(context)
-    context:addSubMenu(opt, sub)
-    sub:addOption("At my feet: rats circling", playerObj, onTestField, "orbit")
-    sub:addOption("At my feet: release (rats pour out, then circle)", playerObj, onTestField, "release")
-    sub:addOption("At my feet: rat swarm (dash where I face, field stays)", playerObj, onTestField, "swarm")
-    sub:addOption("At my feet: vanish (collapse, then rat tower and rise)", playerObj, onTestField, "vanish")
-    sub:addOption("At my feet: rat spout (toward where I face, no throw)", playerObj, onTestField, "spout")
-    sub:addOption("At my feet: nirvana (290 real corpses, no cultist)", playerObj, onTestField, "nirvana")
-    sub:addOption("Remove plague rat corpses within 10 tiles", playerObj, onTestField, "sweep")
-    sub:addOption("Remove test field", playerObj, onTestField, "off")
-end
-Events.OnFillWorldObjectContextMenu.Add(onFillMenu)
