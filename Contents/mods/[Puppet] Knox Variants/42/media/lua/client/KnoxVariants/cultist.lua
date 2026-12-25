@@ -275,7 +275,15 @@ local function onPlay(args)
         print(LOG .. "play ignored: cultist not loaded here zid=" .. tostring(args.zid))
         return
     end
-    M.play(z, tostring(args.seq), args)
+    local seq = tostring(args.seq)
+    if M.play(z, seq, args) or not isOwner(z) then return end
+    -- 소유 클라가 시작하지 못했다: 서버가 쿨타임·장판·무적을 되돌리게 알린다
+    print(LOG .. "play failed, telling server zid=" .. tostring(z:getOnlineID()) .. " seq=" .. seq)
+    if isClient() then
+        sendClientCommand(getPlayer(), C.NET, "Rejected", { zid = z:getOnlineID(), seq = seq })
+    elseif KnoxCultistServer then
+        KnoxCultistServer.rejected(z, seq)
+    end
 end
 
 local function onVanishDest(args)

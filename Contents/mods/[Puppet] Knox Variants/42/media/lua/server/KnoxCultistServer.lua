@@ -6,6 +6,7 @@
 --            경계 + 장판 없음        -> 릴리즈
 --            장판 있음 + 표적 거리    -> 배니시(가깝거나 멀 때) / 랫스웜
 --            경계 풀림 + 장판 있음    -> 리콜
+--   소유 클라가 동작을 시작하지 못하면 Rejected 로 알려 오고, 서버는 그 스킬을 되돌린다 (S.rejected)
 --   클라에 보내는 명령: Play { zid, seq, dx, dy, x2, y2, z2, dx2, dy2 } / VanishDest / Field(장판 유지 알림) / FieldOff / Bitten
 -- 쥐는 클라 화면 연출이라 서버에는 없다. 돌진 피해는 셰이더와 같은 시간·속도 식으로 파도가 있는 구간을 계산해 준다.
 if isClient() then return end
@@ -59,10 +60,10 @@ local function playerList()
 end
 
 -- 동작을 시작할 수 없는 좀비 상태. 서버는 원격 좀비의 애니 상태를 getRealState 로만 안다
+-- attack(물기)·thump(문 두드리기)는 막지 않는다: 붙으면 바로 배니시, 문 앞에서는 랫스웜
 local BLOCK_STATES = {
-    attack = true, climbfence = true, climbwindow = true, falldown = true, onground = true, getup = true,
+    climbfence = true, climbwindow = true, falldown = true, onground = true, getup = true,
     getdown = true, staggerback = true, hitreaction = true, falling = true, fakedead = true, bumped = true,
-    thump = true,
 }
 local function stateOf(z)
     local s
@@ -142,7 +143,8 @@ local function startSwarm(rec, target, t, why)
     rec.busyUntil = t + C.seqMs("swarm") + BUSY_PAD_MS
     rec.nextSwarm = rec.busyUntil + C.SWARM_COOLDOWN_MS
     rec.nextRelease = rec.busyUntil + C.RELEASE_AFTER_SWARM_MS
-    rec.dash = { t0 = t, x = z:getX(), y = z:getY(), z = math.floor(z:getZ()), dx = dx, dy = dy, nextHit = {}, hits = 0 }
+    rec.dash = { t0 = t, x = z:getX(), y = z:getY(), z = math.floor(z:getZ()), dx = dx, dy = dy, nextHit = {}, hits = 0,
+        gnawed = {}, nextGnaw = 0, broke = 0 }
     local a = argsFor(z)
     a.seq, a.dx, a.dy = "swarm", dx, dy
     send("Play", a)
@@ -182,18 +184,118 @@ local function dashHit(rec, p)
         .. " zid=" .. tostring(rec.z:getOnlineID()))
 end
 
+-- ── 랫스웜 오브젝트 피해 ────────────────────────────────────────────────────
+-- 내구도가 있는 것만: 바리케이드·문·창문·플레이어 건축물 (getHealth 가 있는 타입). 랫스웜 한 번에 오브젝트마다 한 번.
+-- 반환: 결과(로그용) 또는 nil(대상 아님), 부서졌는지
+local function gnaw(rec, o, sq)
+    local pct = C.DASH_OBJECT_PCT / 100
+    if instanceof(o, "IsoBarricade") then
+        if o:isDestroyed() then return nil end
+        local h0 = o:getHealth()
+        o:Damage(math.ceil(o:getMaxHealth() * pct))
+        if o:isDestroyed() then
+            sq:transmitRemoveItemFromSquare(o)
+            if not MP and o:getObjectIndex() ~= -1 then sq:RemoveTileObject(o) end
+            return "barricade " .. tostring(h0) .. "->broken", true
+        end
+        return "barricade " .. tostring(h0) .. "->" .. tostring(o:getHealth()) .. " planks=" .. tostring(o:getNumPlanks()), false
+    end
+    if instanceof(o, "IsoWindow") then
+        if o:isDestroyed() or o:isBarricaded() then return nil end   -- 바리케이드가 있으면 그쪽이 먼저 맞는다
+        o:smashWindow()
+        return "window smashed", true
+    end
+    if instanceof(o, "IsoDoor") then
+        if o:isDestroyed() or o:IsOpen() or o:isBarricaded() then return nil end
+        local h0 = o:getHealth()
+        local h1 = h0 - math.ceil(o:getMaxHealth() * pct)
+        if h1 <= 0 then
+            o:setHealth(0)
+            o:Thump(rec.z, 1)   -- 내구도 0 인 문을 한 번 치면 바닐라가 부순다 (슬래머와 같은 방법)
+            return "door " .. tostring(h0) .. "->broken", true
+        end
+        o:setHealth(h1)
+        return "door " .. tostring(h0) .. "->" .. tostring(h1), false
+    end
+    if instanceof(o, "IsoThumpable") then
+        if o:isDestroyed() or o:isFloor() or o:isStairs() or not o:isThumpable() or o:isBarricaded() then return nil end
+        if o:isDoor() and o:IsOpen() then return nil end
+        local h0 = o:getHealth()
+        o:Damage(math.ceil(o:getMaxHealth() * pct))
+        if o:getHealth() <= 0 then
+            o:destroy()
+            return "built " .. tostring(h0) .. "->broken", true
+        end
+        return "built " .. tostring(h0) .. "->" .. tostring(o:getHealth()), false
+    end
+    return nil
+end
+
+-- 파도가 지금 덮고 있는 칸(앞 front ~ 뒤 rear)의 오브젝트를 깎는다
+local function gnawBand(rec, d, front, rear, spread)
+    local cell = getCell()
+    local seen = {}
+    local a = math.max(rear, 0)
+    while a <= front do
+        local w = C.DASH_HALF_W + spread * a
+        local s = -w
+        while s <= w do
+            local x = math.floor(d.x + d.dx * a - d.dy * s)
+            local y = math.floor(d.y + d.dy * a + d.dx * s)
+            local key = x * 100000 + y
+            if not seen[key] then
+                seen[key] = true
+                local sq = cell:getGridSquare(x, y, d.z)
+                local objs = sq and sq:getObjects()
+                if objs then
+                    -- 부수면 목록이 바뀌므로 먼저 모은다
+                    local list = nil
+                    for i = 0, objs:size() - 1 do
+                        local o = objs:get(i)
+                        if o and not d.gnawed[o] and (instanceof(o, "IsoBarricade") or instanceof(o, "IsoWindow")
+                            or instanceof(o, "IsoDoor") or instanceof(o, "IsoThumpable")) then
+                            list = list or {}
+                            list[#list + 1] = o
+                        end
+                    end
+                    if list then
+                        for i = 1, #list do
+                            local o = list[i]
+                            d.gnawed[o] = true
+                            local ok, res, broke = pcall(gnaw, rec, o, sq)
+                            if not ok then
+                                log("ERROR swarm object: " .. tostring(res))
+                            elseif res then
+                                if broke then d.broke = d.broke + 1 end
+                                log("swarm object " .. tostring(res) .. " at " .. x .. "," .. y .. "," .. d.z
+                                    .. " zid=" .. tostring(rec.z:getOnlineID()))
+                            end
+                        end
+                    end
+                end
+            end
+            s = s + 0.5
+        end
+        a = a + 0.5
+    end
+end
+
 local function stepDash(rec, t)
     local d = rec.dash
     local s = (t - d.t0) / 1000
     if s < C.DASH_OUT_A_S then return end
     if s > C.DASH_END_S then
         rec.dash = nil
-        log("swarm done zid=" .. tostring(rec.z:getOnlineID()) .. " hits=" .. tostring(d.hits))
+        log("swarm done zid=" .. tostring(rec.z:getOnlineID()) .. " hits=" .. tostring(d.hits) .. " broke=" .. tostring(d.broke))
         return
     end
     local front = math.min(dashReach(s - C.DASH_OUT_A_S), C.DASH_TILES) + 0.4
     local rear  = dashReach(s - C.DASH_OUT_B_S) - 0.4
     local spread = math.tan(math.rad(C.DASH_FAN_DEG))
+    if t >= d.nextGnaw then
+        d.nextGnaw = t + C.DASH_HIT_MS
+        gnawBand(rec, d, front, rear, spread)
+    end
     local list = playerList()
     if not list then return end
     for i = 0, list:size() - 1 do
@@ -216,35 +318,45 @@ end
 -- ── 배니시 ──────────────────────────────────────────────────────────────────
 local STEPS = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }
 
---- 도착 자리를 고른다. 컬티스트 자리에서 걸어서 갈 수 있는 칸만 훑는다(벽·닫힌 문·창문을 넘지 않는다).
---- 표적까지 C.VANISH_GOAL 칸에 가깝고 표적이 보이는 칸을 우선한다. 반환: x, y, z(칸 가운데) 또는 nil, 훑은 칸 수
-local function pickDest(rec, tx, ty)
+--- 도착 자리를 고른다. 표적까지 C.VANISH_GOAL 칸에 가깝고 표적이 보이는 칸을 우선한다.
+---   같은 층: 컬티스트 자리에서 걸어서 갈 수 있는 칸만 훑는다(벽·닫힌 문·창문을 넘지 않는다).
+---   다른 층: 표적 자리에서 걸어서 갈 수 있는 칸을 표적의 층에서 훑는다(계단은 안 따라간다).
+--- 어느 쪽이든 원래 자리에서 수평으로 C.VANISH_RANGE 칸 안, C.VANISH_MIN_MOVE 칸 이상 떨어진 칸.
+--- 반환: { x, y, z }(칸 가운데) 또는 nil, 훑은 칸 수
+local function pickDest(rec, tx, ty, tz)
     local z = rec.z
     local ox, oy, oz = math.floor(rec.ox or z:getX()), math.floor(rec.oy or z:getY()), math.floor(z:getZ())
+    tz = math.floor(tz or oz)
+    local cross = tz ~= oz
     local cell = getCell()
-    local start = cell:getGridSquare(ox, oy, oz)
+    local sx, sy = ox, oy
+    if cross then sx, sy = math.floor(tx), math.floor(ty) end
+    local start = cell:getGridSquare(sx, sy, tz)
     if not start then return nil, 0 end
     local R = C.VANISH_RANGE
-    local seen = { [0] = true }
-    local queue = { { start, 0, 0 } }
+    if (sx - ox) * (sx - ox) + (sy - oy) * (sy - oy) > R * R then return nil, 0 end
+    local goalMin = cross and C.VANISH_GOAL_MIN_FLOOR or C.VANISH_GOAL_MIN
+    local function keyOf(x, y) return (x - ox + 100) * 1000 + (y - oy + 100) end
+    local seen = { [keyOf(sx, sy)] = true }
+    local queue = { { start, sx, sy } }
     local head, cand = 1, {}
     while head <= #queue do
         local q = queue[head]
         head = head + 1
         local sq, qx, qy = q[1], q[2], q[3]
-        local moved = math.sqrt(qx * qx + qy * qy)
+        local moved = dist(qx, qy, ox, oy)
         if moved >= C.VANISH_MIN_MOVE then
-            local d = dist(ox + qx + 0.5, oy + qy + 0.5, tx, ty)
-            if d >= C.VANISH_GOAL_MIN and d <= C.VANISH_GOAL_MAX then
-                cand[#cand + 1] = { x = ox + qx, y = oy + qy, s = math.abs(d - C.VANISH_GOAL) + ZombRandFloat(0, 1.5) }
+            local d = dist(qx + 0.5, qy + 0.5, tx, ty)
+            if d >= goalMin and d <= C.VANISH_GOAL_MAX then
+                cand[#cand + 1] = { x = qx, y = qy, s = math.abs(d - C.VANISH_GOAL) + ZombRandFloat(0, 1.5) }
             end
         end
         for i = 1, 4 do
             local nx, ny = qx + STEPS[i][1], qy + STEPS[i][2]
-            local key = nx * 1000 + ny
-            if not seen[key] and nx * nx + ny * ny <= R * R then
-                local to = cell:getGridSquare(ox + nx, oy + ny, oz)
-                if to and to:isFree(false) and not to:isVehicleIntersecting()
+            local key = keyOf(nx, ny)
+            if not seen[key] and (nx - ox) * (nx - ox) + (ny - oy) * (ny - oy) <= R * R then
+                local to = cell:getGridSquare(nx, ny, tz)
+                if to and to:TreatAsSolidFloor() and to:isFree(false) and not to:isVehicleIntersecting()
                     and not sq:isBlockedTo(to) and not sq:isWindowTo(to) then
                     seen[key] = true
                     queue[#queue + 1] = { to, nx, ny }
@@ -256,12 +368,12 @@ local function pickDest(rec, tx, ty)
     table.sort(cand, function(a, b) return a.s < b.s end)
     local best = cand[1]
     for i = 1, math.min(#cand, 12) do
-        if C.lineOpen(cand[i].x, cand[i].y, oz, tx, ty, oz) then
+        if C.lineOpen(cand[i].x, cand[i].y, tz, tx, ty, tz) then
             best = cand[i]
             break
         end
     end
-    return { x = best.x + 0.5, y = best.y + 0.5, z = oz }, #queue
+    return { x = best.x + 0.5, y = best.y + 0.5, z = tz }, #queue
 end
 
 local function putDest(a, dest, tx, ty)
@@ -274,7 +386,7 @@ local function startVanish(rec, target, t, why)
     rec.ox, rec.oy = z:getX(), z:getY()
     local tx, ty = target:getX(), target:getY()
     local d = dist(rec.ox, rec.oy, tx, ty)
-    local dest, searched = pickDest(rec, tx, ty)
+    local dest, searched = pickDest(rec, tx, ty, target:getZ())
     if not dest then
         rec.nextVanish = t + C.VANISH_RETRY_MS
         log("vanish skipped: no place zid=" .. tostring(z:getOnlineID()) .. " searched=" .. tostring(searched)
@@ -286,14 +398,14 @@ local function startVanish(rec, target, t, why)
     rec.nextVanish = rec.busyUntil + C.VANISH_COOLDOWN_MS
     rec.nextSwarm = math.max(rec.nextSwarm, rec.busyUntil + 1000)
     rec.beatAt = rec.busyUntil + FIELD_BEAT_MS
-    rec.aim = { at = t + C.VANISH_AIM_MS, target = target, x = dest.x, y = dest.y }
+    rec.aim = { at = t + C.VANISH_AIM_MS, target = target, x = dest.x, y = dest.y, z = dest.z }
     local a = argsFor(z)
     a.seq = "vanish"
     a.dx, a.dy = dirTo(rec.ox, rec.oy, tx, ty)
     putDest(a, dest, tx, ty)
     send("Play", a)
     log("vanish start zid=" .. tostring(z:getOnlineID()) .. " why=" .. tostring(why)
-        .. string.format(" dist=%.1f from=%.1f,%.1f to=%.1f,%.1f", d, rec.ox, rec.oy, dest.x, dest.y)
+        .. string.format(" dist=%.1f from=%.1f,%.1f to=%.1f,%.1f,%d", d, rec.ox, rec.oy, dest.x, dest.y, dest.z)
         .. " searched=" .. tostring(searched) .. " state=" .. stateOf(z))
     return true
 end
@@ -304,11 +416,12 @@ local function stepAim(rec, t)
     if t < aim.at then return end
     rec.aim = nil
     local p, z = aim.target, rec.z
-    if not C.validPlayer(p) or not sameFloor(p, z) then return end
+    if not C.validPlayer(p) then return end
     local tx, ty = p:getX(), p:getY()
     local d = dist(aim.x, aim.y, tx, ty)
-    if d >= C.VANISH_GOAL_MIN and d <= C.VANISH_GOAL_MAX then return end
-    local dest = pickDest(rec, tx, ty)
+    local same = math.floor(p:getZ()) == aim.z
+    if same and d >= C.VANISH_GOAL_MIN_FLOOR and d <= C.VANISH_GOAL_MAX then return end
+    local dest = pickDest(rec, tx, ty, p:getZ())
     if not dest then
         log("vanish keeps place zid=" .. tostring(z:getOnlineID()) .. string.format(" dist=%.1f", d))
         return
@@ -340,14 +453,22 @@ local function think(rec, t)
         if t >= rec.nextRelease then startRelease(rec, t, tg and "target" or "sound") end
         return
     end
-    if not tg or not sameFloor(tg, z) then return end
+    if not tg then return end
     local d = dist(z:getX(), z:getY(), tg:getX(), tg:getY())
+    if not sameFloor(tg, z) then
+        -- 표적이 다른 층: 그 층으로 배니시 (랫스웜은 같은 층에서만)
+        if t >= rec.nextVanish then startVanish(rec, tg, t, "floor") end
+        return
+    end
     if t >= rec.nextVanish and (d < C.VANISH_NEAR or d > C.VANISH_FAR) then
         if startVanish(rec, tg, t, d < C.VANISH_NEAR and "near" or "far") then return end
     end
-    if t >= rec.nextSwarm and d >= C.SWARM_MIN_DIST and d <= C.SWARM_MAX_DIST
-        and C.lineOpen(z:getX(), z:getY(), z:getZ(), tg:getX(), tg:getY(), tg:getZ()) then
-        startSwarm(rec, tg, t, "target")
+    if t >= rec.nextSwarm and d >= C.SWARM_MIN_DIST and d <= C.SWARM_MAX_DIST then
+        -- 문을 두드리는 중이면 시선이 막혀 있어도 쏜다 (파도가 문·바리케이드를 깎는다)
+        local thumping = stateOf(z) == "thump"
+        if thumping or C.lineOpen(z:getX(), z:getY(), z:getZ(), tg:getX(), tg:getY(), tg:getZ()) then
+            startSwarm(rec, tg, t, thumping and "thump" or "target")
+        end
     end
 end
 
@@ -438,6 +559,33 @@ function S.heard(z)
     if rec then rec.heardUntil = now() + HEARD_MS end
 end
 
+--- 소유 클라가 알림: 방송한 동작을 시작하지 못했다(좀비 상태가 안 맞음 등). 서버가 앞서 나간 것을 되돌린다
+function S.rejected(z, seq)
+    local rec = z and _cult[z]
+    if not rec then return end
+    local t = now()
+    rec.busyUntil = t + 500
+    if seq == "release" then
+        rec.field = false
+        rec.nextSwarm = 0
+        send("FieldOff", argsFor(z))
+    elseif seq == "recall" then
+        rec.field = true
+    elseif seq == "swarm" then
+        rec.field = true
+        rec.dash = nil
+        rec.nextSwarm = t + 1000
+        rec.nextRelease = 0
+        send("Field", argsFor(z))
+    elseif seq == "vanish" then
+        rec.aim = nil
+        rec.immuneUntil = 0
+        rec.nextVanish = t + 1000
+    end
+    log("rolled back (client could not play) seq=" .. tostring(seq) .. " zid=" .. tostring(z:getOnlineID())
+        .. " state=" .. stateOf(z) .. " field=" .. tostring(rec.field))
+end
+
 -- ── 시험 ────────────────────────────────────────────────────────────────────
 --- 시험 메뉴용. what = "release" | "swarm" | "vanish" | "recall" | "clear". 조건(표적·쿨다운)을 무시하고 바로 건다
 function S.test(z, what, player)
@@ -492,6 +640,14 @@ if MP then
             for z, rec in pairs(_cult) do
                 if z:getOnlineID() == zid then
                     rec.heardUntil = now() + HEARD_MS
+                    break
+                end
+            end
+        elseif command == "Rejected" then
+            -- 소유 클라만 보낸다 (client/KnoxVariants/cultist.lua onPlay)
+            for z, _ in pairs(_cult) do
+                if z:getOnlineID() == zid then
+                    S.rejected(z, tostring(args["seq"]))
                     break
                 end
             end

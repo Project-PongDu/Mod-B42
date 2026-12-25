@@ -5,8 +5,10 @@
 ---   릴리즈 : 경계에 들어가면 바로 기도(PrayStart -> PrayLoop -> PrayEnd)로 쥐 장판(300마리, 반경 5칸)을 깐다. 피해는 없다.
 ---            장판이 깔린 동안 감각이 늘어난다: 5칸 안은 벽·방향·어둠과 상관없이 무조건 발견, 26칸까지는 시선이 안 막히면 발견(뒤쪽 사각 없음).
 ---   랫스웜 : 쥐를 회수했다가(Retrieve) 땅을 짚어(Swarm) 한 방향으로 돌진시킨다. 10칸, 끝 폭 3칸. 장판을 소모한다.
+---            파도가 지나간 칸의 내구도 있는 오브젝트(문·창문·바리케이드·플레이어 건축물)도 깎는다. 문을 두드리는 중이면 시선이 막혀도 쏜다.
 ---   배니시 : 순간이동. 쥐에 덮이며 땅속으로 잠기고(VanishCollapse) 바로 목적지에서 쥐탑과 함께 나타난다(VanishRise).
----            표적이 C.VANISH_NEAR 칸보다 가깝거나 C.VANISH_FAR 칸보다 멀 때 쓴다. 전 구간 무적. 장판은 유지된다.
+---            표적이 C.VANISH_NEAR 칸보다 가깝거나 C.VANISH_FAR 칸보다 멀 때, 또는 다른 층에 있을 때 쓴다. 전 구간 무적. 장판은 유지된다.
+---            물기 상태에서도 바로 시작한다(붙으면 즉시 배니시). 쿨타임 중에 붙었을 때의 근접 공격은 아직 없다(바닐라 물기 모션, 피해 없음).
 ---   리콜   : 경계가 풀리면 쥐를 회수하고 대기로 돌아온다(Retrieve -> RetrieveEnd).
 ---
 --- [쥐] 실제 동물 개체가 아니라 화면 연출이다 (client/KnoxVariants/cultist_ratfield.lua). 서버는 쥐를 모른다.
@@ -32,6 +34,7 @@
 ---   PrayLoop·Swarm·Ground 만 그 뼈들의 크기 키를 1000 으로 올린다 -> 그 클립이 재생될 때만 보인다. 다른 클립에서는 점.
 ---
 --- [노드] AnimSets/zombie/<상태>/KnoxCultist_<이름>.xml. 조건 VAR_ANIM(STRING) == 클립 이름.
+---   상태 폴더 10개: attack, attack-network, face-target, idle, lunge, lunge-network, pathfind, thump, walktoward, walktoward-network
 ---   재생 위치는 클립마다 따로 둔 변수(progressVar)에 0~1 로 넣는다 (m_TrackTimeToVariable).
 
 KnoxCultist = KnoxCultist or {}
@@ -74,7 +77,9 @@ function C.seqMs(name)
 end
 
 -- 제자리에 고정하고 동작을 틀 수 있는 애니메이션 상태 (밴시 포효와 같다)
-C.HOLD_STATES = { walktoward = true, lunge = true, idle = true, ["face-target"] = true }
+-- pathfind(장애물을 돌아 쫓는 중)·attack(물기)·thump(문 두드리기)에서도 시작한다. 노드가 그 상태 폴더에도 있어야 한다
+C.HOLD_STATES = { walktoward = true, lunge = true, idle = true, ["face-target"] = true,
+                  pathfind = true, attack = true, thump = true }
 
 -- ── 감각 (장판이 깔린 동안) ─────────────────────────────────────────────────
 C.SENSE_NEAR   = 5      -- 이 칸 안은 무조건 발견 (장판 반경)
@@ -97,6 +102,8 @@ C.DASH_END_S     = 4.4          -- 마지막 쥐가 땅속으로 사라지는 �
 C.DASH_HIT_MS    = 250          -- 파도 속에 있는 동안 이 간격으로 피해
 C.DASH_DAMAGE    = 6            -- 한 번에 발·정강이 한 부위에 주는 피해 (BodyPart.AddDamage). 임시값
 C.DASH_SCRATCH_PCT = 30         -- 긁힌 상처가 남을 확률 (%). 좀비 감염은 없다. 임시값
+C.DASH_OBJECT_PCT = 55          -- 파도가 지나간 문·건축물·금속 바리케이드가 잃는 내구도 (최대치의 %, 랫스웜 한 번에 한 번). 2번이면 부서진다. 임시값
+                                -- 창문은 한 번에 깨지고, 판자 바리케이드는 한 번에 한 장씩 떨어진다
 
 -- ── 배니시 (2026-12-25 사용자 확정) ─────────────────────────────────────────
 C.VANISH_NEAR = 4               -- 표적이 이보다 가까우면 물러난다 (칸)
@@ -104,9 +111,10 @@ C.VANISH_FAR  = 10              -- 표적이 이보다 멀면 다가간다 (칸)
 C.VANISH_GOAL = 7               -- 도착 자리의 표적까지 거리 (칸)
 C.VANISH_GOAL_MIN = 6
 C.VANISH_GOAL_MAX = 8.5
+C.VANISH_GOAL_MIN_FLOOR = 3     -- 표적이 다른 층일 때는 이만큼만 떨어져도 된다 (위층은 좁다)
 C.VANISH_RANGE = 15             -- 원래 자리에서 최대 이동 거리 (칸)
 C.VANISH_MIN_MOVE = 4.5         -- 최소 이동 거리 (칸). 다른 클라는 3칸 넘게 떨어져야 좌표를 바로 옮긴다 (NetworkZombieAI.parse)
-C.VANISH_COOLDOWN_MS = 20000    -- 배니시가 끝난 뒤부터
+C.VANISH_COOLDOWN_MS = 10000    -- 배니시가 끝난 뒤부터 (12-25 사용자: 일단 10초)
 C.VANISH_RETRY_MS = 3000        -- 갈 자리를 못 찾았을 때 다시 찾기까지
 C.VANISH_AIM_MS  = 2600         -- 잠기기 직전에 표적 위치로 도착 자리를 다시 정하는 시각
 
