@@ -8,5 +8,7 @@
     "IGUI_KnoxVariants_name_rumbler": "럼블러",
     "IGUI_KnoxVariants_name_cultist": "컬티스트",
     "IGUI_KnoxVariants_name_sprinter": "스프린터",
-    "IGUI_KnoxVariants_tag_owned": "%1의 %2"
+    "IGUI_KnoxVariants_tag_owned": "%1의 %2",
+    "IGUI_AnimalType_knoxplaguerat": "역병생쥐",
+    "IGUI_Breed_knoxplague": "감염된"
 }

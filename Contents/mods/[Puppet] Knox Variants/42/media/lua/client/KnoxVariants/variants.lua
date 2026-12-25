@@ -2,6 +2,7 @@ local _a = {}
 
 local banshee = require("KnoxVariants/banshee")
 local cultist = require("KnoxVariants/cultist")
+require("KnoxVariants/plague_rat")
 require "KnoxRumbler"
 local RUMB = KnoxRumbler
 
@@ -63,6 +64,7 @@ local HEALTH_OPT = {
     tracer   = "KnoxVariants.Health_Tracer",
     slammer  = "KnoxVariants.Health_Slammer",
     rumbler  = "KnoxVariants.Health_Rumbler",
+    cultist  = "KnoxVariants.Health_Cultist",
 }
 
 local function variantHealth(kind)
@@ -72,6 +74,8 @@ local function variantHealth(kind)
     if not opt then return nil end
     -- 럼블러는 엔진 체력에 여유분을 얹는다. 설정 체력이 다하면 서버가 부풀기를 시작한다 (shared/KnoxRumbler.lua)
     if kind == "rumbler" then return opt:getValue() + RUMB.HP_BUFFER end
+    -- 컬티스트도 같다. 설정 체력이 다하면 서버가 너바나를 시작한다 (shared/KnoxCultist.lua)
+    if kind == "cultist" then return opt:getValue() + KnoxCultist.HP_BUFFER end
     return opt:getValue()
 end
 
@@ -206,8 +210,8 @@ local function initVariant(zombie, kind)
     zombie:setVariable(SLAM.VAR_THUMP, kind == "slammer")
     -- 밴시 느린 달리기·포효 노드 조건도 같은 이유로 다른 종류면 지운다
     if kind ~= "banshee" then banshee.clearVars(zombie) end
-    -- 컬티스트 기도·땅 짚기 노드 조건도 같다
-    if kind ~= "cultist" then cultist.clearVars(zombie) end
+    -- 컬티스트 노드 조건도 같다. 컬티스트로 다시 쓰일 때도 죽는 자세가 남아 있을 수 있어 항상 지운다 (재생 중이면 매 틱 다시 세운다)
+    cultist.clearVars(zombie)
     if kind == "brute" then
         -- 괴력(ZombieLore.Strength=1 스왑 + DoZombieStats)은 뺐다: B42 DoZombieStats 는
         -- strength == -1(최초 생성·재사용 리셋 직후)일 때만 근력을 정해 이 시점엔 효과가 없고,

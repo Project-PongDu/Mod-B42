@@ -7,6 +7,7 @@
 --            경계 + 장판 없음        -> 표적이 3~10칸에 보이면 즉발 스웜, 아니면 릴리즈
 --            장판 있음 + 표적 거리    -> 배니시(가깝거나 멀 때) / 랫스웜
 --            경계 풀림 + 장판 있음    -> 리콜
+--   step   체력이 C.HP_BUFFER 이하        -> 너바나 (startDeath / stepDeath, 쥐는 KnoxPlagueRatServer.lua)
 --   소유 클라가 동작을 시작하지 못하면 Rejected 로 알려 오고, 서버는 그 스킬을 되돌린다 (S.rejected)
 --   클라에 보내는 명령: Play { zid, seq, dx, dy, x2, y2, z2, dx2, dy2 } / VanishDest / Field(장판 유지 알림) / FieldOff
 --                        Spout { x, y, z, dx, dy }(쥐기둥이 솟는 자리) / Throw { pid, kind, side, dx, dy, along, lim }(맞은 플레이어를 날린다)
@@ -18,6 +19,7 @@ require "KnoxClock"
 require "KnoxVariantId"
 require "KnoxCultist"
 require "KnoxCultistThrow"
+require "KnoxPlagueRat"
 local C = KnoxCultist
 local THROW = KnoxCultistThrow
 
@@ -118,7 +120,7 @@ local function drop(rec, why)
         for i = 1, #rec.bites do endBites(rec.bites[i], why) end
         rec.bites = nil
     end
-    if rec.immune then
+    if rec.immune or rec.dying then
         rec.immune = false
         C.endImmune(rec.z)
     end
@@ -198,7 +200,7 @@ local function ratStrength()
     return math.max(v, 0.05)
 end
 
---- 한 번 문다
+--- 한 번 문다. b.dmg 가 있으면 그 피해(역병생쥐), 없으면 무작위 힘의 쥐 한 마리
 local function biteOnce(b)
     local p = b.p
     local bd = p:getBodyDamage()
@@ -215,7 +217,7 @@ local function biteOnce(b)
         b.scratches = b.scratches + 1
         part:setScratched(true, true)   -- 둘째 true = 좀비 감염 없음
     end
-    local dmg = C.BITE_DAMAGE * ratStrength()
+    local dmg = b.dmg or C.BITE_DAMAGE * ratStrength()
     local ty = part:getType()
     if ty == BodyPartType.Head or ty == BodyPartType.Neck then
         dmg = dmg * 4
@@ -230,6 +232,8 @@ local function biteOnce(b)
         syncPlayerStats(p, SyncPlayerStatsPacket.getBitMaskForStat(CharacterStat.PAIN))
     end
 end
+
+S.biteOnce = biteOnce   -- KnoxPlagueRatServer.lua 도 쓴다
 
 --- 물리기가 끝났다. 옷 구멍은 여기서 한 번만 다른 클라에 알린다
 endBites = function(b, why)
@@ -613,6 +617,64 @@ local function stepAim(rec, t)
     log("vanish re-aimed zid=" .. tostring(z:getOnlineID()) .. string.format(" dist=%.1f to=%.1f,%.1f", d, dest.x, dest.y))
 end
 
+-- ── 너바나 ───────────────────────────────────────────────────────────
+local FLOOR_STATES = { falldown = true, onground = true, getup = true, getdown = true, fakedead = true,
+    ["getup-fromonback"] = true, ["getup-fromonfront"] = true, ["staggerback-knockeddown"] = true }
+local WAIT_STATES = { climbfence = true, climbwindow = true, falling = true }
+
+local function nirvanaAt(z, at, why)
+    return KnoxPlagueRatServer.nirvana(z:getX(), z:getY(), z:getZ(), at, why .. " zid=" .. tostring(z:getOnlineID()))
+end
+
+--- 넘어진 채로 죽는다: 동작 없이 바로 쥐가 튀어나오고 그 자리에서 끝난다
+local function dieOnFloor(rec, t, why)
+    local d = rec.dying
+    d.floor = true
+    local at = t + KnoxPlagueRat.SPAWN_LEAD_MS
+    if d.burst then d.burst.at = math.min(d.burst.at, at) else d.burst = nirvanaAt(rec.z, at, "on floor") end
+    d.endAt = t + KnoxPlagueRat.SPAWN_LEAD_MS + 200
+    log("death on floor zid=" .. tostring(rec.z:getOnlineID()) .. " why=" .. why .. " state=" .. stateOf(rec.z))
+end
+
+local function startDeath(rec, t, why)
+    local z = rec.z
+    rec.dying = { since = t }
+    rec.dash, rec.spout, rec.aim, rec.field = nil, nil, nil, false
+    if rec.bites then
+        for i = 1, #rec.bites do endBites(rec.bites[i], "cultist dying") end
+        rec.bites = nil
+    end
+    log("death start zid=" .. tostring(z:getOnlineID()) .. " why=" .. tostring(why) .. string.format(" hp=%.2f", z:getHealth())
+        .. " state=" .. stateOf(z))
+end
+
+local function stepDeath(rec, t)
+    local d, z = rec.dying, rec.z
+    C.keepImmune(z)
+    if not d.endAt then
+        local s = stateOf(z)
+        if FLOOR_STATES[s] or z:isOnFloor() then
+            dieOnFloor(rec, t, "down")
+        elseif not (WAIT_STATES[s] and t - d.since < C.DEATH_WAIT_MS) then
+            d.endAt = t + C.seqMs("death") + BUSY_PAD_MS
+            d.burst = nirvanaAt(z, t + C.DEATH_BURST_MS, "death")
+            local a = argsFor(z)
+            a.seq = "death"
+            send("Play", a)
+        end
+        return
+    end
+    if t < d.endAt then return end
+    -- 끝: 여기서 실제로 죽인다. 엎드린 시체 자세가 클립 끝 자세와 같다
+    d.killed = true
+    C.endImmune(z)
+    if not d.floor then z:setFallOnFront(true) end
+    z:setOnFloor(true)
+    if not z:isOnKillDone() then z:Kill(z:getAttackedBy()) end
+    z:die()
+    log("death done zid=" .. tostring(z:getOnlineID()) .. " floor=" .. tostring(d.floor == true) .. " killer=" .. tostring(z:getAttackedBy()))
+end
+
 -- ── 판단 ────────────────────────────────────────────────────────────────────
 local function think(rec, t)
     local z = rec.z
@@ -696,6 +758,21 @@ local function stepCultist(rec, t)
         C.endImmune(z)
         log("vanish done zid=" .. tostring(z:getOnlineID()) .. string.format(" at=%.1f,%.1f", z:getX(), z:getY()))
     end
+    -- 체력: 클라 적용기가 "설정 + 여유분" 을 넣은 걸 본 뒤부터 감시한다 (그 전엔 바닐라 체력이라 죽은 것으로 오인한다)
+    if rec.dying then
+        stepDeath(rec, t)
+        return
+    end
+    local hp = z:getHealth()
+    if not rec.armed then
+        if hp > C.HP_BUFFER + 0.01 then
+            rec.armed = true
+            log("armed zid=" .. tostring(z:getOnlineID()) .. string.format(" hp=%.2f", hp - C.HP_BUFFER))
+        end
+    elseif hp <= C.HP_BUFFER then
+        startDeath(rec, t, "health spent")
+        return
+    end
     if rec.aim then stepAim(rec, t) end
     if rec.dash then stepDash(rec, t) end
     if rec.spout then stepSpout(rec, t) end
@@ -747,13 +824,23 @@ Events.OnTick.Add(tick)
 
 Events.OnZombieDead.Add(function(z)
     local rec = _cult[z]
+    local d = rec and rec.dying
+    if not d or not d.killed then
+        -- 여유분까지 넘긴 즉사(차·불·관리자 등), 또는 동작 도중 죽음: 시체 자리에서 바로 터진다
+        if d and d.burst then
+            d.burst.at = math.min(d.burst.at, now() + KnoxPlagueRat.SPAWN_LEAD_MS)
+        elseif rec or C.isCultist(z) then
+            nirvanaAt(z, now() + KnoxPlagueRat.SPAWN_LEAD_MS, "killed outright")
+        end
+        log("killed outright zid=" .. tostring(z:getOnlineID()) .. " dying=" .. tostring(d ~= nil))
+    end
     if rec then drop(rec, "dead event") end
 end)
 
 -- 한 틱에 여러 번 맞아도 무적이 풀리지 않게, 맞는 순간 다시 세운다 (피해 계산보다 먼저 불린다)
 Events.OnWeaponHitCharacter.Add(function(_attacker, target, _weapon, _damage)
     local rec = _cult[target]
-    if rec and rec.immune then target:setAvoidDamage(true) end
+    if rec and (rec.immune or rec.dying) then target:setAvoidDamage(true) end
 end)
 
 --- 소유 클라가 알림: 이 컬티스트가 소리에 끌려 움직이고 있다
@@ -767,6 +854,11 @@ function S.rejected(z, seq)
     local rec = z and _cult[z]
     if not rec then return end
     local t = now()
+    if seq == "death" then
+        if rec.dying and not rec.dying.floor then dieOnFloor(rec, t, "client could not play") end
+        return
+    end
+    if rec.dying then return end
     rec.busyUntil = t + 500
     if seq == "release" then
         rec.field = false
@@ -797,7 +889,7 @@ function S.rejected(z, seq)
 end
 
 -- ── 시험 ────────────────────────────────────────────────────────────────────
---- 시험 메뉴용. what = "spout" | "release" | "swarm" | "vanish" | "recall" | "clear". 조건(표적·쿨다운)을 무시하고 바로 건다
+--- 시험 메뉴용. what = "spout" | "release" | "swarm" | "vanish" | "recall" | "clear" | "death". 조건(표적·쿨다운)을 무시하고 바로 건다
 function S.test(z, what, player)
     if not z or z:isDead() or not C.isCultist(z) then
         log("test rejected: not a cultist")
@@ -806,6 +898,14 @@ function S.test(z, what, player)
     local t = now()
     local rec = _cult[z] or newRec(z, t)
     local why = "test by " .. (player and player:getUsername() or "?")
+    if rec.dying then
+        log("test rejected: dying")
+        return
+    end
+    if what == "death" then
+        startDeath(rec, t, why)
+        return
+    end
     if what == "clear" then
         rec.field, rec.dash, rec.calmAt = false, nil, nil
         rec.nextRelease, rec.nextSwarm, rec.nextVanish, rec.nextSpout, rec.nextSnap = 0, 0, 0, 0, 0   -- 재생 중인 동작(busyUntil)은 그대로 둔다

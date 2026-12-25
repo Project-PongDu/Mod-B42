@@ -30,5 +30,7 @@
     "Sandbox_KnoxVariants_Health_Slammer": "슬래머 체력",
     "Sandbox_KnoxVariants_Health_Slammer_tooltip": "최대 체력. 참고: 일반 좀비는 연약함 0.5 / 보통 1.8 / 튼튼함 3.5.",
     "Sandbox_KnoxVariants_Health_Rumbler": "럼블러 체력",
-    "Sandbox_KnoxVariants_Health_Rumbler_tooltip": "최대 체력. 참고: 일반 좀비는 연약함 0.5 / 보통 1.8 / 튼튼함 3.5."
+    "Sandbox_KnoxVariants_Health_Rumbler_tooltip": "최대 체력. 참고: 일반 좀비는 연약함 0.5 / 보통 1.8 / 튼튼함 3.5.",
+    "Sandbox_KnoxVariants_Health_Cultist": "컬티스트 체력",
+    "Sandbox_KnoxVariants_Health_Cultist_tooltip": "최대 체력. 참고: 일반 좀비는 연약함 0.5 / 보통 1.8 / 튼튼함 3.5."
 }

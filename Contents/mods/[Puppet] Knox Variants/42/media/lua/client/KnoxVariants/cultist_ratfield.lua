@@ -6,21 +6,25 @@
 --   초록 = -S      S = 랫스웜 시작 뒤 초. 0~1.5초 회수(달려와 뛰어오름), 2.03~2.70초에 손끝에서 나와 10칸 돌진하고 끝에서 솟구쳤다 땅속으로 박힌다(4.4초까지). 아니면 1
 --                  배니시는 S 에 더하는 수로 구분한다: 100 + 콜랩스 시작 뒤 초 / 200 + 라이즈 시작 뒤 초
 --                  랫 스파우트는 300 + 시작 뒤 초. 이때 빨강 = -밀어낼 거리(모델 길이 단위), 파랑 = 미는 방향. 장판과 따로 그린다
---                  즉발 스웜은 400 + S. 쥐 300마리 중 100마리만 보인다
+--                  즉발 스웜은 400 + S. 쥐 300마리 중 50마리만 보인다 (6번째마다 하나)
+--                  너바나는 500 + 터진 뒤 초. 죽은 쥐 290마리가 튀어나와 3칸 안에 떨어진다. 600 + n 은 앞의 n 마리를 숨긴 것(실제 시체로 바뀐 수), 550 부터는 땅속으로 꺼짐
+--                  이때 빨강·파랑 = -(열여섯 방향의 닿는 거리. 방향마다 3비트, 7 = 끝까지). 벽 너머로는 안 떨어진다
 --                  라이즈부터는 T = 1000 + 라이즈 시작 뒤 초로 넘기고 그 뒤로도 계속 흘린다 (쥐탑에서 뛰어내린 각에 궤도를 맞춘다)
 --   파랑 = 방향/pi  랫스웜에서 컬티스트가 보는 방향. 모델 좌표 (x, z) = 타일 (x, -y) / 1.5
 -- 색 값은 엔진이 1 보다 큰 값만 자르므로(ImmutableColor) 음수로 넘긴다.
 --
 --   F.onPlay(z, seq, opts)  : cultist.lua M.play 가 동작 클립을 시작할 때 부른다
---        release = 쥐 풀기 / swarm = 회수 + 돌진 / recall = 회수만 하고 장판을 끈다 / swarmOnly = 즉발 스웜: 코트 속 쥐 100마리를 바로 돌진시킨다
+--        release = 쥐 풀기 / swarm = 회수 + 돌진 / recall = 회수만 하고 장판을 끈다 / swarmOnly = 즉발 스웜: 코트 속 쥐 50마리를 바로 돌진시킨다
 --        vanish = 쥐가 눕는 몸을 덮고 같이 땅속으로 사라진 뒤, 목적지(opts.dest, 없으면 제자리)에서 쥐탑을 쌓았다가 흩어져 다시 장판이 된다
 --   F.setDest(z, dest)      : 배니시 목적지를 고친다 / F.has(z) : 이 클라에 장판이 깔려 있는지 (회수·돌진이 시작되면 false)
 --   F.keep(z)               : 장판이 켜져 있다는 서버 알림. 이 클라에 없으면(나중에 다가온 경우) 이미 도는 상태로 만든다
 --   F.spout(args)           : (x, y, z) 발밑에서 쥐 80마리가 솟아 (dx, dy) 쪽으로 넘어간다. 장판이 없어도 된다
+--   F.nirvana(x, y, h, lim0, lim1) : 너바나. 쥐 시체가 날아가 떨어지는 모습. 서버가 만든 실제 시체가 나타나는 만큼 지워진다
 --   F.stop(z)               : 그 컬티스트의 장판을 끈다
 --   우클릭 메뉴 "[KV Test] Rat field" : 컬티스트 없이 내 발밑에 장판만 띄워 본다 (디버그 모드 또는 디버그 메뉴 권한)
 require "KnoxClock"
 require "KnoxCultist"
+require "KnoxPlagueRat"
 KnoxCultistRatField = KnoxCultistRatField or {}
 local F   = KnoxCultistRatField
 local C   = KnoxCultist
@@ -41,6 +45,11 @@ local _fields = {}   -- [키] = { z = 좀비 | nil, x, y, h, t0, s0, ang }
 local SPOUT_END_S = 2.0      -- 마지막 쥐가 땅속으로 사라지는 때는 약 1.8초
 local SPOUT_PUSH  = 2.0      -- 밀어낼 거리 3칸 / 1.5. 셰이더 geyAx 의 LAND 와 짝이다
 local _spouts = {}   -- 배열: { x, y, h, t0, ang }
+local LITTER_R    = 3        -- 흩뿌려지는 반경(칸). KnoxPlagueRat.CORPSE_R 과 같다
+local LITTER_STILL_S = 3     -- 이때면 전부 땅에 멈춰 있다
+local LITTER_COUNT_MS = 100  -- 실제 시체가 몇 구 생겼는지 세는 간격
+local LITTER_TIMEOUT_MS = 20000   -- 실제 시체가 다 안 와도(치워졌거나 서버 오류) 이때 그림을 지운다
+local _litters = {}  -- 배열: { x, y, h, t0, lim0, lim1, base, real, nextCount }
 local _item = nil
 local _itemFailed = false
 local _warned3d = false
@@ -120,6 +129,32 @@ function F.spout(a)
     print(LOG .. string.format("spout x=%.2f y=%.2f z=%d dx=%.2f dy=%.2f", x, y, h, dx, dy))
 end
 
+-- 이 자리 둘레에 있는 역병생쥐 시체 수
+local function countCorpses(e)
+    local cell, n = getCell(), 0
+    local x, y = math.floor(e.x), math.floor(e.y)
+    for ix = x - LITTER_R, x + LITTER_R do
+        for iy = y - LITTER_R, y + LITTER_R do
+            local sq = cell:getGridSquare(ix, iy, e.h)
+            if sq then
+                local list = sq:getDeadBodys()
+                for i = 0, list:size() - 1 do
+                    if list:get(i):getAnimalType() == KnoxPlagueRat.TYPE then n = n + 1 end
+                end
+            end
+        end
+    end
+    return n
+end
+
+function F.nirvana(x, y, h, lim0, lim1)
+    local now = KnoxClock.now()
+    local e = { x = x, y = y, h = math.floor(h), lim0 = lim0, lim1 = lim1, t0 = now, real = 0, nextCount = now + 1000 }
+    e.base = countCorpses(e)
+    _litters[#_litters + 1] = e
+    print(LOG .. string.format("nirvana litter x=%.2f y=%.2f z=%d corpsesBefore=%d", x, y, e.h, e.base))
+end
+
 function F.stop(z)
     drop(keyOf(z), "stop")
 end
@@ -168,10 +203,46 @@ function F.onPlay(z, seq, opts)
             f.few = true
         end
         print(LOG .. "seq=" .. tostring(seq) .. " zid=" .. tostring(f.zid))
+    elseif seq == "death" then
+        -- 너바나: 깔려 있던 장판은 몸속으로 빨려 들어간다. 돌진·라이즈 중이면 그대로 끝나게 둔다
+        local f = _fields[k]
+        if f and not f.s0 and not f.col0 and not f.rise0 then
+            F.swarm(k, 0, 1)
+            f.recall = true
+        end
     elseif seq == "vanish" then
         if not _fields[k] then F.release(k, z, z:getX(), z:getY(), z:getZ(), -60000) end
         F.collapse(k, opts.dx, opts.dy, opts.dest)
     end
+end
+
+local function renderLitters(now)
+    if #_litters == 0 then return end
+    local item = getCore():isOption3DGroundItem() and getItem()
+    local keep = {}
+    for i = 1, #_litters do
+        local e = _litters[i]
+        local el = now - e.t0
+        if now >= e.nextCount then
+            e.nextCount = now + LITTER_COUNT_MS
+            e.real = math.max(e.real, countCorpses(e) - e.base)
+        end
+        local S = 500 + math.min(el / 1000, LITTER_STILL_S)
+        if el > LITTER_TIMEOUT_MS then S = 550 + (el - LITTER_TIMEOUT_MS) / 1000 elseif e.real > 0 then S = 600 + e.real end
+        if e.real >= KnoxPlagueRat.CORPSES or el > LITTER_TIMEOUT_MS + 1000 then
+            print(LOG .. "nirvana litter done realCorpses=" .. e.real .. string.format(" after=%.1fs", el / 1000))
+        else
+            keep[#keep + 1] = e
+            local sq = getCell():getGridSquare(math.floor(e.x), math.floor(e.y), e.h)
+            if item and sq then
+                item:setColorRed(-e.lim0)
+                item:setColorGreen(-S)
+                item:setColorBlue(-e.lim1)
+                Render3DItem(item, sq, e.x, e.y, e.h, 0)
+            end
+        end
+    end
+    _litters = keep
 end
 
 -- 쥐기둥: 장판과 같은 메시를 솟는 자리에 한 번 더 그린다
@@ -199,6 +270,7 @@ end
 local function render()
     local now = KnoxClock.now()
     renderSpouts(now)
+    renderLitters(now)
     -- 콜랩스가 끝난 장판: 목적지에서 라이즈로 잇는다 (도는 표를 고치므로 그리기 전에 따로 한다)
     local ended = nil
     for k, f in pairs(_fields) do
@@ -315,6 +387,10 @@ local function onTestField(playerObj, mode)
     elseif mode == "spout" then
         local v = playerObj:getForwardDirection()
         F.spout({ x = x, y = y, z = math.floor(h), dx = v:getX(), dy = v:getY() })
+    elseif mode == "nirvana" then
+        if isClient() then sendClientCommand(playerObj, KnoxPlagueRat.NET, "TestLitter", {}) else KnoxPlagueRatServer.litter(x, y, h, "test") end
+    elseif mode == "sweep" then
+        if isClient() then sendClientCommand(playerObj, KnoxPlagueRat.NET, "TestSweep", {}) else KnoxPlagueRatServer.sweep(x, y, h) end
     elseif mode == "off" then
         drop(TEST_KEY, "test off")
     end
@@ -339,6 +415,8 @@ local function onFillMenu(player, context, worldobjects, test)
     sub:addOption("At my feet: rat swarm (gather, then dash where I face)", playerObj, onTestField, "swarm")
     sub:addOption("At my feet: vanish (collapse, then rat tower and rise)", playerObj, onTestField, "vanish")
     sub:addOption("At my feet: rat spout (toward where I face, no throw)", playerObj, onTestField, "spout")
+    sub:addOption("At my feet: nirvana (290 real corpses, no cultist)", playerObj, onTestField, "nirvana")
+    sub:addOption("Remove plague rat corpses within 10 tiles", playerObj, onTestField, "sweep")
     sub:addOption("Remove test field", playerObj, onTestField, "off")
 end
 Events.OnFillWorldObjectContextMenu.Add(onFillMenu)

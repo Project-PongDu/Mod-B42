@@ -332,15 +332,57 @@ void geyser(float i, float g, vec2 mv, out vec2 pos, out float y, out vec2 dir, 
 	up3 = normalize(e - fw3 * dot(e, fw3));
 }
 
+// Nirvana: when the cultist dies 290 dead rats burst out and drop within 2 units (3 tiles). g = seconds since the burst, 50+ = sinking away,
+// 100 + n = the first n rats have been replaced by real corpses. Landing spots must match KnoxPlagueRat.corpseSpot (shared Lua).
+// fract(i * c) instead of hsh() where Lua has to get the same number (hsh is not stable between float and double).
+// lim0/lim1 = reachable distance for 16 directions, 3 bits each (7 = full), so nothing lands behind walls.
+const vec3 NVC = vec3(0.0, 0.045, 0.0);
+void nirvana(float i, float g, float lim0, float lim1, out vec2 pos, out float y, out vec3 up3, out vec3 fw3, out float gait, out float sc, out bool hide) {
+	float done = g > 99.0 ? g - 100.0 : 0.0;
+	float sk = g > 99.0 ? 0.0 : max(g - 50.0, 0.0);
+	if (g > 49.0) g = 40.0;
+	float L = 0.16 * hsh(i, 50.0);
+	float Tf = 0.55 + 0.35 * hsh(i, 51.0);
+	float an = mod(i * 2.3999632 + 0.5 * (fract(i * 0.7548777) - 0.5) + TAU, TAU);
+	float R = 1.82 * sqrt(clamp(0.02 + 0.98 * (i + 0.5 + 24.0 * (fract(i * 0.5698403) - 0.5)) / RN, 0.02, 1.0));
+	float k = min(floor(an / TAU * 16.0), 15.0);
+	float q = k < 8.0 ? lim0 : lim1;
+	for (int n = int(mod(k, 8.0)); n > 0; n--) q = floor(q * 0.125);
+	float lv = q - 8.0 * floor(q * 0.125);
+	R *= lv / 7.0;
+	float u = clamp((g - L) / Tf, 0.0, 1.0);
+	float v = clamp((g - L - Tf) / 0.22, 0.0, 1.0);
+	float H = 0.55 + 0.45 * hsh(i, 54.0);
+	float r = R * (0.86 * u + 0.14 * v * (2.0 - v));
+	pos = vec2(cos(an), sin(an)) * (r + 0.05 * (1.0 - u));
+	float kind = hsh(i, 55.0);
+	float j = hsh(i, 56.0) * 2.0 - 1.0;
+	float ro = kind < 0.90 ? (kind < 0.45 ? 1.0 : -1.0) * (1.5 + 0.20 * j) : 3.14159265 + 0.45 * j;
+	float rest = 0.048 * abs(cos(ro)) + 0.029 * abs(sin(ro));
+	y = 0.33 * (1.0 - u) + 4.0 * (H - 0.165) * u * (1.0 - u) + 0.05 * 4.0 * v * (1.0 - v) + rest - 0.16 * sk;
+	float ps = TAU * floor(fract(i * 0.8191725) * 16.0) / 16.0;
+	vec3 f = vec3(cos(ps), 0.0, sin(ps));
+	vec3 s = vec3(-f.z, 0.0, f.x);
+	vec3 n = vec3(0.0, 1.0, 0.0) * cos(ro) + s * sin(ro);
+	float sp = -TAU * (hsh(i, 58.0) < 0.5 ? 1.0 : 2.0) * (1.0 - u);
+	fw3 = f * cos(sp) + n * sin(sp);
+	up3 = n * cos(sp) - f * sin(sp);
+	gait = hsh(i, 10.0);
+	sc = 0.90 + 0.16 * hsh(i, 59.0);
+	hide = g < L || sk >= 1.0 || mod(i, 30.0) == 7.0 || i - floor((i + 22.0) / 30.0) < done - 0.5;
+}
+
 void main()
 {
 	float T = -TintColour.x;
 	float S = -TintColour.y;
-	bool few = S > 350.0;
+	bool cs = S > 450.0;
+	if (cs) S -= 500.0;
+	bool few = !cs && S > 350.0;
 	if (few) S -= 400.0;
-	bool vn = S > 50.0;
-	bool rs = S > 150.0;
-	bool gs = S > 250.0;
+	bool vn = !cs && S > 50.0;
+	bool rs = !cs && S > 150.0;
+	bool gs = !cs && S > 250.0;
 	if (vn) S -= gs ? 300.0 : (rs ? 200.0 : 100.0);
 	float fa = TintColour.z * 3.14159265;
 	vec2 F = vec2(cos(fa), sin(fa));
@@ -362,7 +404,9 @@ void main()
 	vec3 up3 = vec3(0.0, 1.0, 0.0);
 	vec3 fw3 = vec3(0.0);
 
-	if (gs) {
+	if (cs) {
+		nirvana(i, S, T, -TintColour.z, pos, y, up3, fw3, gait, sc, hide);
+	} else if (gs) {
 		geyser(i, S, F * T, pos, y, dir, up3, fw3, gait, sc, wd, hide);
 	} else if (!hide) {
 		fieldPos(i, ta, pos, dir);
@@ -468,11 +512,12 @@ void main()
 		}
 	}
 
-	if (few && mod(i, 3.0) > 0.5) hide = true;
+	if (few && mod(i, 6.0) > 0.5) hide = true;
 
 	float k = 0.5 - 0.5 * cos(TAU * gait);
 	vec3 p = (lp + ld * k) * sc;
 	p.x *= wd;
+	if (cs) p -= NVC * sc;
 	if (dot(fw3, fw3) < 0.0001) fw3 = vec3(dir.x, 0.0, dir.y);
 	vec3 rt3 = normalize(cross(fw3, up3) + vec3(0.00001, 0.0, 0.0));
 	fw3 = cross(up3, rt3);

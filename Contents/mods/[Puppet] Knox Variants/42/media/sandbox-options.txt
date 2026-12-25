@@ -77,3 +77,8 @@ option KnoxVariants.Health_Rumbler = {
     type = double, min = 0.50, max = 10, default = 3.00,
     page = Zombie, translation = KnoxVariants_Health_Rumbler,
 }
+
+option KnoxVariants.Health_Cultist = {
+    type = double, min = 0.50, max = 10, default = 2.00,
+    page = Zombie, translation = KnoxVariants_Health_Cultist,
+}

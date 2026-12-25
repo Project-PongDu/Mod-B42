@@ -44,9 +44,20 @@ local function clearAnim(z)
     z:setVariable(C.VAR_ANIM, "")
 end
 
+local _dying = {} -- 죽는 동작이 끝나고 서버의 사망 통지를 기다리는 컬티스트 { z, untilMs }
+
 local function finish(k, e, why)
     _seq[k] = nil
     local z = e.z
+    if z and e.name == "death" then
+        -- 엎드린 자세로 멈춰 두고 사망 통지를 기다린다 (Events.OnTick 아래쪽)
+        C.endImmune(z)
+        z:setFallOnFront(true)
+        z:setOnFloor(true)
+        _dying[#_dying + 1] = { z = z, untilMs = KnoxClock.now() + 6000 }
+        print(LOG .. "death clip end zid=" .. tostring(z:getOnlineID()) .. " why=" .. tostring(why))
+        return
+    end
     if z then
         clearAnim(z)
         if e.immune then C.endImmune(z) end
@@ -68,12 +79,14 @@ function M.play(z, name, opts)
         return false
     end
     local k = zkey(z)
+    local death = name == "death"
+    if death and _seq[k] then finish(k, _seq[k], "dying") end   -- 하던 동작을 끊고 바로 죽는 동작으로
     if _seq[k] then
         print(LOG .. "play rejected: busy zid=" .. tostring(z:getOnlineID()) .. " seq=" .. tostring(_seq[k].name))
         return false
     end
     local st = stateOf(z)
-    if z:isDead() or z:isOnFloor() or z:isKnockedDown() or not C.HOLD_STATES[st or ""] then
+    if z:isDead() or z:isOnFloor() or z:isKnockedDown() or not (death or C.HOLD_STATES[st or ""]) then
         print(LOG .. "play rejected: state=" .. tostring(st) .. " onFloor=" .. tostring(z:isOnFloor())
             .. " zid=" .. tostring(z:getOnlineID()))
         return false
@@ -81,6 +94,11 @@ function M.play(z, name, opts)
     _seq[k] = { z = z, name = name, list = list, i = 1, t0 = KnoxClock.now(), held = false,
         dx = opts and tonumber(opts.dx), dy = opts and tonumber(opts.dy) }
     local e = _seq[k]
+    if death then
+        -- 비틀거리는 중이어도 시작하고 끊기지 않는다. 노드가 그 상태 폴더들에도 있다
+        e.immune, e.force = true, true
+        C.keepImmune(z)
+    end
     if name == "vanish" then
         e.immune = true
         C.keepImmune(z)
@@ -160,7 +178,7 @@ local function tick(z, k)
         return
     end
     local st = stateOf(z)
-    if z:isOnFloor() or z:isKnockedDown() or not C.HOLD_STATES[st or ""] then
+    if not e.force and (z:isOnFloor() or z:isKnockedDown() or not C.HOLD_STATES[st or ""]) then
         -- 맞아서 비틀거리거나 넘어짐 등 다른 상태로 넘어감: 바닐라가 끝내게 손을 뗀다
         e.held = false
         if e.immune then return end   -- 배니시는 끊기지 않는다. 상태가 돌아오면 다시 고정한다
@@ -248,7 +266,33 @@ Events.OnZombieDead.Add(function(z)
     _sense[k] = nil
     if not e then return end
     _seq[k] = nil
+    clearAnim(z)   -- 동작 도중 죽었다: 바닐라 쓰러지는 동작이 나오게
     print(LOG .. "play dropped (dead) zid=" .. tostring(z:getOnlineID()) .. " seq=" .. tostring(e.name))
+end)
+
+-- 죽는 동작이 끝난 컬티스트: 서버가 죽였다는 통지(엔진 패킷)가 오면 바로 시체로 바꾼다.
+-- 엎드린 채로는 바닐라 상태 전이가 안 걸리는 상태(걷기 등)가 있어, 그냥 두면 엔진이 5초 뒤에야 시체를 만든다.
+Events.OnTick.Add(function()
+    if #_dying == 0 then return end
+    local t, keep = KnoxClock.now(), {}
+    for i = 1, #_dying do
+        local e = _dying[i]
+        local z = e.z
+        if z:isDead() then
+            if not z:isOnDeathDone() then z:die() end
+            print(LOG .. "corpse zid=" .. tostring(z:getOnlineID()))
+        elseif t >= e.untilMs then
+            print(LOG .. "WARN no death from server zid=" .. tostring(z:getOnlineID()))
+            z:setOnFloor(false)
+            clearAnim(z)
+        else
+            z:setAvoidDamage(true)
+            z:setVariable(C.progressVar("Death"), 1)
+            if z:getVariableString(C.VAR_ANIM) ~= "Death" then z:setVariable(C.VAR_ANIM, "Death") end
+            keep[#keep + 1] = e
+        end
+    end
+    _dying = keep
 end)
 
 -- ── 서버 방송 처리 ──────────────────────────────────────────────────────────
@@ -345,7 +389,7 @@ local function onTestPlay(z, name)
     print(LOG .. "test menu clip only seq=" .. tostring(name) .. " started=" .. tostring(ok))
 end
 
--- 서버에 스킬을 걸어 달라고 한다 (조건·쿨다운 무시). what = "spout" | "release" | "swarm" | "snap" | "vanish" | "recall" | "clear"
+-- 서버에 스킬을 걸어 달라고 한다 (조건·쿨다운 무시). what = "spout" | "release" | "swarm" | "snap" | "vanish" | "recall" | "clear" | "death"
 local function onTestSkill(z, what, playerObj)
     print(LOG .. "test menu skill=" .. tostring(what) .. " zid=" .. tostring(z:getOnlineID()))
     if isClient() then
@@ -378,6 +422,7 @@ local function onFillMenu(player, context, worldobjects, test)
         sub:addOption("Skill: Vanish (teleport about 7 tiles from me)" .. tail, z, onTestSkill, "vanish", playerObj)
         sub:addOption("Skill: Recall (gather rats, back to idle)" .. tail, z, onTestSkill, "recall", playerObj)
         sub:addOption("Remove rat field, reset cooldowns" .. tail, z, onTestSkill, "clear", playerObj)
+        sub:addOption("Kill: Nirvana (kneel, scatter 10 live + 290 dead plague rats)" .. tail, z, onTestSkill, "death", playerObj)
         sub:addOption("Clip only: Vanish in place" .. tail, z, onTestPlay, "vanish")
     else
         local o = sub:addOption("No cultist within " .. tostring(TEST_RANGE) .. " tiles", nil, nil)

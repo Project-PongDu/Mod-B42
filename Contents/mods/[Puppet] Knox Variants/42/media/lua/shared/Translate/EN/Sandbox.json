@@ -30,5 +30,7 @@
     "Sandbox_KnoxVariants_Health_Slammer": "Slammer Health",
     "Sandbox_KnoxVariants_Health_Slammer_tooltip": "Maximum health. For reference, a regular zombie is Fragile 0.5 / Normal 1.8 / Tough 3.5.",
     "Sandbox_KnoxVariants_Health_Rumbler": "Rumbler Health",
-    "Sandbox_KnoxVariants_Health_Rumbler_tooltip": "Maximum health. For reference, a regular zombie is Fragile 0.5 / Normal 1.8 / Tough 3.5."
+    "Sandbox_KnoxVariants_Health_Rumbler_tooltip": "Maximum health. For reference, a regular zombie is Fragile 0.5 / Normal 1.8 / Tough 3.5.",
+    "Sandbox_KnoxVariants_Health_Cultist": "Cultist Health",
+    "Sandbox_KnoxVariants_Health_Cultist_tooltip": "Maximum health. For reference, a regular zombie is Fragile 0.5 / Normal 1.8 / Tough 3.5."
 }
