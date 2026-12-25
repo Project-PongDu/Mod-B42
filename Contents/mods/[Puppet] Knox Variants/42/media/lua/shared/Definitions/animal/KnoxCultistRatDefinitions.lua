@@ -1,1 +1,0 @@
--- 안 쓰는 파일. 컬티스트의 쥐는 이제 실제 동물이 아니라 화면 연출이다 (client/KnoxVariants/cultist_ratfield.lua). 지워도 된다.
