@@ -9,7 +9,8 @@
 -- SP 는 서버 코드가 C.onServerCommand 를 직접 부른다.
 --   M.play(z, seq, opts) : 동작 클립을 순서대로 재생한다 (seq = C.SEQ 의 이름)
 --   M.update(z)          : variants.lua applyVariant 가 컬티스트마다 매 좀비 업데이트에 부른다
---   우클릭 메뉴 "[KV Test] Cultist" : 디버그 모드(SP) 또는 디버그 메뉴 권한(MP)일 때만 나온다
+--   우클릭 메뉴 "[KV Test] Cultist" : 디버그 모드(SP) 또는 디버그 메뉴 권한(MP)일 때만 나온다.
+--     소환은 client/KnoxSpawnMenu.lua 의 메뉴에서 한다
 require "KnoxClock"
 require "KnoxCultist"
 require "KnoxSlammer"
@@ -349,13 +350,6 @@ local function onTestSkill(z, what, playerObj)
     end
 end
 
-local function onTestSpawn(sq)
-    if not sq then return end
-    local z = KnoxVariantId.spawn(sq:getX(), sq:getY(), sq:getZ(), C.KIND, nil)
-    print(LOG .. "test spawn at " .. tostring(sq:getX()) .. "," .. tostring(sq:getY()) .. "," .. tostring(sq:getZ())
-        .. " ok=" .. tostring(z ~= nil) .. " outfit=" .. tostring(KnoxVariantId.outfitOf(C.KIND)))
-end
-
 local function onFillMenu(player, context, worldobjects, test)
     local playerObj = getSpecificPlayer(player)
     if not playerObj then return end
@@ -369,15 +363,6 @@ local function onFillMenu(player, context, worldobjects, test)
     local opt = context:addOption("[KV Test] Cultist", worldobjects, nil)
     local sub = ISContextMenu:getNew(context)
     context:addSubMenu(opt, sub)
-    if not isClient() then
-        -- SP 는 여기서 바로 소환한다. MP 는 서버 소환이 필요해 호드 매니저(아웃핏 KnoxVariant_09, 여성 100)를 쓴다
-        local sq = nil
-        for _, v in ipairs(worldobjects) do
-            sq = v:getSquare()
-            break
-        end
-        if sq then sub:addOption("Spawn cultist here", sq, onTestSpawn) end
-    end
     local z, d = nearestCultist(playerObj)
     if z then
         local tail = string.format(" (%.1f tiles away)", d)
