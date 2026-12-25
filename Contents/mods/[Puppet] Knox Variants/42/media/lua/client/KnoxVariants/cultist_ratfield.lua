@@ -92,6 +92,19 @@ function F.release(k, z, x, y, h, delayMs)
     print(LOG .. "field on zid=" .. tostring(_fields[k].zid) .. string.format(" x=%.2f y=%.2f z=%.2f delayMs=%d", x, y, h, delayMs))
 end
 
+--- 이 컬티스트의 파도 방향을 고친다. (x, y) 를 주면 쥐가 나오는 자리까지 정해 고정한다 (소유 클라가 정한 값)
+function F.aim(z, dx, dy, x, y)
+    for i = #_waves, 1, -1 do
+        local w = _waves[i]
+        if w.z == z then
+            if w.pinned then return end
+            w.dx, w.dy, w.ang = dx, dy, angleOf(dx, dy)
+            if x then w.x, w.y, w.pinned = x, y, true end
+            return
+        end
+    end
+end
+
 --- 도는 쥐를 코트 속으로 거두고 장판을 끈다
 function F.recall(k)
     local f = _fields[k]
@@ -274,7 +287,7 @@ local function renderWaves(now)
         if S <= SWARM_END_S and not (z and z:isDead()) then
             keep[#keep + 1] = w
             -- 돌진이 시작된 뒤에는 컬티스트가 걸어가도 파도가 따라 밀리지 않게 자리를 고정한다
-            if z and S < C.DASH_OUT_A_S and z:getCurrentSquare() then w.x, w.y, w.h = z:getX(), z:getY(), z:getZ() end
+            if z and not w.pinned and S < C.DASH_OUT_A_S and z:getCurrentSquare() then w.x, w.y, w.h = z:getX(), z:getY(), z:getZ() end
             local sq = getCell():getGridSquare(math.floor(w.x), math.floor(w.y), math.floor(w.h))
             if item and sq and S >= WAVE_S_MIN then
                 item:setColorRed(-60)   -- T: 다 풀린 장판과 같은 값

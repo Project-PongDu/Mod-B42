@@ -3,6 +3,7 @@
 -- 스킬 판단은 서버(server/KnoxCultistServer.lua)가 하고, 이 파일은 서버 방송을 받아 동작을 재생하고 좀비를 움직인다:
 --   Play       { zid, seq, dx, dy, x2, y2, z2, dx2, dy2 } : 동작 클립 재생. (dx, dy) 를 보고 선다. vanish 는 (x2, y2, z2) 로 순간이동하고 (dx2, dy2) 를 본다
 --   VanishDest { zid, x2, y2, z2, dx2, dy2 }              : 잠기기 직전에 고쳐 정한 도착 자리
+--   WaveAim    { zid, x, y, dx, dy }                      : 랫스웜 쥐가 나가는 순간에 정해진 자리와 방향
 --   Field      { zid } : 이 컬티스트의 쥐 장판이 켜져 있다. 이 클라에 없으면 만든다 / FieldOff { zid } : 끈다
 --   Spout      { zid, x, y, z, dx, dy }                   : 그 자리에서 쥐기둥이 솟는다 (cultist_ratfield.lua)
 --   Throw      { pid, kind, side, dx, dy, along, lim }    : 맞은 플레이어를 날린다 (cultist_throw.lua)
@@ -81,7 +82,33 @@ end
 
 local _dying = {} -- 죽는 동작이 끝나고 서버의 사망 통지를 기다리는 컬티스트 { z, untilMs }
 
+-- 랫스웜 조준 (소유 클라). 준비하는 동안 표적을 따라보다가, 첫 쥐가 나가는 순간의 방향으로 고정하고 서버에 알린다.
+-- MP 는 다른 클라에 전해질 시간만큼(C.HIT_LEAD_MS) 먼저 고정한다. now = true 면 바로 고정 (동작이 끊겼을 때)
+local function aimWave(e, now)
+    if not e.aimAt or e.aimed then return end
+    local z, p = e.z, e.target
+    if C.validPlayer(p) then
+        local dx, dy = p:getX() - z:getX(), p:getY() - z:getY()
+        local d = math.sqrt(dx * dx + dy * dy)
+        if d > 0.1 then e.dx, e.dy = dx / d, dy / d end
+    end
+    if not now and KnoxClock.now() < e.aimAt then
+        KnoxCultistRatField.aim(z, e.dx, e.dy)
+        return
+    end
+    e.aimed = true
+    local x, y = z:getX(), z:getY()
+    KnoxCultistRatField.aim(z, e.dx, e.dy, x, y)
+    print(LOG .. "swarm aimed zid=" .. tostring(z:getOnlineID()) .. string.format(" dir=%.2f,%.2f", e.dx, e.dy) .. " cut=" .. tostring(now == true))
+    if isClient() then
+        sendClientCommand(getPlayer(), C.NET, "Aim", { zid = z:getOnlineID(), x = x, y = y, dx = e.dx, dy = e.dy })
+    elseif KnoxCultistServer then
+        KnoxCultistServer.aim(z, x, y, e.dx, e.dy)
+    end
+end
+
 local function finish(k, e, why)
+    if e.z and not e.z:isDead() and e.name ~= "death" then aimWave(e, true) end
     _seq[k] = nil
     local z = e.z
     if z and e.name == "death" then
@@ -129,6 +156,10 @@ function M.play(z, name, opts)
     _seq[k] = { z = z, name = name, list = list, i = 1, t0 = KnoxClock.now(), held = false,
         dx = opts and tonumber(opts.dx), dy = opts and tonumber(opts.dy) }
     local e = _seq[k]
+    if (name == "swarm" or name == "swarmOnly") and e.dx and e.dy and isOwner(z) then
+        e.target = opts.pobj or (opts.pid and getPlayerByOnlineID(tonumber(opts.pid)))
+        e.aimAt = e.t0 + (C.DASH_OUT_A_S - (name == "swarmOnly" and C.SNAP_SKIP_S or 0)) * 1000 - (isClient() and C.HIT_LEAD_MS or 0)
+    end
     if death then
         -- 비틀거리는 중이어도 시작하고 끊기지 않는다. 노드가 그 상태 폴더들에도 있다
         e.immune, e.force = true, true
@@ -186,6 +217,7 @@ local function tick(z, k)
     local len = C.CLIP_MS[clip]
     local el = KnoxClock.now() - e.t0
     if e.immune then C.keepImmune(z) end
+    aimWave(e)
     while el >= len do
         -- 끝난 클립은 끝 자세에 세워 둔다 (빠져나가는 노드가 처음 자세로 튀지 않게)
         z:setVariable(C.progressVar(clip), 1)
@@ -421,14 +453,7 @@ local function onPlay(args)
     local cur = _seq[k]
     if cur and cur.name == seq then return end   -- 소유 클라가 먼저 시작해 둔 동작의 확인 (startOwn)
     if cur and not isOwner(z) and cur.name ~= seq and not cur.immune then finish(k, cur, "replaced by " .. seq) end
-    if M.play(z, seq, args) then
-        -- 서버의 좀비 좌표는 걷는 동안 뒤처진다. 파도가 문·건축물을 깎는 자리를 화면과 맞춘다
-        if isClient() and isOwner(z) and (seq == "swarm" or seq == "swarmOnly") then
-            sendClientCommand(getPlayer(), C.NET, "Origin", { zid = z:getOnlineID(), x = z:getX(), y = z:getY() })
-        end
-        return
-    end
-    if not isOwner(z) then return end
+    if M.play(z, seq, args) or not isOwner(z) then return end
     -- 소유 클라가 시작하지 못했다: 서버가 쿨타임·장판·무적을 되돌리게 알린다
     print(LOG .. "play failed, telling server zid=" .. tostring(z:getOnlineID()) .. " seq=" .. seq)
     if isClient() then
@@ -449,6 +474,12 @@ local function onVanishDest(args)
     if KnoxCultistRatField then KnoxCultistRatField.setDest(z, args) end
 end
 
+-- 소유 클라가 정한 파도의 방향과 자리 (소유 클라에는 이미 들어가 있어 무시된다)
+local function onWaveAim(args)
+    local z = args.zobj or findZombie(tonumber(args.zid))
+    if z then KnoxCultistRatField.aim(z, tonumber(args.dx), tonumber(args.dy), tonumber(args.x), tonumber(args.y)) end
+end
+
 local function onField(args, on)
     local z = args.zobj or findZombie(tonumber(args.zid))
     if not z or not KnoxCultistRatField then return end
@@ -460,6 +491,7 @@ function C.onServerCommand(cmd, args)
     local ok, err = true, nil
     if cmd == "Play" then ok, err = pcall(onPlay, args)
     elseif cmd == "VanishDest" then ok, err = pcall(onVanishDest, args)
+    elseif cmd == "WaveAim" then ok, err = pcall(onWaveAim, args)
     elseif cmd == "Field" then ok, err = pcall(onField, args, true)
     elseif cmd == "FieldOff" then ok, err = pcall(onField, args, false)
     elseif cmd == "Spout" then ok, err = pcall(KnoxCultistRatField.spout, args)

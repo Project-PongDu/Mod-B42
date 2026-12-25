@@ -11,7 +11,7 @@
 --   소유 클라가 동작을 시작하지 못하면 Rejected 로 알려 오고, 서버는 그 스킬을 되돌린다 (S.rejected)
 --   클라에 보내는 명령: Play { zid, seq, dx, dy, x2, y2, z2, dx2, dy2 } / VanishDest / Field(장판 유지 알림) / FieldOff
 --                        Spout { zid, x, y, z, dx, dy }(쥐기둥이 솟는 자리) / Throw { pid, kind, side, dx, dy, along, lim }(맞은 플레이어를 날린다)
---   클라가 보내는 것: Hit { zid, kind, x, y, dx, dy, along, side }(맞았다) / Origin { zid, x, y }(돌진을 시작한 실제 자리) / Rejected /
+--   클라가 보내는 것: Hit { zid, kind, x, y, dx, dy, along, side }(맞았다) / Aim { zid, x, y, dx, dy }(쥐가 나가는 순간의 자리와 방향) / Rejected /
 --                        Aggro { zid, pid }(쫓는 표적, 소리면 pid -1) / Started { zid, seq, pid }(소유 클라가 먼저 시작한 동작)
 -- 쥐는 클라 화면 연출이라 서버에는 없다. 명중은 맞는 사람의 클라가 판정하고(cultist_ratfield.lua) 서버는 확인만 한다 (S.hit).
 -- 오브젝트 피해는 셰이더와 같은 시간·속도 식으로 파도가 있는 구간을 서버가 계산한다.
@@ -176,7 +176,8 @@ local function startSwarm(rec, target, t, why, snap)
     rec.dash = { t0 = t0, kind = snap and "snap" or "swarm", bites = snap and C.BITES_SNAP or C.BITES_SWARM, x = z:getX(), y = z:getY(), z = math.floor(z:getZ()), dx = dx, dy = dy, hits = 0,
         gnawed = {}, nextGnaw = 0, broke = 0 }
     local a = argsFor(z)
-    a.seq, a.dx, a.dy = seq, dx, dy
+    a.seq, a.dx, a.dy, a.pid = seq, dx, dy, target:getOnlineID()   -- 방향은 소유 클라가 pid 를 따라보다가 다시 정한다 (S.aim)
+    if not MP then a.pobj = target end
     send("Play", a)
     log((snap and "instant swarm" or "swarm") .. " start zid=" .. tostring(z:getOnlineID()) .. " why=" .. tostring(why)
         .. string.format(" dir=%.2f,%.2f dist=%.1f", dx, dy, dist(z:getX(), z:getY(), target:getX(), target:getY()))
@@ -463,6 +464,7 @@ local function stepDash(rec, t)
     local front = math.min(C.dashReach(s - C.DASH_OUT_A_S), C.DASH_TILES) + 0.4
     local rear  = C.dashReach(s - C.DASH_OUT_B_S) - 0.4
     local spread = math.tan(math.rad(C.DASH_FAN_DEG))
+    if not d.aimed and s < C.DASH_OUT_A_S + 0.4 then return end   -- 방향 알림을 잠깐 기다린다
     if t >= d.nextGnaw then
         d.nextGnaw = t + C.DASH_GNAW_MS
         gnawBand(rec, d, front, rear, spread)
@@ -504,14 +506,23 @@ function S.hit(p, a)
     end
 end
 
---- 소유 클라가 알림: 돌진을 시작한 컬티스트의 실제 자리
-local function setOrigin(rec, x, y)
-    local d = rec.dash
-    if not d or not x or not y then return end
+--- 소유 클라가 알림: 쥐가 나가는 순간의 실제 자리와 방향. 문·건축물 피해도 이 값으로 계산하고, 다른 클라에도 전한다
+function S.aim(z, x, y, dx, dy)
+    local rec = z and _cult[z]
+    local d = rec and rec.dash
+    if not d or d.aimed or not (x and y and dx and dy) then return end
     local off = dist(d.x, d.y, x, y)
-    if off > HIT_DRIFT then return end
-    log(string.format("dash origin corrected by=%.2f zid=", off) .. tostring(rec.z:getOnlineID()))
-    d.x, d.y = x, y
+    if off > HIT_DRIFT then
+        log(string.format("swarm aim ignored: too far off=%.1f zid=", off) .. tostring(z:getOnlineID()))
+        return
+    end
+    log(string.format("swarm aimed dir=%.2f,%.2f turned=%.0f originOff=%.2f zid=", dx, dy,
+        math.deg(math.acos(math.max(-1, math.min(1, dx * d.dx + dy * d.dy)))), off) .. tostring(z:getOnlineID()))
+    d.aimed = true
+    d.x, d.y, d.dx, d.dy = x, y, dx, dy
+    local a = argsFor(z)
+    a.x, a.y, a.dx, a.dy = x, y, dx, dy
+    send("WaveAim", a)
 end
 
 -- ── 배니시 ──────────────────────────────────────────────────────────────────
@@ -977,10 +988,10 @@ if MP then
             if player and args then S.hit(player, args) end
             return
         end
-        if command == "Origin" then
-            for z, rec in pairs(_cult) do
+        if command == "Aim" then
+            for z, _ in pairs(_cult) do
                 if z:getOnlineID() == zid then
-                    setOrigin(rec, tonumber(args["x"]), tonumber(args["y"]))
+                    S.aim(z, tonumber(args["x"]), tonumber(args["y"]), tonumber(args["dx"]), tonumber(args["dy"]))
                     break
                 end
             end
