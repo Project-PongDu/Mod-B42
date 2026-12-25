@@ -1,7 +1,7 @@
 -- ═══════════════════════════════════════════════════════════════════════════
 --  특수좀비 필드 스폰 - 샌드박스 화면 배치
 --
---  이름표 체크박스 + 비중 7개를 바닐라 "좀비 설정" 페이지의 "표준 좀비 설정"과 "고급 좀비 설정" 사이에
+--  이름표 체크박스 + 종류별 비중·체력을 바닐라 "좀비 설정" 페이지의 "표준 좀비 설정"과 "고급 좀비 설정" 사이에
 --  "특수 좀비 설정" 제목을 달아 넣는다.
 --   · 모드 옵션은 page = Zombie 로 그 페이지에 들어가지만 페이지 맨 끝에 붙는다
 --     (ServerSettingsScreen.lua: page.settings 끝에 table.insert).
@@ -34,12 +34,14 @@ local ORDER = {
     "KnoxVariants.Weight_Tracer",
     "KnoxVariants.Weight_Slammer",
     "KnoxVariants.Weight_Rumbler",
+    "KnoxVariants.Weight_Cultist",
     "KnoxVariants.Health_Banshee",
     "KnoxVariants.Health_Brute",
     "KnoxVariants.Health_Roach",
     "KnoxVariants.Health_Tracer",
     "KnoxVariants.Health_Slammer",
     "KnoxVariants.Health_Rumbler",
+    "KnoxVariants.Health_Cultist",
 }
 local OURS = {}
 for i = 1, #ORDER do OURS[ORDER[i]] = true end

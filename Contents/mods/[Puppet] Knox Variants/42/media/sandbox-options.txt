@@ -48,6 +48,11 @@ option KnoxVariants.Weight_Rumbler = {
     page = Zombie, translation = KnoxVariants_Weight_Rumbler,
 }
 
+option KnoxVariants.Weight_Cultist = {
+    type = integer, min = 0, max = 1000, default = 1,
+    page = Zombie, translation = KnoxVariants_Weight_Cultist,
+}
+
 option KnoxVariants.Health_Banshee = {
     type = double, min = 0.50, max = 30, default = 3.00,
     page = Zombie, translation = KnoxVariants_Health_Banshee,

@@ -42,6 +42,7 @@ local KINDS = {
     { kind = "tracer",   key = "Weight_Tracer" },
     { kind = "slammer",  key = "Weight_Slammer" },
     { kind = "rumbler",  key = "Weight_Rumbler" },
+    { kind = "cultist",  key = "Weight_Cultist" },
 }
 
 local _scriptDepth = 0
