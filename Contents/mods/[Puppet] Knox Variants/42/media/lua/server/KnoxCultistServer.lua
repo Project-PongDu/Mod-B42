@@ -3,15 +3,16 @@
 -- 흐름:
 --   scan   2초마다 좀비 목록에서 컬티스트를 찾아 기록(rec)을 만든다
 --   think  0.3초마다 컬티스트별 판단:
---            3칸 안에 사람            -> 랫 스파우트 (장판이 없어도, 기도보다 먼저)
---            경계 + 장판 없음        -> 표적이 3~10칸에 보이면 즉발 스웜, 아니면 릴리즈
---            장판 있음 + 표적 거리    -> 배니시(가깝거나 멀 때) / 랫스웜
+--            경계 + 장판 없음        -> 릴리즈. 장판은 경계가 풀릴 때까지 켜 둔다
+--            3칸 안에 사람            -> 랫 스파우트 (쿨타임 없음)
+--            멀거나 다른 층           -> 배니시 / 3~10칸 -> 랫스웜 (장판은 그대로)
 --            경계 풀림 + 장판 있음    -> 리콜
 --   step   체력이 C.HP_BUFFER 이하        -> 너바나 (startDeath / stepDeath, 쥐는 KnoxPlagueRatServer.lua)
 --   소유 클라가 동작을 시작하지 못하면 Rejected 로 알려 오고, 서버는 그 스킬을 되돌린다 (S.rejected)
 --   클라에 보내는 명령: Play { zid, seq, dx, dy, x2, y2, z2, dx2, dy2 } / VanishDest / Field(장판 유지 알림) / FieldOff
 --                        Spout { zid, x, y, z, dx, dy }(쥐기둥이 솟는 자리) / Throw { pid, kind, side, dx, dy, along, lim }(맞은 플레이어를 날린다)
---   클라가 보내는 것: Hit { zid, kind, x, y, dx, dy, along, side }(맞았다) / Origin { zid, x, y }(돌진을 시작한 실제 자리) / Rejected / Heard
+--   클라가 보내는 것: Hit { zid, kind, x, y, dx, dy, along, side }(맞았다) / Origin { zid, x, y }(돌진을 시작한 실제 자리) / Rejected /
+--                        Aggro { zid, pid }(쫓는 표적, 소리면 pid -1) / Started { zid, seq, pid }(소유 클라가 먼저 시작한 동작)
 -- 쥐는 클라 화면 연출이라 서버에는 없다. 명중은 맞는 사람의 클라가 판정하고(cultist_ratfield.lua) 서버는 확인만 한다 (S.hit).
 -- 오브젝트 피해는 셰이더와 같은 시간·속도 식으로 파도가 있는 구간을 서버가 계산한다.
 -- 맞은 사람은 맞은 순간부터 그 스킬이 끝날 때까지 같은 간격으로 C.BITES_* 번 물린다 (startBites / stepBites / biteOnce).
@@ -38,7 +39,8 @@ local HIT_DRIFT     = 8      -- 알려 온 자리가 서버가 아는 자리와 
 local LOST_MS       = 3000   -- 칸을 이만큼 못 얻으면 언로드로 본다 (순간이동 직후 잠깐 칸이 비는 것은 봐준다)
 local BUSY_PAD_MS   = 250    -- 클라의 동작이 통신 지연만큼 늦게 끝나므로 다음 스킬까지 두는 여유
 local IMMUNE_PAD_MS = 700    -- 같은 이유로 서버 무적을 더 유지하는 시간
-local HEARD_MS      = 3500   -- 소유 클라가 알린 "소리에 끌림" 이 유효한 시간
+local AGGRO_MS      = 1500   -- 소유 클라가 알린 표적·소리가 유효한 시간 (0.5초마다 온다)
+local OWN_GRACE_MS  = 600    -- 소유 클라가 먼저 시작한 동작을 받아 줄 때 봐주는 시간차
 
 local _cult = {}    -- [IsoZombie] = rec
 local _thrown = {}  -- [플레이어 온라인 ID] = 날아갔다 일어날 때까지의 시각. 그동안 다시 맞지 않는다
@@ -100,16 +102,18 @@ local function sameFloor(a, b)
     return math.floor(a:getZ()) == math.floor(b:getZ())
 end
 
-local function targetOf(z)
-    local tg = z:getTarget()
+local function targetOf(rec, t)
+    local tg = rec.z:getTarget()
     if tg ~= nil and instanceof(tg, "IsoPlayer") and C.validPlayer(tg) then return tg end
+    -- 엔진은 강제로 찾은 표적을 바로 버린다. 소유 클라가 기억하는 표적을 쓴다
+    if rec.aggro and t < rec.aggroUntil and C.validPlayer(rec.aggro) then return rec.aggro end
     return nil
 end
 
 -- ── 컬티스트 기록 ───────────────────────────────────────────────────────────
 local function newRec(z, t)
-    local rec = { z = z, field = false, nextThink = t, busyUntil = 0, nextRelease = 0, nextSwarm = 0, nextVanish = 0, nextSpout = 0, nextSnap = 0,
-        heardUntil = 0, immuneUntil = 0, seenAt = t }
+    local rec = { z = z, field = false, nextThink = t, busyUntil = 0, nextSwarm = 0, nextVanish = 0, beganAt = 0,
+        heardUntil = 0, aggroUntil = 0, immuneUntil = 0, seenAt = t }
     _cult[z] = rec
     log("cultist tracked zid=" .. tostring(z:getOnlineID()) .. " at " .. tostring(math.floor(z:getX())) .. ","
         .. tostring(math.floor(z:getY())) .. "," .. tostring(math.floor(z:getZ())))
@@ -134,6 +138,7 @@ end
 -- ── 스킬 ────────────────────────────────────────────────────────────────────
 local function startRelease(rec, t, why)
     local z = rec.z
+    rec.seq, rec.beganAt = "release", t
     rec.field = true
     rec.busyUntil = t + C.seqMs("release") + BUSY_PAD_MS
     rec.nextSwarm = math.max(rec.nextSwarm, rec.busyUntil + C.SWARM_AFTER_RELEASE_MS)
@@ -146,6 +151,7 @@ end
 
 local function startRecall(rec, t, why)
     local z = rec.z
+    rec.seq, rec.beganAt = "recall", t
     rec.field = false
     rec.busyUntil = t + C.seqMs("recall") + BUSY_PAD_MS
     local a = argsFor(z)
@@ -154,22 +160,18 @@ local function startRecall(rec, t, why)
     log("recall start zid=" .. tostring(z:getOnlineID()) .. " why=" .. tostring(why))
 end
 
---- snap = 즉발 스웜(장판 없이 바로 쏜다)
+--- 장판은 그대로 둔다. snap = 즉발 스웜(시험 메뉴 전용)
 local function startSwarm(rec, target, t, why, snap)
     local z = rec.z
     local seq = snap and "swarmOnly" or "swarm"
     local dx, dy = dirTo(z:getX(), z:getY(), target:getX(), target:getY())
-    rec.field = false
+    rec.seq, rec.beganAt = seq, t
     rec.busyUntil = t + C.seqMs(seq) + BUSY_PAD_MS
     local t0 = t
     if snap then
         t0 = t - C.SNAP_SKIP_S * 1000   -- 회수를 건너뛴 만큼 앞당겨, 아래 돌진 판정을 랫스웜과 같은 식으로 쓴다
-        rec.nextSnap = rec.busyUntil + C.SNAP_COOLDOWN_MS
-        rec.nextRelease = rec.busyUntil + C.RELEASE_AFTER_SNAP_MS
     else
         rec.nextSwarm = rec.busyUntil + C.SWARM_COOLDOWN_MS
-        rec.nextRelease = rec.busyUntil + C.RELEASE_AFTER_SWARM_MS
-        rec.nextSnap = math.max(rec.nextSnap, t + C.DASH_END_S * 1000 + 500)   -- 앞 파도가 다 사라진 뒤에
     end
     rec.dash = { t0 = t0, kind = snap and "snap" or "swarm", bites = snap and C.BITES_SNAP or C.BITES_SWARM, x = z:getX(), y = z:getY(), z = math.floor(z:getZ()), dx = dx, dy = dy, hits = 0,
         gnawed = {}, nextGnaw = 0, broke = 0 }
@@ -319,7 +321,7 @@ end
 local function startSpout(rec, p, t, why)
     local z = rec.z
     rec.busyUntil = t + C.seqMs("strike") + BUSY_PAD_MS
-    rec.nextSpout = rec.busyUntil + C.SPOUT_COOLDOWN_MS
+    rec.seq, rec.beganAt = "strike", t
     rec.spout = { t0 = t, target = p }
     local a = argsFor(z)
     a.seq = "strike"
@@ -590,6 +592,7 @@ local function startVanish(rec, target, t, why)
             .. string.format(" dist=%.1f", d))
         return false
     end
+    rec.seq, rec.beganAt = "vanish", t
     rec.busyUntil = t + C.seqMs("vanish") + BUSY_PAD_MS
     rec.immuneUntil = t + C.seqMs("vanish") + IMMUNE_PAD_MS
     rec.nextVanish = rec.busyUntil + C.VANISH_COOLDOWN_MS
@@ -691,7 +694,7 @@ end
 local function think(rec, t)
     local z = rec.z
     if t < rec.busyUntil then return end
-    local tg = targetOf(z)
+    local tg = targetOf(rec, t)
     local alert = tg ~= nil or t < rec.heardUntil
     if not alert then
         if not rec.field then return end
@@ -704,25 +707,14 @@ local function think(rec, t)
     end
     rec.calmAt = nil
     if not canAct(z) then return end
-    -- 붙은 상대에게는 스파우트가 먼저다. 장판이 없어도 되므로 기도보다도 먼저
-    if t >= rec.nextSpout then
-        local p = spoutTarget(rec, tg, t)
-        if p then
-            startSpout(rec, p, t, p == tg and "target" or "bystander")
-            return
-        end
-    end
+    -- 장판이 언제나 먼저다. 보통은 소유 클라가 먼저 시작해 알려 오고(S.started), 여기는 그게 안 됐을 때를 위한 것
     if not rec.field then
-        -- 즉발 스웜이 기도보다 먼저. 날아가 누워 있는 표적에는 쏘지 않는다 (맞지 않는다)
-        if tg and t >= rec.nextSnap and tg:getVehicle() == nil and sameFloor(tg, z) and not isThrown(tg, t) then
-            local d = dist(z:getX(), z:getY(), tg:getX(), tg:getY())
-            if d >= C.SWARM_MIN_DIST and d <= C.SWARM_MAX_DIST
-                and C.lineOpen(z:getX(), z:getY(), z:getZ(), tg:getX(), tg:getY(), tg:getZ()) then
-                startSwarm(rec, tg, t, "target", true)
-                return
-            end
-        end
-        if t >= rec.nextRelease then startRelease(rec, t, tg and "target" or "sound") end
+        startRelease(rec, t, tg and "target" or "sound")
+        return
+    end
+    local p = spoutTarget(rec, tg, t)
+    if p then
+        startSpout(rec, p, t, p == tg and "target" or "bystander")
         return
     end
     if not tg then return end
@@ -734,10 +726,7 @@ local function think(rec, t)
         return
     end
     local open = C.lineOpen(z:getX(), z:getY(), z:getZ(), tg:getX(), tg:getY(), tg:getZ())
-    -- 가까워서 물러나는 건 보일 때만: 벽·닫힌 문 너머로 붙어 있는 상대에게서 물러나지 않는다
-    if t >= rec.nextVanish and ((d < C.VANISH_NEAR and open) or d > C.VANISH_FAR) then
-        if startVanish(rec, tg, t, d < C.VANISH_NEAR and "near" or "far") then return end
-    end
+    if t >= rec.nextVanish and d > C.VANISH_FAR and startVanish(rec, tg, t, "far") then return end
     -- 문을 두드리는 중이면 시선이 막혀 있어도, 바로 뒤에 있어도 쏜다 (파도가 문·바리케이드를 깎는다)
     local thumping = stateOf(z) == "thump"
     if t >= rec.nextSwarm and (d >= C.SWARM_MIN_DIST or thumping) and d <= C.SWARM_MAX_DIST then
@@ -855,10 +844,40 @@ Events.OnWeaponHitCharacter.Add(function(_attacker, target, _weapon, _damage)
     if rec and (rec.immune or rec.dying) then target:setAvoidDamage(true) end
 end)
 
---- 소유 클라가 알림: 이 컬티스트가 소리에 끌려 움직이고 있다
-function S.heard(z)
+--- 소유 클라가 알림: 이 컬티스트가 p 를 쫓고 있다. p 가 없으면 소리에 끌려 움직이는 중
+function S.aggro(z, p)
     local rec = z and _cult[z]
-    if rec then rec.heardUntil = now() + HEARD_MS end
+    if not rec then return end
+    local t = now()
+    if p then rec.aggro, rec.aggroUntil = p, t + AGGRO_MS else rec.heardUntil = t + AGGRO_MS end
+end
+
+--- 소유 클라가 알림: 동작을 먼저 시작했다 (두리번거리기 대신 기도, 물기 대신 랫 스파우트). 서버가 뒤따라 진행하고 모두에게 방송한다
+function S.started(z, seq, p)
+    if not z or z:isDead() or not C.isCultist(z) then return end
+    local t = now()
+    local rec = _cult[z] or newRec(z, t)
+    if rec.dying then return end
+    if t < rec.busyUntil - OWN_GRACE_MS then
+        if t - rec.beganAt > OWN_GRACE_MS then
+            log("own start ignored: busy seq=" .. tostring(rec.seq) .. " wanted=" .. tostring(seq) .. " zid=" .. tostring(z:getOnlineID()))
+            return
+        end
+        -- 서버가 막 건 스킬과 엇갈렸다. 소유 클라는 이미 다른 동작 중이라 그 스킬은 나오지 않는다
+        log("own start replaces seq=" .. tostring(rec.seq) .. " zid=" .. tostring(z:getOnlineID()))
+        rec.dash, rec.aim = nil, nil
+        if rec.seq == "vanish" then rec.immuneUntil, rec.nextVanish = 0, t + 1000 end
+        if rec.seq == "swarm" then rec.nextSwarm = t + 1000 end
+    end
+    if seq == "release" then
+        if rec.field then
+            send("Field", argsFor(z))
+        else
+            startRelease(rec, t, "aggro")
+        end
+    elseif seq == "strike" and C.validPlayer(p) then
+        startSpout(rec, p, t, "bite")
+    end
 end
 
 --- 소유 클라가 알림: 방송한 동작을 시작하지 못했다(좀비 상태가 안 맞음 등). 서버가 앞서 나간 것을 되돌린다
@@ -870,7 +889,7 @@ function S.rejected(z, seq)
         if rec.dying and not rec.dying.floor then dieOnFloor(rec, t, "client could not play") end
         return
     end
-    if rec.dying then return end
+    if rec.dying or rec.seq ~= seq then return end   -- 그새 소유 클라의 다른 동작으로 바뀌었다
     rec.busyUntil = t + 500
     if seq == "release" then
         rec.field = false
@@ -878,19 +897,11 @@ function S.rejected(z, seq)
         send("FieldOff", argsFor(z))
     elseif seq == "recall" then
         rec.field = true
-    elseif seq == "swarm" then
-        rec.field = true
+    elseif seq == "swarm" or seq == "swarmOnly" then
         rec.dash = nil
         rec.nextSwarm = t + 1000
-        rec.nextRelease = 0
-        send("Field", argsFor(z))
-    elseif seq == "swarmOnly" then
-        rec.dash = nil
-        rec.nextSnap = t + 1000
-        rec.nextRelease = 0
     elseif seq == "strike" then
         rec.spout = nil
-        rec.nextSpout = t + 1000
     elseif seq == "vanish" then
         rec.aim = nil
         rec.immuneUntil = 0
@@ -920,7 +931,7 @@ function S.test(z, what, player)
     end
     if what == "clear" then
         rec.field, rec.dash, rec.calmAt = false, nil, nil
-        rec.nextRelease, rec.nextSwarm, rec.nextVanish, rec.nextSpout, rec.nextSnap = 0, 0, 0, 0, 0   -- 재생 중인 동작(busyUntil)은 그대로 둔다
+        rec.nextSwarm, rec.nextVanish = 0, 0   -- 재생 중인 동작(busyUntil)은 그대로 둔다
         send("FieldOff", argsFor(z))
         log("clear, " .. why)
         return
@@ -975,13 +986,15 @@ if MP then
             end
             return
         end
-        if command == "Heard" then
-            for z, rec in pairs(_cult) do
+        if command == "Aggro" then
+            for z, _ in pairs(_cult) do
                 if z:getOnlineID() == zid then
-                    rec.heardUntil = now() + HEARD_MS
+                    S.aggro(z, getPlayerByOnlineID(tonumber(args["pid"])))
                     break
                 end
             end
+        elseif command == "Started" then
+            S.started(findZombie(zid), tostring(args["seq"]), getPlayerByOnlineID(tonumber(args["pid"])))
         elseif command == "Rejected" then
             -- 소유 클라만 보낸다 (client/KnoxVariants/cultist.lua onPlay)
             for z, _ in pairs(_cult) do

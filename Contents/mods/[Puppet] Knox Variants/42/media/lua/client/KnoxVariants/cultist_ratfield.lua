@@ -14,9 +14,9 @@
 -- 색 값은 엔진이 1 보다 큰 값만 자르므로(ImmutableColor) 음수로 넘긴다.
 --
 --   F.onPlay(z, seq, opts)  : cultist.lua M.play 가 동작 클립을 시작할 때 부른다
---        release = 쥐 풀기 / swarm = 회수 + 돌진 / recall = 회수만 하고 장판을 끈다 / swarmOnly = 즉발 스웜: 코트 속 쥐 50마리를 바로 돌진시킨다
+--        release = 쥐 풀기 / swarm = 파도만 돌진 (장판은 그대로) / recall = 회수하고 장판을 끈다 / swarmOnly = 즉발 스웜: 쥐 50마리를 바로 돌진시킨다
 --        vanish = 쥐가 눕는 몸을 덮고 같이 땅속으로 사라진 뒤, 목적지(opts.dest, 없으면 제자리)에서 쥐탑을 쌓았다가 흩어져 다시 장판이 된다
---   F.setDest(z, dest)      : 배니시 목적지를 고친다 / F.has(z) : 이 클라에 장판이 깔려 있는지 (회수·돌진이 시작되면 false)
+--   F.setDest(z, dest)      : 배니시 목적지를 고친다 / F.has(z) : 이 클라에 장판이 깔려 있는지 (회수가 시작되면 false)
 --   F.keep(z)               : 장판이 켜져 있다는 서버 알림. 이 클라에 없으면(나중에 다가온 경우) 이미 도는 상태로 만든다
 --   F.spout(args)           : (x, y, z) 발밑에서 쥐 80마리가 솟아 (dx, dy) 쪽으로 넘어간다. 장판이 없어도 된다
 --   F.nirvana(x, y, h, lim0, lim1) : 너바나. 쥐 시체가 날아가 떨어지는 모습. 서버가 만든 실제 시체가 나타나는 만큼 지워진다
@@ -33,10 +33,9 @@ local THROW = KnoxCultistThrow
 local LOG = "[KnoxVariants][RatField] "
 
 local ITEM_TYPE   = "Base.KnoxCultistRatField"
-local SWARM_END_S = 4.8      -- 마지막 쥐가 땅속으로 사라지는 때는 약 4.4초. 그 뒤 장판을 지운다
+local SWARM_END_S = 4.8      -- 파도의 마지막 쥐가 땅속으로 사라지는 때는 약 4.4초
 local RECALL_END_S = 1.55    -- 회수만 할 때: 마지막 쥐가 1.47초에 코트 속으로 들어간 뒤 장판을 지운다 (2.03초부터는 돌진이라 그 전에 꺼야 한다)
-local SWARM_ONLY_S0 = C.SNAP_SKIP_S   -- 즉발 스웜(Ground 클립, 0.65초에 손이 닿음)을 셰이더 시간(손이 닿는 때 = 2.02초)에 맞추는 값
-local SWARM_ONLY_MIN = 1.48  -- 그 전까지는 쥐가 전부 코트 속이어야 한다
+local WAVE_S_MIN  = 1.48     -- 그 전까지 파도 쥐는 전부 코트 속이라 그리지 않는다
 local RISE_END_S  = 4.0      -- 라이즈: 3.5초면 전부 제 궤도에 든다. 그 뒤로는 보통 장판
 local RISE_T0     = 1000     -- 라이즈로 깔린 장판의 T 시작값 (셰이더가 900 보다 크면 라이즈 장판으로 본다)
 local FIRST_T_MAX = 800      -- 첫 장판의 T 는 이 값에 닿으면 60 으로 되감는다 (900 부터는 셰이더가 라이즈 장판으로 본다)
@@ -46,6 +45,7 @@ local LOST_MS     = 3000     -- 칸을 이만큼 못 얻으면 언로드로 본�
 local _fields = {}   -- [키] = { z = 좀비 | nil, x, y, h, t0, s0, ang }
 local SPOUT_END_S = 2.0      -- 마지막 쥐가 땅속으로 사라지는 때는 약 1.8초
 local SPOUT_PUSH  = 2.0      -- 밀어낼 거리 3칸 / 1.5. 셰이더 geyAx 의 LAND 와 짝이다
+local _waves = {}    -- 배열: { z, zid, x, y, h, s0, ang, dx, dy, few, hit }  랫스웜 파도. 장판과 따로 그린다
 local _spouts = {}   -- 배열: { x, y, h, t0, ang }
 local LITTER_R    = 3        -- 흩뿌려지는 반경(칸). KnoxPlagueRat.CORPSE_R 과 같다
 local LITTER_STILL_S = 3     -- 이때면 전부 땅에 멈춰 있다
@@ -92,17 +92,21 @@ function F.release(k, z, x, y, h, delayMs)
     print(LOG .. "field on zid=" .. tostring(_fields[k].zid) .. string.format(" x=%.2f y=%.2f z=%.2f delayMs=%d", x, y, h, delayMs))
 end
 
---- 랫스웜: 도는 쥐를 회수했다가 (dx, dy) 방향으로 돌진시킨다. 끝나면 장판이 꺼진다
-function F.swarm(k, dx, dy)
+--- 도는 쥐를 코트 속으로 거두고 장판을 끈다
+function F.recall(k)
     local f = _fields[k]
-    if not f then return false end
+    if not f then return end
     f.s0 = KnoxClock.now()
     f.rise0 = nil
-    f.ang = angleOf(dx, dy)
-    f.dx, f.dy = dx, dy
-    f.hit = {}
-    print(LOG .. "swarm zid=" .. tostring(f.zid) .. string.format(" dx=%.2f dy=%.2f ang=%.2f", dx, dy, f.ang))
-    return true
+    print(LOG .. "recall zid=" .. tostring(f.zid))
+end
+
+--- 랫스웜 파도: 코트에서 나온 쥐가 (dx, dy) 방향으로 돌진한다. 장판이 있으면 그대로 돈다. snap = 즉발(50마리, 준비 동작 없음)
+function F.wave(z, x, y, h, dx, dy, snap)
+    local w = { z = z, zid = z and z:getOnlineID() or -1, x = x, y = y, h = h, ang = angleOf(dx, dy), dx = dx, dy = dy, few = snap, hit = {},
+        s0 = KnoxClock.now() - (snap and C.SNAP_SKIP_S * 1000 or 0) }
+    _waves[#_waves + 1] = w
+    print(LOG .. "wave zid=" .. tostring(w.zid) .. string.format(" dx=%.2f dy=%.2f", dx, dy) .. " snap=" .. tostring(snap == true))
 end
 
 --- 라이즈: 장판이 없어도 된다. 새로 쥐탑부터 쌓는다
@@ -188,32 +192,20 @@ function F.onPlay(z, seq, opts)
     local k = keyOf(z)
     if seq == "release" then
         F.release(k, z, z:getX(), z:getY(), z:getZ(), C.CLIP_MS.PrayStart)
-    elseif seq == "swarm" or seq == "recall" or seq == "swarmOnly" then
-        if not _fields[k] then
-            -- 릴리즈 없이 랫스웜만 재생한 경우(시험): 이미 돌고 있던 것으로 본다
-            F.release(k, z, z:getX(), z:getY(), z:getZ(), -60000)
-        end
+    elseif seq == "recall" then
+        F.recall(k)
+    elseif seq == "swarm" or seq == "swarmOnly" then
         local dx, dy = opts and tonumber(opts.dx), opts and tonumber(opts.dy)
         if not dx or not dy then
             local v = z:getForwardDirection()
             dx, dy = v:getX(), v:getY()
         end
-        F.swarm(k, dx, dy)
-        local f = _fields[k]
-        if seq == "recall" then
-            f.recall = true
-        elseif seq == "swarmOnly" then
-            f.s0 = f.s0 - SWARM_ONLY_S0 * 1000
-            f.sMin = SWARM_ONLY_MIN
-            f.few = true
-        end
-        print(LOG .. "seq=" .. tostring(seq) .. " zid=" .. tostring(f.zid))
+        F.wave(z, z:getX(), z:getY(), z:getZ(), dx, dy, seq == "swarmOnly")
     elseif seq == "death" then
         -- 너바나: 깔려 있던 장판은 몸속으로 빨려 들어간다. 돌진·라이즈 중이면 그대로 끝나게 둔다
         local f = _fields[k]
         if f and not f.s0 and not f.col0 and not f.rise0 then
-            F.swarm(k, 0, 1)
-            f.recall = true
+            F.recall(k)
         end
     elseif seq == "vanish" then
         if not _fields[k] then F.release(k, z, z:getX(), z:getY(), z:getZ(), -60000) end
@@ -272,8 +264,34 @@ local function renderSpouts(now)
     _spouts = keep
 end
 
+local function renderWaves(now)
+    if #_waves == 0 then return end
+    local item = getCore():isOption3DGroundItem() and getItem()
+    local keep = {}
+    for i = 1, #_waves do
+        local w = _waves[i]
+        local z, S = w.z, (now - w.s0) / 1000
+        if S <= SWARM_END_S and not (z and z:isDead()) then
+            keep[#keep + 1] = w
+            -- 돌진이 시작된 뒤에는 컬티스트가 걸어가도 파도가 따라 밀리지 않게 자리를 고정한다
+            if z and S < C.DASH_OUT_A_S and z:getCurrentSquare() then w.x, w.y, w.h = z:getX(), z:getY(), z:getZ() end
+            local sq = getCell():getGridSquare(math.floor(w.x), math.floor(w.y), math.floor(w.h))
+            if item and sq and S >= WAVE_S_MIN then
+                item:setColorRed(-60)   -- T: 다 풀린 장판과 같은 값
+                item:setColorGreen(-(w.few and 400 + S or S))
+                item:setColorBlue(w.ang / math.pi)
+                Render3DItem(item, sq, w.x, w.y, w.h, 0)
+            end
+        else
+            print(LOG .. "wave end zid=" .. tostring(w.zid))
+        end
+    end
+    _waves = keep
+end
+
 local function render()
     local now = KnoxClock.now()
+    renderWaves(now)
     renderSpouts(now)
     renderLitters(now)
     -- 콜랩스가 끝난 장판: 목적지에서 라이즈로 잇는다 (도는 표를 고치므로 그리기 전에 따로 한다)
@@ -307,8 +325,7 @@ local function render()
             else
                 f.seen = now
                 -- 배니시 동안은 정해진 자리에 그린다 (다른 클라에서는 좀비 좌표가 늦게 옮겨진다)
-                -- 돌진이 시작된 뒤에는 컬티스트가 걸어가도 파도가 따라 밀리지 않게 자리를 고정한다
-                if not f.fixed and not (f.s0 and now - f.s0 >= C.DASH_OUT_A_S * 1000) then f.x, f.y, f.h = z:getX(), z:getY(), z:getZ() end
+                if not f.fixed then f.x, f.y, f.h = z:getX(), z:getY(), z:getZ() end
             end
         end
         local T = (now - f.t0) / 1000
@@ -331,12 +348,7 @@ local function render()
         end
         if f.s0 then
             S = (now - f.s0) / 1000
-            if f.sMin and S < f.sMin then S = f.sMin end
-            if f.recall and S > RECALL_END_S then
-                gone = "recalled"
-            elseif S > SWARM_END_S then
-                gone = "swarm done"
-            end
+            if S > RECALL_END_S then gone = "recalled" end
         end
         if f.col0 or f.rise0 or f.s0 then f.kept = now end
         if not gone and z and (now - f.kept) / 1000 > KEEP_S then gone = "no word from server" end
@@ -354,7 +366,7 @@ local function render()
                     end
                 else
                     item:setColorRed(-T)
-                    item:setColorGreen(-(f.few and 400 + S or S))
+                    item:setColorGreen(-S)
                     item:setColorBlue(f.ang / math.pi)
                     Render3DItem(item, sq, f.x, f.y, f.h, 0)
                     if not f.drawn then
@@ -423,14 +435,7 @@ local function judgeDash(f, p, now, lead)
 end
 
 Events.OnTick.Add(function()
-    local dashing = nil
-    for _, f in pairs(_fields) do
-        if f.z and f.s0 and not f.recall then
-            dashing = dashing or {}
-            dashing[#dashing + 1] = f
-        end
-    end
-    if not dashing and #_spouts == 0 then return end
+    if #_waves == 0 and #_spouts == 0 then return end
     local now, lead = KnoxClock.now(), isClient() and C.HIT_LEAD_MS or 0
     for i = 0, getNumActivePlayers() - 1 do
         local p = getSpecificPlayer(i)
@@ -442,8 +447,9 @@ Events.OnTick.Add(function()
                     e.judged[i] = true
                 end
             end
-            for j = 1, (dashing and #dashing or 0) do
-                if not dashing[j].hit[p] then judgeDash(dashing[j], p, now, lead) end
+            for j = 1, #_waves do
+                local w = _waves[j]
+                if w.z and not w.hit[p] then judgeDash(w, p, now, lead) end
             end
         end
     end
@@ -460,9 +466,8 @@ local function onTestField(playerObj, mode)
     elseif mode == "release" then
         F.release(TEST_KEY, nil, x, y, h, 0)
     elseif mode == "swarm" then
-        if not _fields[TEST_KEY] then F.release(TEST_KEY, nil, x, y, h, -60000) end
         local v = playerObj:getForwardDirection()
-        F.swarm(TEST_KEY, v:getX(), v:getY())
+        F.wave(nil, x, y, h, v:getX(), v:getY(), false)
     elseif mode == "vanish" then
         if not _fields[TEST_KEY] then F.release(TEST_KEY, nil, x, y, h, -60000) end
         local v = playerObj:getForwardDirection()
@@ -495,7 +500,7 @@ local function onFillMenu(player, context, worldobjects, test)
     context:addSubMenu(opt, sub)
     sub:addOption("At my feet: rats circling", playerObj, onTestField, "orbit")
     sub:addOption("At my feet: release (rats pour out, then circle)", playerObj, onTestField, "release")
-    sub:addOption("At my feet: rat swarm (gather, then dash where I face)", playerObj, onTestField, "swarm")
+    sub:addOption("At my feet: rat swarm (dash where I face, field stays)", playerObj, onTestField, "swarm")
     sub:addOption("At my feet: vanish (collapse, then rat tower and rise)", playerObj, onTestField, "vanish")
     sub:addOption("At my feet: rat spout (toward where I face, no throw)", playerObj, onTestField, "spout")
     sub:addOption("At my feet: nirvana (290 real corpses, no cultist)", playerObj, onTestField, "nirvana")

@@ -6,7 +6,8 @@
 --   Field      { zid } : 이 컬티스트의 쥐 장판이 켜져 있다. 이 클라에 없으면 만든다 / FieldOff { zid } : 끈다
 --   Spout      { zid, x, y, z, dx, dy }                   : 그 자리에서 쥐기둥이 솟는다 (cultist_ratfield.lua)
 --   Throw      { pid, kind, side, dx, dy, along, lim }    : 맞은 플레이어를 날린다 (cultist_throw.lua)
--- 소유 클라만 하는 일: 이동 고정, 순간이동, 장판이 깔린 동안의 감각, 소리에 끌림 알리기(Heard)
+-- 소유 클라만 하는 일: 이동 고정, 순간이동, 장판이 깔린 동안의 감각, 표적·소리 알리기(Aggro),
+--   두리번거리기 -> 기도, 물기 -> 랫 스파우트 바꿔치기(Started)
 -- SP 는 서버 코드가 C.onServerCommand 를 직접 부른다.
 --   M.play(z, seq, opts) : 동작 클립을 순서대로 재생한다 (seq = C.SEQ 의 이름)
 --   M.update(z)          : variants.lua applyVariant 가 컬티스트마다 매 좀비 업데이트에 부른다
@@ -23,6 +24,8 @@ local M = {}
 
 local _seq = {}   -- [키] = { z, name, list, i, t0, held, dx, dy, dest }  재생 중인 동작
 local _sense = {} -- [키] = 다음 감각 판정 시각
+local _aggro = {} -- [키] = { p, untilMs }  소유 클라가 아는 표적. 엔진은 강제로 찾은 표적을 바로 버리므로(기억 시간이 안 늘어난다) 따로 기억한다
+local _sound = {} -- [키] = { x, y, z }  소리가 난 자리. 기도하는 동안 길이 지워지므로 끝난 뒤 다시 간다
 
 local TEST_RANGE = 20   -- 시험 메뉴가 컬티스트를 찾는 거리 (칸)
 
@@ -42,6 +45,38 @@ end
 
 local function clearAnim(z)
     z:setVariable(C.VAR_ANIM, "")
+end
+
+-- 아직 유효한 표적
+local function aggroOf(k)
+    local a = _aggro[k]
+    if a and KnoxClock.now() < a.untilMs and C.validPlayer(a.p) then return a.p end
+    return nil
+end
+
+-- 두리번거리는 상태를 끝낸다: 그 상태는 클립이 끝났다는 이벤트로만 빠져나간다 (actiongroups/zombie/turnalerted/to_walktoward.xml)
+local function endLookAround(z)
+    z:reportEvent("ActiveAnimFinishing")
+end
+
+-- 동작이 끝난 뒤 다시 쫓게 한다. 표적이 없으면 소리가 난 자리로 간다
+local function resume(z, k)
+    local p, s = aggroOf(k), _sound[k]
+    if z:getTarget() == nil and p then z:setTarget(p) end
+    if z:getTarget() == nil and s then
+        z:pathToSound(s.x, s.y, s.z)
+        z:changeState(WalkTowardState.instance())
+        return stateOf(z), "sound"
+    end
+    if stateOf(z) == "turnalerted" then
+        endLookAround(z)
+        if p then
+            z:pathToCharacter(p)
+            z:changeState(WalkTowardState.instance())
+            return "turnalerted", "walktoward"
+        end
+    end
+    return SLAM.resumeVanilla(z)
 end
 
 local _dying = {} -- 죽는 동작이 끝나고 서버의 사망 통지를 기다리는 컬티스트 { z, untilMs }
@@ -64,7 +99,7 @@ local function finish(k, e, why)
     end
     local how = "-"
     if e.held and z and not z:isDead() and not z:isOnFloor() and not z:isKnockedDown() and SLAM.resumeVanilla then
-        local raw, h = SLAM.resumeVanilla(z)
+        local raw, h = resume(z, k)
         how = tostring(raw) .. " -> " .. tostring(h)
     end
     print(LOG .. "play end zid=" .. tostring(z and z:getOnlineID()) .. " seq=" .. tostring(e.name)
@@ -220,12 +255,18 @@ local function sense(z, k)
         end
     end
     if not best then return end
-    local had = z:getTarget()
+    local had = aggroOf(k)
+    _aggro[k] = { p = best, untilMs = KnoxClock.now() + C.LOSE_MS }
     z:spotted(best, true)
     if z:getTarget() == nil then z:setTarget(best) end
     if had == nil then
         print(LOG .. "sensed zid=" .. tostring(z:getOnlineID()) .. " player=" .. tostring(best:getUsername())
-            .. string.format(" dist=%.1f", bestD) .. " target=" .. tostring(z:getTarget() ~= nil))
+            .. string.format(" dist=%.1f", bestD))
+    end
+    -- 엔진이 표적을 버려 멈춰 서 있으면 다시 쫓게 한다
+    if not _seq[k] and stateOf(z) == "idle" and z:getCurrentState() == ZombieIdleState.instance() then
+        z:pathToCharacter(best)
+        z:changeState(WalkTowardState.instance())
     end
 end
 
@@ -238,20 +279,75 @@ local function chasingSound(z)
     return pfb ~= nil and pfb:isGoalSound()
 end
 
+-- 소유 클라가 스스로 동작을 시작하고 서버에 알린다. 서버를 기다리면 그동안 바닐라 동작(두리번·물기)이 보인다
+local function startOwn(z, k, seq, p)
+    local opts = nil
+    if p then
+        local dx, dy = p:getX() - z:getX(), p:getY() - z:getY()
+        local d = math.sqrt(dx * dx + dy * dy)
+        if d > 0.01 then opts = { dx = dx / d, dy = dy / d } end
+    end
+    if not M.play(z, seq, opts) then return end
+    if isClient() then
+        sendClientCommand(getPlayer(), C.NET, "Started", { zid = z:getOnlineID(), seq = seq, pid = p and p:getOnlineID() or -1 })
+    elseif KnoxCultistServer then
+        KnoxCultistServer.started(z, seq, p)
+    end
+end
+
+-- 바닐라 동작을 대체한다 (소유 클라, 매 업데이트)
+--   어그로가 끌렸는데 장판이 없다 -> 바로 기도 / 물기 상태(attack) -> 랫 스파우트
+local function replaceVanilla(z, k, st, tg, heard)
+    if _seq[k] or not C.HOLD_STATES[st or ""] or z:isOnFloor() or z:isKnockedDown() then return end
+    if not KnoxCultistRatField.has(z) then
+        if tg or heard then startOwn(z, k, "release", nil) end
+    elseif st == "attack" and tg then
+        startOwn(z, k, "strike", tg)
+    end
+end
+
+-- 물기 상태를 빠져나올 때 상대가 누워 있으면 엔진이 먹기(eatbody)로 넘긴다. 살아 있는 플레이어면 되돌린다 (슬래머와 같다)
+local function blockEat(z)
+    local eb = z:getEatBodyTarget()
+    if not eb or not instanceof(eb, "IsoPlayer") or eb:isDead() then return end
+    z:setEatBodyTarget(nil, false)
+    if z:getTarget() == nil then z:setTarget(eb) end
+end
+
 function M.update(z)
     local k = zkey(z)
     tick(z, k)
-    if not isOwner(z) or z:isDead() then return end
+    if z:isDead() then return end
+    if isOwner(z) then blockEat(z) end
+    local st = stateOf(z)
+    local looking = st == "turnalerted"
+    if looking then endLookAround(z) end   -- 어느 클라에서든 두리번거리지 않는다
+    if not isOwner(z) then return end
     local t = KnoxClock.now()
+    local tg = z:getTarget()
+    if tg ~= nil and not (instanceof(tg, "IsoPlayer") and C.validPlayer(tg)) then tg = nil end
+    local heard = false
+    if tg then
+        _sound[k] = nil
+        local a = _aggro[k]
+        if not a or a.p ~= tg or a.untilMs < t + 1000 then _aggro[k] = { p = tg, untilMs = t + 1000 } end
+    elseif looking or chasingSound(z) then
+        heard = true
+        _sound[k] = { x = z:getPathTargetX(), y = z:getPathTargetY(), z = z:getPathTargetZ() }
+    end
+    replaceVanilla(z, k, st, tg, heard)
     if t < (_sense[k] or 0) then return end
     _sense[k] = t + C.SENSE_MS
-    if KnoxCultistRatField and KnoxCultistRatField.has(z) then sense(z, k) end
-    if not _seq[k] and chasingSound(z) then
-        if isClient() then
-            sendClientCommand(getPlayer(), C.NET, "Heard", { zid = z:getOnlineID() })
-        elseif KnoxCultistServer then
-            KnoxCultistServer.heard(z)
-        end
+    if KnoxCultistRatField.has(z) then sense(z, k) end
+    local p = aggroOf(k)
+    if not p and not heard then
+        if not _seq[k] then _sound[k] = nil end
+        return
+    end
+    if isClient() then
+        sendClientCommand(getPlayer(), C.NET, "Aggro", { zid = z:getOnlineID(), pid = p and p:getOnlineID() or -1 })
+    elseif KnoxCultistServer then
+        KnoxCultistServer.aggro(z, p)
     end
 end
 
@@ -263,7 +359,7 @@ end
 Events.OnZombieDead.Add(function(z)
     local k = zkey(z)
     local e = _seq[k]
-    _sense[k] = nil
+    _sense[k], _aggro[k], _sound[k] = nil, nil, nil
     if not e then return end
     _seq[k] = nil
     clearAnim(z)   -- 동작 도중 죽었다: 바닐라 쓰러지는 동작이 나오게
@@ -321,6 +417,10 @@ local function onPlay(args)
         return
     end
     local seq = tostring(args.seq)
+    local k = zkey(z)
+    local cur = _seq[k]
+    if cur and cur.name == seq then return end   -- 소유 클라가 먼저 시작해 둔 동작의 확인 (startOwn)
+    if cur and not isOwner(z) and cur.name ~= seq and not cur.immune then finish(k, cur, "replaced by " .. seq) end
     if M.play(z, seq, args) then
         -- 서버의 좀비 좌표는 걷는 동안 뒤처진다. 파도가 문·건축물을 깎는 자리를 화면과 맞춘다
         if isClient() and isOwner(z) and (seq == "swarm" or seq == "swarmOnly") then
@@ -424,7 +524,7 @@ local function onFillMenu(player, context, worldobjects, test)
         local tail = string.format(" (%.1f tiles away)", d)
         sub:addOption("Skill: Release (pray, rat field)" .. tail, z, onTestSkill, "release", playerObj)
         sub:addOption("Skill: Rat Spout (throws me 3 tiles)" .. tail, z, onTestSkill, "spout", playerObj)
-        sub:addOption("Skill: Rat Swarm (dash toward me)" .. tail, z, onTestSkill, "swarm", playerObj)
+        sub:addOption("Skill: Rat Swarm (dash toward me, field stays)" .. tail, z, onTestSkill, "swarm", playerObj)
         sub:addOption("Skill: Instant Swarm (no rat field needed)" .. tail, z, onTestSkill, "snap", playerObj)
         sub:addOption("Skill: Vanish (teleport about 7 tiles from me)" .. tail, z, onTestSkill, "vanish", playerObj)
         sub:addOption("Skill: Recall (gather rats, back to idle)" .. tail, z, onTestSkill, "recall", playerObj)
