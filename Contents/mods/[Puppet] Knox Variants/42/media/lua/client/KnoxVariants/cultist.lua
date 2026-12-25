@@ -1,14 +1,16 @@
 -- 컬티스트 클라 로직 (B42). 규칙·클립·쥐 모형 설명은 shared/KnoxCultist.lua 머리 주석.
 --
--- 스킬 판단·쥐 소환·쥐 AI 는 서버(server/KnoxCultistServer.lua)가 하고, 이 파일은 서버 방송을 받아 화면에 보이는 것만 한다:
---   Play    { zid, seq, dx, dy, x, y, z, rats } : 동작 클립 재생. seq = swarm 이면 (dx, dy) 를 보고 서고, rats 의 도약을 맡는다
---   RatDash { on = {id..}, off = {id..} }       : 쥐 사본에 빠른 달리기 변수(C.VAR_RAT_DASH)를 세우거나 지운다
---   Alert   { zid, pid }                        : 쥐가 문 플레이어를 컬티스트 표적으로 넣는다 (소유 클라만)
---   Bitten  {}                                  : 물린 플레이어가 신음한다
+-- 스킬 판단은 서버(server/KnoxCultistServer.lua)가 하고, 이 파일은 서버 방송을 받아 동작을 재생하고 좀비를 움직인다:
+--   Play       { zid, seq, dx, dy, x2, y2, z2, dx2, dy2 } : 동작 클립 재생. (dx, dy) 를 보고 선다. vanish 는 (x2, y2, z2) 로 순간이동하고 (dx2, dy2) 를 본다
+--   VanishDest { zid, x2, y2, z2, dx2, dy2 }              : 잠기기 직전에 고쳐 정한 도착 자리
+--   Field      { zid } : 이 컬티스트의 쥐 장판이 켜져 있다. 이 클라에 없으면 만든다 / FieldOff { zid } : 끈다
+--   Bitten     {}      : 돌진하는 쥐에 물린 플레이어가 신음한다
+-- 소유 클라만 하는 일: 이동 고정, 순간이동, 장판이 깔린 동안의 감각, 소리에 끌림 알리기(Heard)
 -- SP 는 서버 코드가 C.onServerCommand 를 직접 부른다.
---   M.play(z, "release" | "swarm", opts) : 동작 클립을 순서대로 재생한다
---   M.update(z)                          : variants.lua applyVariant 가 컬티스트마다 매 좀비 업데이트에 부른다
---   우클릭 메뉴 "[KV Test] Cultist"       : 디버그 모드(SP) 또는 디버그 메뉴 권한(MP)일 때만 나온다
+--   M.play(z, seq, opts) : 동작 클립을 순서대로 재생한다 (seq = C.SEQ 의 이름)
+--   M.update(z)          : variants.lua applyVariant 가 컬티스트마다 매 좀비 업데이트에 부른다
+--   우클릭 메뉴 "[KV Test] Cultist" : 디버그 모드(SP) 또는 디버그 메뉴 권한(MP)일 때만 나온다
+require "KnoxClock"
 require "KnoxCultist"
 require "KnoxSlammer"
 local C    = KnoxCultist
@@ -17,7 +19,8 @@ local LOG  = "[KnoxVariants][Cultist] "
 
 local M = {}
 
-local _seq = {}   -- [키] = { z, name, list, i, t0, held }  재생 중인 동작
+local _seq = {}   -- [키] = { z, name, list, i, t0, held, dx, dy, dest }  재생 중인 동작
+local _sense = {} -- [키] = 다음 감각 판정 시각
 
 local TEST_RANGE = 20   -- 시험 메뉴가 컬티스트를 찾는 거리 (칸)
 
@@ -42,7 +45,10 @@ end
 local function finish(k, e, why)
     _seq[k] = nil
     local z = e.z
-    if z then clearAnim(z) end
+    if z then
+        clearAnim(z)
+        if e.immune then C.endImmune(z) end
+    end
     local how = "-"
     if e.held and z and not z:isDead() and not z:isOnFloor() and not z:isKnockedDown() and SLAM.resumeVanilla then
         local raw, h = SLAM.resumeVanilla(z)
@@ -70,10 +76,15 @@ function M.play(z, name, opts)
             .. " zid=" .. tostring(z:getOnlineID()))
         return false
     end
-    _seq[k] = { z = z, name = name, list = list, i = 1, t0 = getTimestampMs(), held = false,
+    _seq[k] = { z = z, name = name, list = list, i = 1, t0 = KnoxClock.now(), held = false,
         dx = opts and tonumber(opts.dx), dy = opts and tonumber(opts.dy) }
     local e = _seq[k]
-    if (name == "collapse" or name == "rise" or name == "vanish") and not (e.dx and e.dy) then
+    if name == "vanish" then
+        e.immune = true
+        C.keepImmune(z)
+        if opts and tonumber(opts.x2) then e.dest = opts end
+    end
+    if name == "vanish" and not (e.dx and e.dy) then
         -- 배니시: 쥐가 몸 모양에 맞춰 붙으므로 재생하는 동안 보는 방향이 바뀌면 안 된다
         local v = z:getForwardDirection()
         e.dx, e.dy = v:getX(), v:getY()
@@ -81,11 +92,35 @@ function M.play(z, name, opts)
     z:setVariable(C.progressVar(list[1]), 0)
     z:setVariable(C.VAR_ANIM, list[1])
     -- 바닥을 달리는 쥐 장판 (화면 연출, cultist_ratfield.lua)
-    if KnoxCultistRatField then KnoxCultistRatField.onPlay(z, name, { dx = e.dx, dy = e.dy }) end
+    if KnoxCultistRatField then KnoxCultistRatField.onPlay(z, name, { dx = e.dx, dy = e.dy, dest = e.dest }) end
     print(LOG .. "play start zid=" .. tostring(z:getOnlineID()) .. " seq=" .. tostring(name)
         .. " clip=" .. tostring(list[1]) .. " state=" .. tostring(st) .. " owner=" .. tostring(isOwner(z))
         .. " female=" .. tostring(z:isFemale()) .. " outfit=" .. tostring(z:getOutfitName()))
     return true
+end
+
+-- 배니시: 몸이 바닥 아래에 있는 동안 목적지로 옮긴다. 다른 클라에는 좀비 패킷으로 전해진다(3칸 넘게 떨어지면 바로 옮김)
+local function teleport(z, d)
+    local x, y, h = tonumber(d.x2), tonumber(d.y2), math.floor(tonumber(d.z2) or z:getZ())
+    local sq = getCell():getGridSquare(math.floor(x), math.floor(y), h)
+    if not sq then
+        print(LOG .. "ERROR vanish destination not loaded zid=" .. tostring(z:getOnlineID()) .. " x=" .. tostring(x) .. " y=" .. tostring(y))
+        return
+    end
+    local ox, oy = z:getX(), z:getY()
+    local pfb = z:getPathFindBehavior2()
+    if pfb then pfb:cancel() end
+    z:setPath2(nil)
+    -- 직전 좌표(last)까지 옮겨야 다음 업데이트의 벽 충돌 판정이 원래 자리로 되밀지 않는다 (IsoGameCharacter.teleportTo 와 같은 순서)
+    z:setX(x)
+    z:setY(y)
+    z:setZ(h)
+    z:setLastX(x)
+    z:setLastY(y)
+    z:setCurrent(sq)
+    z:setMovingSquareNow()
+    print(LOG .. "vanish teleport zid=" .. tostring(z:getOnlineID())
+        .. string.format(" from=%.1f,%.1f to=%.1f,%.1f", ox, oy, x, y))
 end
 
 local function tick(z, k)
@@ -94,7 +129,8 @@ local function tick(z, k)
     e.z = z
     local clip = e.list[e.i]
     local len = C.CLIP_MS[clip]
-    local el = getTimestampMs() - e.t0
+    local el = KnoxClock.now() - e.t0
+    if e.immune then C.keepImmune(z) end
     while el >= len do
         -- 끝난 클립은 끝 자세에 세워 둔다 (빠져나가는 노드가 처음 자세로 튀지 않게)
         z:setVariable(C.progressVar(clip), 1)
@@ -108,6 +144,10 @@ local function tick(z, k)
         end
         len = C.CLIP_MS[clip]
         z:setVariable(C.progressVar(clip), 0)
+        if clip == "VanishRise" and e.dest then
+            if isOwner(z) then teleport(z, e.dest) end
+            e.dx, e.dy = tonumber(e.dest.dx2), tonumber(e.dest.dy2)
+        end
         print(LOG .. "clip zid=" .. tostring(z:getOnlineID()) .. " seq=" .. tostring(e.name) .. " -> " .. tostring(clip))
     end
     -- 애니 변수는 다른 코드나 좀비 재로드로 지워질 수 있어 계속 세운다
@@ -121,6 +161,7 @@ local function tick(z, k)
     if z:isOnFloor() or z:isKnockedDown() or not C.HOLD_STATES[st or ""] then
         -- 맞아서 비틀거리거나 넘어짐 등 다른 상태로 넘어감: 바닐라가 끝내게 손을 뗀다
         e.held = false
+        if e.immune then return end   -- 배니시는 끊기지 않는다. 상태가 돌아오면 다시 고정한다
         finish(k, e, "interrupted state=" .. tostring(st))
         return
     end
@@ -133,8 +174,65 @@ local function tick(z, k)
     end
 end
 
+-- ── 감각 (소유 클라) ────────────────────────────────────────────────────────
+-- 장판이 깔린 동안: C.SENSE_NEAR 칸 안은 무조건, C.SENSE_FAR 칸까지는 시선이 트였으면 발견한다(방향·어둠·은신 무시).
+-- spotted(p, true) 는 엔진의 강제 발견이다. 보이는 동안 계속 불러 표적을 잊지 않게 한다.
+-- 장판이 없을 때의 시각·청각은 variants.lua SENSES 가 고정한다.
+local function playerList()
+    if isClient() then return getOnlinePlayers() end
+    return IsoPlayer.getPlayers()
+end
+
+local function sense(z, k)
+    local list = playerList()
+    if not list then return end
+    local zx, zy, zz = z:getX(), z:getY(), math.floor(z:getZ())
+    local best, bestD = nil, C.SENSE_FAR
+    for i = 0, list:size() - 1 do
+        local p = list:get(i)
+        if C.validPlayer(p) then
+            local dx, dy = p:getX() - zx, p:getY() - zy
+            local d = math.sqrt(dx * dx + dy * dy)
+            if d <= bestD then
+                local near = d <= C.SENSE_NEAR and math.floor(p:getZ()) == zz
+                if near or C.lineOpen(zx, zy, zz, p:getX(), p:getY(), p:getZ()) then best, bestD = p, d end
+            end
+        end
+    end
+    if not best then return end
+    local had = z:getTarget()
+    z:spotted(best, true)
+    if z:getTarget() == nil then z:setTarget(best) end
+    if had == nil then
+        print(LOG .. "sensed zid=" .. tostring(z:getOnlineID()) .. " player=" .. tostring(best:getUsername())
+            .. string.format(" dist=%.1f", bestD) .. " target=" .. tostring(z:getTarget() ~= nil))
+    end
+end
+
+-- 소리에 끌려 움직이는 중인지. 서버는 이걸 모르므로 소유 클라가 알린다 (표적이 있으면 표적만으로 충분하다)
+local function chasingSound(z)
+    if z:getTarget() ~= nil then return false end
+    local st = stateOf(z)
+    if st ~= "walktoward" and st ~= "pathfind" then return false end
+    local pfb = z:getPathFindBehavior2()
+    return pfb ~= nil and pfb:isGoalSound()
+end
+
 function M.update(z)
-    tick(z, zkey(z))
+    local k = zkey(z)
+    tick(z, k)
+    if not isOwner(z) or z:isDead() then return end
+    local t = KnoxClock.now()
+    if t < (_sense[k] or 0) then return end
+    _sense[k] = t + C.SENSE_MS
+    if KnoxCultistRatField and KnoxCultistRatField.has(z) then sense(z, k) end
+    if not _seq[k] and chasingSound(z) then
+        if isClient() then
+            sendClientCommand(getPlayer(), C.NET, "Heard", { zid = z:getOnlineID() })
+        elseif KnoxCultistServer then
+            KnoxCultistServer.heard(z)
+        end
+    end
 end
 
 -- 다른 종류로 (재)초기화될 때 남은 컬티스트 변수를 지운다 (variants.lua initVariant)
@@ -145,6 +243,7 @@ end
 Events.OnZombieDead.Add(function(z)
     local k = zkey(z)
     local e = _seq[k]
+    _sense[k] = nil
     if not e then return end
     _seq[k] = nil
     print(LOG .. "play dropped (dead) zid=" .. tostring(z:getOnlineID()) .. " seq=" .. tostring(e.name))
@@ -162,84 +261,12 @@ local function findZombie(zid)
     return nil
 end
 
--- 도약: 서버가 불러들이는 쥐가 컬티스트 가까이 오면 이 클라 화면에서 높이만 올린다.
--- 높이는 낙하 물리로만 정해지므로(IsoGameCharacter.updateFalling) 매 틱 높이를 다시 넣고 낙하 속도를 0 으로 둔다.
--- 서버는 C.LEAP_RANGE 안에 든 뒤 C.LEAP_MS 가 지나면 쥐를 지운다.
-local _leaps = {}   -- { rats = {IsoAnimal 또는 id}, t0 = {}, x, y, z, untilMs }
-
-local function leapTick(now)
-    for i = #_leaps, 1, -1 do
-        local e = _leaps[i]
-        if now > e.untilMs then
-            table.remove(_leaps, i)
-            print(LOG .. "leap watch end lifted=" .. tostring(e.lifted) .. "/" .. tostring(#e.rats))
-        else
-            for j = 1, #e.rats do
-                local a = e.rats[j]
-                if type(a) == "number" then a = getAnimal(a) end
-                if a and not a:isDead() and a:getCurrentSquare() ~= nil then
-                    local dx, dy = a:getX() - e.x, a:getY() - e.y
-                    local d = math.sqrt(dx * dx + dy * dy)
-                    if not e.t0[j] and d < C.LEAP_RANGE then
-                        e.t0[j] = now
-                        e.lifted = e.lifted + 1
-                    end
-                    if e.t0[j] then
-                        local u = math.max(1 - d / C.LEAP_RANGE, (now - e.t0[j]) / C.LEAP_MS)
-                        if u > 1 then u = 1 end
-                        local top = C.LEAP_TOP_MIN + (C.LEAP_TOP_MAX - C.LEAP_TOP_MIN) * (((j * 37) % 100) / 100)
-                        a:setZ(e.z + top * u + 4 * C.LEAP_ARC * u * (1 - u))
-                        a:setLastFallSpeed(0)
-                    end
-                end
-            end
-        end
-    end
-end
-
--- 빠른 달리기 변수: 쥐 사본이 아직 이 클라에 없으면 잠깐 기다렸다 세운다
-local _dashWait = {}   -- [id] = { on, untilMs }
-
-local function setRatDash(a, on)
-    if on then a:setVariable(C.VAR_RAT_DASH, true) else a:clearVariable(C.VAR_RAT_DASH) end
-end
-
-local function dashTick(now)
-    for id, w in pairs(_dashWait) do
-        local a = getAnimal(id)
-        if a then
-            setRatDash(a, w.on)
-            _dashWait[id] = nil
-        elseif now > w.untilMs then
-            _dashWait[id] = nil
-        end
-    end
-end
-
-local function onRatDash(args)
-    local now = getTimestampMs()
-    local n, late = 0, 0
-    for _, key in ipairs({ "on", "off" }) do
-        local list = args[key]
-        if type(list) == "table" then
-            for _, id in pairs(list) do
-                id = tonumber(id)
-                if id then
-                    n = n + 1
-                    local a = getAnimal(id)
-                    if a then
-                        setRatDash(a, key == "on")
-                        _dashWait[id] = nil
-                    else
-                        late = late + 1
-                        _dashWait[id] = { on = key == "on", untilMs = now + 4000 }
-                    end
-                end
-            end
-        end
-    end
-    if late > 0 then print(LOG .. "rat dash flags=" .. tostring(n) .. " waiting=" .. tostring(late)) end
-end
+-- 한 틱에 여러 번 맞아도 무적이 풀리지 않게, 맞는 순간 다시 세운다 (피해 계산보다 먼저 불린다)
+Events.OnWeaponHitCharacter.Add(function(_attacker, target, _weapon, _damage)
+    if not instanceof(target, "IsoZombie") then return end
+    local e = _seq[zkey(target)]
+    if e and e.immune then target:setAvoidDamage(true) end
+end)
 
 local function onPlay(args)
     local z = args.zobj or findZombie(tonumber(args.zid))
@@ -247,31 +274,24 @@ local function onPlay(args)
         print(LOG .. "play ignored: cultist not loaded here zid=" .. tostring(args.zid))
         return
     end
-    local seq = tostring(args.seq)
-    M.play(z, seq, args)
-    if seq == "swarm" then
-        local rats = args.ratObjs
-        if not rats then
-            rats = {}
-            if type(args.rats) == "table" then
-                for _, id in pairs(args.rats) do rats[#rats + 1] = tonumber(id) end
-            end
-        end
-        _leaps[#_leaps + 1] = { rats = rats, t0 = {}, lifted = 0, x = tonumber(args.x) or z:getX(), y = tonumber(args.y) or z:getY(),
-            z = tonumber(args.z) or math.floor(z:getZ()), untilMs = getTimestampMs() + C.CLIP_MS.Retrieve + 400 }
-        print(LOG .. "leap watch start zid=" .. tostring(z:getOnlineID()) .. " rats=" .. tostring(#rats))
-    end
+    M.play(z, tostring(args.seq), args)
 end
 
-local function onAlert(args)
+local function onVanishDest(args)
     local z = args.zobj or findZombie(tonumber(args.zid))
-    local p = args.pobj or (args.pid and getPlayerByOnlineID(tonumber(args.pid)))
-    if not z or not p or z:isDead() or not isOwner(z) then return end
-    local tg = z:getTarget()
-    if tg and instanceof(tg, "IsoPlayer") and not tg:isDead() then return end
-    z:spotted(p, true)
-    if z:getTarget() == nil then z:setTarget(p) end
-    print(LOG .. "alerted by rats zid=" .. tostring(z:getOnlineID()) .. " target=" .. tostring(z:getTarget() ~= nil))
+    local e = z and _seq[zkey(z)]
+    if not e or e.name ~= "vanish" or e.i ~= 1 then
+        print(LOG .. "vanish destination ignored (too late or not playing) zid=" .. tostring(args.zid))
+        return
+    end
+    e.dest = args
+    if KnoxCultistRatField then KnoxCultistRatField.setDest(z, args) end
+end
+
+local function onField(args, on)
+    local z = args.zobj or findZombie(tonumber(args.zid))
+    if not z or not KnoxCultistRatField then return end
+    if on then KnoxCultistRatField.keep(z) else KnoxCultistRatField.stop(z) end
 end
 
 local function onBitten()
@@ -283,8 +303,9 @@ function C.onServerCommand(cmd, args)
     args = args or {}
     local ok, err = true, nil
     if cmd == "Play" then ok, err = pcall(onPlay, args)
-    elseif cmd == "RatDash" then ok, err = pcall(onRatDash, args)
-    elseif cmd == "Alert" then ok, err = pcall(onAlert, args)
+    elseif cmd == "VanishDest" then ok, err = pcall(onVanishDest, args)
+    elseif cmd == "Field" then ok, err = pcall(onField, args, true)
+    elseif cmd == "FieldOff" then ok, err = pcall(onField, args, false)
     elseif cmd == "Bitten" then ok, err = pcall(onBitten)
     end
     if not ok then print(LOG .. "ERROR command " .. tostring(cmd) .. ": " .. tostring(err)) end
@@ -292,18 +313,6 @@ end
 
 Events.OnServerCommand.Add(function(module, command, args)
     if module == C.NET then C.onServerCommand(command, args) end
-end)
-
-Events.OnTick.Add(function()
-    local now = getTimestampMs()
-    if #_leaps > 0 then
-        local ok, err = pcall(leapTick, now)
-        if not ok then
-            print(LOG .. "ERROR leap: " .. tostring(err))
-            _leaps = {}
-        end
-    end
-    dashTick(now)
 end)
 
 -- ── 시험 메뉴 ────────────────────────────────────────────────────────────────
@@ -330,7 +339,7 @@ local function onTestPlay(z, name)
     print(LOG .. "test menu clip only seq=" .. tostring(name) .. " started=" .. tostring(ok))
 end
 
--- 서버에 스킬을 걸어 달라고 한다 (조건·쿨다운 무시). what = "release" | "swarm" | "clear"
+-- 서버에 스킬을 걸어 달라고 한다 (조건·쿨다운 무시). what = "release" | "swarm" | "vanish" | "recall" | "clear"
 local function onTestSkill(z, what, playerObj)
     print(LOG .. "test menu skill=" .. tostring(what) .. " zid=" .. tostring(z:getOnlineID()))
     if isClient() then
@@ -372,16 +381,13 @@ local function onFillMenu(player, context, worldobjects, test)
     local z, d = nearestCultist(playerObj)
     if z then
         local tail = string.format(" (%.1f tiles away)", d)
-        sub:addOption("Skill: Release - pray, spawn rats" .. tail, z, onTestSkill, "release", playerObj)
-        sub:addOption("Skill: Rat Swarm - retrieve, dash toward me" .. tail, z, onTestSkill, "swarm", playerObj)
-        sub:addOption("Remove rats, reset cooldowns" .. tail, z, onTestSkill, "clear", playerObj)
-        sub:addOption("Clip only: Release" .. tail, z, onTestPlay, "release")
-        sub:addOption("Clip only: Rat Swarm (retrieve + swarm)" .. tail, z, onTestPlay, "swarm")
-        sub:addOption("Clip only: Retrieve only (recall rats, back to idle)" .. tail, z, onTestPlay, "recall")
+        sub:addOption("Skill: Release (pray, rat field)" .. tail, z, onTestSkill, "release", playerObj)
+        sub:addOption("Skill: Rat Swarm (dash toward me)" .. tail, z, onTestSkill, "swarm", playerObj)
+        sub:addOption("Skill: Vanish (teleport about 7 tiles from me)" .. tail, z, onTestSkill, "vanish", playerObj)
+        sub:addOption("Skill: Recall (gather rats, back to idle)" .. tail, z, onTestSkill, "recall", playerObj)
+        sub:addOption("Remove rat field, reset cooldowns" .. tail, z, onTestSkill, "clear", playerObj)
         sub:addOption("Clip only: Swarm only (from idle)" .. tail, z, onTestPlay, "swarmOnly")
-        sub:addOption("Clip only: Vanish (collapse + rise in place)" .. tail, z, onTestPlay, "vanish")
-        sub:addOption("Clip only: Vanish 1 collapse" .. tail, z, onTestPlay, "collapse")
-        sub:addOption("Clip only: Vanish 2 rise" .. tail, z, onTestPlay, "rise")
+        sub:addOption("Clip only: Vanish in place" .. tail, z, onTestPlay, "vanish")
     else
         local o = sub:addOption("No cultist within " .. tostring(TEST_RANGE) .. " tiles", nil, nil)
         o.notAvailable = true

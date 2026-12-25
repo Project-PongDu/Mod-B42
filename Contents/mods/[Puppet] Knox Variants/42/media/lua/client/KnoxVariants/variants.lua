@@ -253,7 +253,7 @@ local function initVariant(zombie, kind)
         zombie:setNoTeeth(true)
     elseif kind == "cultist" then
         -- 컬티스트: 빠른 걸음 고정 (speedType 2, 12-25 사용자 결정). 직접 물지 않고 쥐를 부린다.
-        -- 스킬(릴리즈·버로우·랫스웜)은 아직 없고 시험 재생만 있다 (KnoxVariants/cultist.lua).
+        -- 스킬은 서버(KnoxCultistServer.lua)가 정하고 KnoxVariants/cultist.lua 가 재생한다.
         zombie:doFastShambler()
         zombie:setNoTeeth(true)
     end
@@ -3257,6 +3257,7 @@ local SENSES = {
     brute   = { sight = 2, hearing = 1 },   -- 보통 / 귀신같이 들림
     slammer = { sight = 1, hearing = 2 },   -- 매의 눈 / 보통
     rumbler = { sight = 2, hearing = 1 },   -- 보통 / 귀신같이 들림
+    cultist = { sight = 3, hearing = 1 },   -- 잘 안 보임 / 귀신같이 들림. 쥐 장판이 깔린 동안은 cultist.lua 가 따로 찾아낸다
 }
 local VAR_SENSES = "KVSensesInit"
 

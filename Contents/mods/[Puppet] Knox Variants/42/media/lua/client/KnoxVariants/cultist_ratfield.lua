@@ -11,10 +11,12 @@
 --
 --   F.onPlay(z, seq, opts)  : cultist.lua M.play 가 동작 클립을 시작할 때 부른다
 --        release = 쥐 풀기 / swarm = 회수 + 돌진 / recall = 회수만 하고 장판을 끈다 / swarmOnly = 코트 속 쥐를 바로 돌진시킨다
---        collapse = 배니시 1: 쥐가 눕는 몸을 덮고 같이 땅속으로 사라진다. 끝나면 장판이 꺼진다
---        rise = 배니시 2: 땅에서 쥐탑을 쌓았다가 흩어져 다시 장판이 된다 / vanish = 제자리에서 둘을 이어서 (시험용)
+--        vanish = 쥐가 눕는 몸을 덮고 같이 땅속으로 사라진 뒤, 목적지(opts.dest, 없으면 제자리)에서 쥐탑을 쌓았다가 흩어져 다시 장판이 된다
+--   F.setDest(z, dest)      : 배니시 목적지를 고친다 / F.has(z) : 이 클라에 장판이 깔려 있는지 (회수·돌진이 시작되면 false)
+--   F.keep(z)               : 장판이 켜져 있다는 서버 알림. 이 클라에 없으면(나중에 다가온 경우) 이미 도는 상태로 만든다
 --   F.stop(z)               : 그 컬티스트의 장판을 끈다
 --   우클릭 메뉴 "[KV Test] Rat field" : 컬티스트 없이 내 발밑에 장판만 띄워 본다 (디버그 모드 또는 디버그 메뉴 권한)
+require "KnoxClock"
 require "KnoxCultist"
 KnoxCultistRatField = KnoxCultistRatField or {}
 local F   = KnoxCultistRatField
@@ -28,7 +30,9 @@ local SWARM_ONLY_S0 = 1.37   -- 스웜 단독(Ground 클립, 0.65초에 손이 �
 local SWARM_ONLY_MIN = 1.48  -- 그 전까지는 쥐가 전부 코트 속이어야 한다
 local RISE_END_S  = 4.0      -- 라이즈: 3.5초면 전부 제 궤도에 든다. 그 뒤로는 보통 장판
 local RISE_T0     = 1000     -- 라이즈로 깔린 장판의 T 시작값 (셰이더가 900 보다 크면 라이즈 장판으로 본다)
-local MAX_LIFE_S  = 180      -- 꺼 주는 코드가 없을 때를 대비한 수명 (임시). 첫 장판의 T 가 900 에 닿기 전에 꺼져야 한다
+local FIRST_T_MAX = 800      -- 첫 장판의 T 는 이 값에 닿으면 60 으로 되감는다 (900 부터는 셰이더가 라이즈 장판으로 본다)
+local KEEP_S      = 15       -- 서버의 장판 알림(4초마다)이 이만큼 끊기면 끈다. 시험용 장판(z 없음)은 제외
+local LOST_MS     = 3000     -- 칸을 이만큼 못 얻으면 언로드로 본다 (순간이동 직후 잠깐 비는 것은 봐준다)
 
 local _fields = {}   -- [키] = { z = 좀비 | nil, x, y, h, t0, s0, ang }
 local _item = nil
@@ -67,7 +71,7 @@ end
 --- 장판을 켠다. delayMs 뒤에 쥐가 풀리기 시작한다(기도 반복이 시작하는 때). delayMs 가 음수면 이미 다 풀려 도는 상태로 시작
 function F.release(k, z, x, y, h, delayMs)
     _fields[k] = { z = z, zid = z and z:getOnlineID() or -1, x = x, y = y, h = h,
-        t0 = getTimestampMs() + delayMs, s0 = nil, ang = 0, born = getTimestampMs() }
+        t0 = KnoxClock.now() + delayMs, s0 = nil, ang = 0, kept = KnoxClock.now(), seen = KnoxClock.now() }
     print(LOG .. "field on zid=" .. tostring(_fields[k].zid) .. string.format(" x=%.2f y=%.2f z=%.2f delayMs=%d", x, y, h, delayMs))
 end
 
@@ -75,7 +79,7 @@ end
 function F.swarm(k, dx, dy)
     local f = _fields[k]
     if not f then return false end
-    f.s0 = getTimestampMs()
+    f.s0 = KnoxClock.now()
     f.rise0 = nil
     f.ang = angleOf(dx, dy)
     print(LOG .. "swarm zid=" .. tostring(f.zid) .. string.format(" dx=%.2f dy=%.2f ang=%.2f", dx, dy, f.ang))
@@ -84,27 +88,48 @@ end
 
 --- 라이즈: 장판이 없어도 된다. 새로 쥐탑부터 쌓는다
 function F.rise(k, z, x, y, h, dx, dy)
-    local now = getTimestampMs()
+    local now = KnoxClock.now()
     _fields[k] = { z = z, zid = z and z:getOnlineID() or -1, x = x, y = y, h = h,
-        t0 = now - RISE_T0 * 1000, rise0 = now, ang = angleOf(dx, dy), dx = dx, dy = dy, born = now }
+        t0 = now - RISE_T0 * 1000, rise0 = now, ang = angleOf(dx, dy), dx = dx, dy = dy, kept = now, seen = now, fixed = true }
     print(LOG .. "rise zid=" .. tostring(_fields[k].zid) .. string.format(" x=%.2f y=%.2f z=%.2f dx=%.2f dy=%.2f", x, y, h, dx, dy))
 end
 
---- 콜랩스: 도는 쥐가 눕는 몸을 덮고 같이 잠긴다. thenRise 면 끝난 자리에서 바로 라이즈
-function F.collapse(k, dx, dy, thenRise)
+--- 콜랩스: 도는 쥐가 눕는 몸을 덮고 같이 잠긴다. 끝나면 dest(없으면 제자리)에서 라이즈
+function F.collapse(k, dx, dy, dest)
     local f = _fields[k]
     if not f then return false end
     f.s0 = nil
-    f.col0 = getTimestampMs()
+    f.col0 = KnoxClock.now()
     f.ang = angleOf(dx, dy)
     f.dx, f.dy = dx, dy
-    f.thenRise = thenRise
-    print(LOG .. "collapse zid=" .. tostring(f.zid) .. string.format(" dx=%.2f dy=%.2f", dx, dy) .. " thenRise=" .. tostring(thenRise))
+    f.dest = dest
+    f.fixed = true
+    print(LOG .. "collapse zid=" .. tostring(f.zid) .. string.format(" dx=%.2f dy=%.2f", dx, dy) .. " dest=" .. tostring(dest and dest.x2) .. "," .. tostring(dest and dest.y2))
     return true
 end
 
 function F.stop(z)
     drop(keyOf(z), "stop")
+end
+
+function F.has(z)
+    local f = _fields[keyOf(z)]
+    return f ~= nil and f.s0 == nil
+end
+
+function F.setDest(z, dest)
+    local f = _fields[keyOf(z)]
+    if f and f.col0 then f.dest = dest end
+end
+
+function F.keep(z)
+    local k = keyOf(z)
+    local f = _fields[k]
+    if f then
+        f.kept = KnoxClock.now()
+    else
+        F.release(k, z, z:getX(), z:getY(), z:getZ(), -60000)
+    end
 end
 
 function F.onPlay(z, seq, opts)
@@ -130,24 +155,15 @@ function F.onPlay(z, seq, opts)
             f.sMin = SWARM_ONLY_MIN
         end
         print(LOG .. "seq=" .. tostring(seq) .. " zid=" .. tostring(f.zid))
-    elseif seq == "collapse" or seq == "rise" or seq == "vanish" then
-        local dx, dy = opts and tonumber(opts.dx), opts and tonumber(opts.dy)
-        if not dx or not dy then
-            local v = z:getForwardDirection()
-            dx, dy = v:getX(), v:getY()
-        end
-        if seq == "rise" then
-            F.rise(k, z, z:getX(), z:getY(), z:getZ(), dx, dy)
-        else
-            if not _fields[k] then F.release(k, z, z:getX(), z:getY(), z:getZ(), -60000) end
-            F.collapse(k, dx, dy, seq == "vanish")
-        end
+    elseif seq == "vanish" then
+        if not _fields[k] then F.release(k, z, z:getX(), z:getY(), z:getZ(), -60000) end
+        F.collapse(k, opts.dx, opts.dy, opts.dest)
     end
 end
 
 local function render()
-    local now = getTimestampMs()
-    -- 콜랩스가 끝난 장판: 이어서 라이즈하거나 끈다 (도는 표를 고치므로 그리기 전에 따로 한다)
+    local now = KnoxClock.now()
+    -- 콜랩스가 끝난 장판: 목적지에서 라이즈로 잇는다 (도는 표를 고치므로 그리기 전에 따로 한다)
     local ended = nil
     for k, f in pairs(_fields) do
         if f.col0 and now - f.col0 >= C.CLIP_MS.VanishCollapse then
@@ -158,13 +174,15 @@ local function render()
     if ended then
         for i = 1, #ended do
             local f = _fields[ended[i]]
-            if f.thenRise then
-                F.rise(ended[i], f.z, f.x, f.y, f.h, f.dx, f.dy)
+            local d = f.dest
+            if d then
+                F.rise(ended[i], f.z, tonumber(d.x2), tonumber(d.y2), tonumber(d.z2), tonumber(d.dx2), tonumber(d.dy2))
             else
-                drop(ended[i], "collapsed")
+                F.rise(ended[i], f.z, f.x, f.y, f.h, f.dx, f.dy)
             end
         end
     end
+    local dead = nil
     for k, f in pairs(_fields) do
         local gone = nil
         local z = f.z
@@ -172,12 +190,18 @@ local function render()
             if z:isDead() then
                 gone = "cultist dead"
             elseif not z:getCurrentSquare() then
-                gone = "cultist unloaded"
+                if now - f.seen > LOST_MS then gone = "cultist unloaded" end
             else
-                f.x, f.y, f.h = z:getX(), z:getY(), z:getZ()
+                f.seen = now
+                -- 배니시 동안은 정해진 자리에 그린다 (다른 클라에서는 좀비 좌표가 늦게 옮겨진다)
+                if not f.fixed then f.x, f.y, f.h = z:getX(), z:getY(), z:getZ() end
             end
         end
         local T = (now - f.t0) / 1000
+        if T >= FIRST_T_MAX and T < RISE_T0 then
+            f.t0 = now - 60000
+            T = 60
+        end
         local S = -1
         if f.col0 then
             S = 100 + (now - f.col0) / 1000
@@ -187,6 +211,7 @@ local function render()
                 S = 200 + r
             else
                 f.rise0 = nil
+                f.fixed = false
                 print(LOG .. "rise done, field circling zid=" .. tostring(f.zid))
             end
         end
@@ -199,9 +224,11 @@ local function render()
                 gone = "swarm done"
             end
         end
-        if not gone and (now - f.born) / 1000 > MAX_LIFE_S then gone = "max life" end
+        if f.col0 or f.rise0 or f.s0 then f.kept = now end
+        if not gone and z and (now - f.kept) / 1000 > KEEP_S then gone = "no word from server" end
         if gone then
-            drop(k, gone)
+            dead = dead or {}
+            dead[#dead + 1] = { k, gone }   -- 도는 표에서 바로 지우지 않는다
         else
             local item = getItem()
             local sq = getCell():getGridSquare(math.floor(f.x), math.floor(f.y), math.floor(f.h))
@@ -224,6 +251,9 @@ local function render()
             end
         end
     end
+    if dead then
+        for i = 1, #dead do drop(dead[i][1], dead[i][2]) end
+    end
 end
 Events.RenderOpaqueObjectsInWorld.Add(render)
 
@@ -244,7 +274,7 @@ local function onTestField(playerObj, mode)
     elseif mode == "vanish" then
         if not _fields[TEST_KEY] then F.release(TEST_KEY, nil, x, y, h, -60000) end
         local v = playerObj:getForwardDirection()
-        F.collapse(TEST_KEY, v:getX(), v:getY(), true)
+        F.collapse(TEST_KEY, v:getX(), v:getY(), nil)
     elseif mode == "off" then
         drop(TEST_KEY, "test off")
     end
