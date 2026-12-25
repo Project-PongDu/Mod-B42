@@ -147,12 +147,12 @@ function M.play(z, name, opts)
     local k = zkey(z)
     local death = name == "death"
     if death and _seq[k] then finish(k, _seq[k], "dying") end   -- 하던 동작을 끊고 바로 죽는 동작으로
-    local force = name == "vanish" and opts ~= nil and tonumber(opts.force) == 1   -- 맞아서 쓰는 배니시
+    local force = name == "vanish" and opts ~= nil and tonumber(opts.force) == 1   -- 맞았거나 너무 붙어서 쓰는 배니시
     if force and not z:isOnFloor() and not z:isKnockedDown() then
         KnoxCultistRatField.cancelWave(z)
         if _seq[k] then
             _seq[k].aimed = true   -- 안 나간 파도는 쏘지 않는다
-            finish(k, _seq[k], "struck")
+            finish(k, _seq[k], "vanish cuts in")
         end
     end
     if _seq[k] then

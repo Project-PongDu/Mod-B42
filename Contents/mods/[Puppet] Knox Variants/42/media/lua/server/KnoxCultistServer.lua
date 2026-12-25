@@ -6,6 +6,7 @@
 --            경계 + 장판 없음        -> 릴리즈. 장판은 경계가 풀릴 때까지 켜 둔다
 --            3칸 안에 사람            -> 랫 스파우트 (쿨타임 없음)
 --            멀거나 다른 층           -> 배니시 / 3~10칸 -> 랫스웜, 쿨타임이면 즉발 스웜 (장판은 그대로)
+--            2칸 안으로 다가온 사람    -> 배니시 (스파우트보다 먼저, 쿨타임이면 스파우트)
 --            밀치기·근접 무기에 맞음  -> 배니시 (쿨타임이 아니면. 하던 스킬도 끊는다)
 --            경계 풀림 + 장판 있음    -> 리콜
 --   step   체력이 C.HP_BUFFER 이하        -> 너바나 (startDeath / stepDeath, 쥐는 KnoxPlagueRatServer.lua)
@@ -563,7 +564,7 @@ local function pickDest(rec, tx, ty, tz)
         if moved >= C.VANISH_MIN_MOVE then
             local d = dist(qx + 0.5, qy + 0.5, tx, ty)
             if d >= goalMin and d <= C.VANISH_GOAL_MAX then
-                cand[#cand + 1] = { x = qx, y = qy, s = math.abs(d - C.VANISH_GOAL) + ZombRandFloat(0, 1.5) }
+                cand[#cand + 1] = { x = qx, y = qy, s = math.abs(d - C.VANISH_GOAL) + ZombRandFloat(0, 0.5) }
             end
         end
         for i = 1, 4 do
@@ -596,8 +597,19 @@ local function putDest(a, dest, tx, ty)
     a.dx2, a.dy2 = dirTo(dest.x, dest.y, tx, ty)
 end
 
---- struck = 맞아서 쓰는 배니시: 클라가 비틀거림과 하던 동작을 끊고 시작한다
-local function startVanish(rec, target, t, why, struck)
+-- 배니시가 하던 스킬을 끊는다: 아직 쥐가 안 나간 파도와 자리를 안 잡은 쥐기둥은 없던 일로 하고 쿨타임도 돌려준다
+local function cancelSkill(rec, t)
+    local d = rec.dash
+    if d and (t - d.t0) / 1000 < C.DASH_OUT_A_S then
+        rec.dash = nil
+        if d.kind == "snap" then rec.nextSnap = rec.busyUntil + 1000 else rec.nextSwarm = rec.busyUntil + 1000 end
+        log(d.kind .. " cancelled by vanish zid=" .. tostring(rec.z:getOnlineID()))
+    end
+    if rec.spout and not rec.spout.x then rec.spout = nil end
+end
+
+--- force = 맞았거나 너무 붙어서 쓰는 배니시: 클라가 비틀거림과 하던 동작(물기를 대신한 스파우트 등)을 끊고 시작한다
+local function startVanish(rec, target, t, why, force)
     local z = rec.z
     rec.ox, rec.oy = z:getX(), z:getY()
     local tx, ty = target:getX(), target:getY()
@@ -620,7 +632,11 @@ local function startVanish(rec, target, t, why, struck)
     rec.aim = { at = t + C.VANISH_AIM_MS, target = target, x = dest.x, y = dest.y, z = dest.z }
     local a = argsFor(z)
     a.seq = "vanish"
-    if struck then a.force = 1 end
+    rec.forced, rec.struckWas = force == true, nil
+    if force then
+        a.force = 1
+        cancelSkill(rec, t)
+    end
     a.dx, a.dy = dirTo(rec.ox, rec.oy, tx, ty)
     putDest(a, dest, tx, ty)
     send("Play", a)
@@ -653,14 +669,6 @@ local function stepStruck(rec, t)
     rec.struck = nil
     if not startVanish(rec, e.p, t, "struck", true) then return end
     rec.struckWas = e
-    -- 하던 스킬을 끊는다: 아직 쥐가 안 나간 파도와 자리를 안 잡은 쥐기둥은 없던 일로 하고 쿨타임도 돌려준다
-    local d = rec.dash
-    if d and (t - d.t0) / 1000 < C.DASH_OUT_A_S then
-        rec.dash = nil
-        if d.kind == "snap" then rec.nextSnap = rec.busyUntil + 1000 else rec.nextSwarm = rec.busyUntil + 1000 end
-        log(d.kind .. " cancelled by vanish zid=" .. tostring(z:getOnlineID()))
-    end
-    if rec.spout and not rec.spout.x then rec.spout = nil end
 end
 
 -- 잠기기 직전: 그동안 표적이 움직였으면 도착 자리를 다시 고른다
@@ -673,7 +681,8 @@ local function stepAim(rec, t)
     local tx, ty = p:getX(), p:getY()
     local d = dist(aim.x, aim.y, tx, ty)
     local same = math.floor(p:getZ()) == aim.z
-    if same and d >= C.VANISH_GOAL_MIN_FLOOR and d <= C.VANISH_GOAL_MAX then return end
+    local near = aim.z == math.floor(z:getZ()) and C.VANISH_GOAL_MIN or C.VANISH_GOAL_MIN_FLOOR
+    if same and d >= near and d <= C.VANISH_GOAL_MAX then return end
     local dest = pickDest(rec, tx, ty, p:getZ())
     if not dest then
         log("vanish keeps place zid=" .. tostring(z:getOnlineID()) .. string.format(" dist=%.1f", d))
@@ -744,6 +753,21 @@ local function stepDeath(rec, t)
 end
 
 -- ── 판단 ────────────────────────────────────────────────────────────────────
+--- C.VANISH_NEAR 칸 안으로 다가온 가장 가까운 플레이어 (벽·닫힌 문 너머와 차 안은 빼고)
+local function closePlayer(z)
+    local list = playerList()
+    if not list then return nil end
+    local best, bestD = nil, C.VANISH_NEAR
+    for i = 0, list:size() - 1 do
+        local p = list:get(i)
+        if C.validPlayer(p) and sameFloor(p, z) and p:getVehicle() == nil then
+            local d = dist(z:getX(), z:getY(), p:getX(), p:getY())
+            if d <= bestD and C.lineOpen(z:getX(), z:getY(), z:getZ(), p:getX(), p:getY(), p:getZ()) then best, bestD = p, d end
+        end
+    end
+    return best
+end
+
 local function think(rec, t)
     local z = rec.z
     if t < rec.busyUntil then return end
@@ -764,6 +788,10 @@ local function think(rec, t)
     if not rec.field then
         startRelease(rec, t, tg and "target" or "sound")
         return
+    end
+    if t >= rec.nextVanish then
+        local c = closePlayer(z)
+        if c and startVanish(rec, c, t, "near", true) then return end
     end
     local p = spoutTarget(rec, tg, t)
     if p then
@@ -927,7 +955,9 @@ function S.started(z, seq, p)
             log("own start ignored: busy seq=" .. tostring(rec.seq) .. " wanted=" .. tostring(seq) .. " zid=" .. tostring(z:getOnlineID()))
             return
         end
+        if rec.seq == "vanish" and rec.forced then return end   -- 이 배니시는 그 동작을 끊고 시작한다
         -- 서버가 막 건 스킬과 엇갈렸다. 소유 클라는 이미 다른 동작 중이라 그 스킬은 나오지 않는다
+        rec.beatAt = t   -- 미뤄 둔 장판 알림을 바로 다시 보낸다
         log("own start replaces seq=" .. tostring(rec.seq) .. " zid=" .. tostring(z:getOnlineID()))
         rec.dash, rec.aim = nil, nil
         if rec.seq == "vanish" then rec.immuneUntil, rec.nextVanish = 0, t + 1000 end
@@ -941,6 +971,9 @@ function S.started(z, seq, p)
             startRelease(rec, t, "aggro")
         end
     elseif seq == "strike" and C.validPlayer(p) then
+        -- 물 만큼 붙었으면 배니시가 먼저다. 클라가 막 시작한 스파우트는 배니시가 끊는다
+        local c = rec.field and t >= rec.nextVanish and closePlayer(z)
+        if c and startVanish(rec, c, t, "near", true) then return end
         startSpout(rec, p, t, "bite")
     end
 end
@@ -955,7 +988,7 @@ function S.rejected(z, seq)
         return
     end
     if rec.dying or rec.seq ~= seq then return end   -- 그새 소유 클라의 다른 동작으로 바뀌었다
-    rec.busyUntil = t + 500
+    rec.busyUntil, rec.beatAt = t + 500, t
     if seq == "release" then
         rec.field = false
         rec.nextSwarm = 0
