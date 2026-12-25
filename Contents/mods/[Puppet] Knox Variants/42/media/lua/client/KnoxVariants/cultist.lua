@@ -6,6 +6,7 @@
 --   WaveAim    { zid, x, y, dx, dy }                      : 랫스웜 쥐가 나가는 순간에 정해진 자리와 방향
 --   Field      { zid } : 이 컬티스트의 쥐 장판이 켜져 있다. 이 클라에 없으면 만든다 / FieldOff { zid } : 끈다
 --   Spout      { zid, x, y, z, dx, dy }                   : 그 자리에서 쥐기둥이 솟는다 (cultist_ratfield.lua)
+--   SpoutCancel { zid }                                   : 솟기 전에 맞아서 취소됐다
 --   Throw      { pid, kind, side, dx, dy, along, lim }    : 맞은 플레이어를 날린다 (cultist_throw.lua)
 -- 소유 클라만 하는 일: 이동 고정, 순간이동, 장판이 깔린 동안의 감각, 표적·소리 알리기(Aggro),
 --   두리번거리기 -> 기도, 물기 -> 랫 스파우트 바꿔치기(Started)
@@ -25,6 +26,7 @@ local M = {}
 local _seq = {}   -- [키] = { z, name, list, i, t0, held, dx, dy, dest }  재생 중인 동작
 local _sense = {} -- [키] = 다음 감각 판정 시각
 local _aggro = {} -- [키] = { p, untilMs }  소유 클라가 아는 표적. 엔진은 강제로 찾은 표적을 바로 버리므로(기억 시간이 안 늘어난다) 따로 기억한다
+local _noStrike = {} -- [키] = 이때까지 스파우트를 새로 시작하지 않는다 (맞아서 끊긴 뒤)
 local _sound = {} -- [키] = { x, y, z }  소리가 난 자리. 기도하는 동안 길이 지워지므로 끝난 뒤 다시 간다
 
 local function zkey(z)
@@ -392,13 +394,24 @@ local function startOwn(z, k, seq, p)
     end
 end
 
+-- 스파우트가 솟기 전에 끊는다: 쥐기둥을 취소하고 휘두르던 동작도 멈춘다
+local function cancelStrike(z, why)
+    local k = zkey(z)
+    local e = _seq[k]
+    local early = e and e.name == "strike" and KnoxClock.now() - e.t0 < C.SPOUT_HIT_MS
+    local cut = KnoxCultistRatField.cancelSpout(z)
+    if not early and not cut then return end
+    _noStrike[k] = KnoxClock.now() + C.SPOUT_BREAK_MS
+    if e and e.name == "strike" then finish(k, e, why) end
+end
+
 -- 바닐라 동작을 대체한다 (소유 클라, 매 업데이트)
 --   어그로가 끌렸는데 장판이 없다 -> 바로 기도 / 물기 상태(attack) -> 랫 스파우트
 local function replaceVanilla(z, k, st, tg, heard)
     if _seq[k] or not C.HOLD_STATES[st or ""] or z:isOnFloor() or z:isKnockedDown() then return end
     if not KnoxCultistRatField.has(z) then
         if tg or heard then startOwn(z, k, "release", nil) end
-    elseif st == "attack" and tg then
+    elseif st == "attack" and tg and KnoxClock.now() >= (_noStrike[k] or 0) then
         startOwn(z, k, "strike", tg)
     end
 end
@@ -456,7 +469,7 @@ end
 Events.OnZombieDead.Add(function(z)
     local k = zkey(z)
     local e = _seq[k]
-    _sense[k], _aggro[k], _sound[k] = nil, nil, nil
+    _sense[k], _aggro[k], _sound[k], _noStrike[k] = nil, nil, nil, nil
     if not e then return end
     _seq[k] = nil
     clearAnim(z)   -- 동작 도중 죽었다: 바닐라 쓰러지는 동작이 나오게
@@ -501,10 +514,16 @@ local function findZombie(zid)
 end
 
 -- 한 틱에 여러 번 맞아도 무적이 풀리지 않게, 맞는 순간 다시 세운다 (피해 계산보다 먼저 불린다)
-Events.OnWeaponHitCharacter.Add(function(_attacker, target, _weapon, _damage)
+-- 때린 사람의 클라는 스파우트도 여기서 바로 끊는다 (서버도 같은 이벤트로 끊고 SpoutCancel 을 방송한다)
+Events.OnWeaponHitCharacter.Add(function(attacker, target, weapon, _damage)
     if not instanceof(target, "IsoZombie") then return end
     local e = _seq[zkey(target)]
-    if e and e.immune then target:setAvoidDamage(true) end
+    if not e then return end
+    if e.immune then
+        target:setAvoidDamage(true)
+    elseif e.name == "strike" and C.isMeleeHit(attacker, weapon) then
+        cancelStrike(target, "hit")
+    end
 end)
 
 local function onPlay(args)
@@ -547,6 +566,11 @@ local function onWaveAim(args)
     if z then KnoxCultistRatField.aim(z, tonumber(args.dx), tonumber(args.dy), tonumber(args.x), tonumber(args.y)) end
 end
 
+local function onSpoutCancel(args)
+    local z = args.zobj or findZombie(tonumber(args.zid))
+    if z then cancelStrike(z, "spout cancelled") end
+end
+
 local function onField(args, on)
     local z = args.zobj or findZombie(tonumber(args.zid))
     if not z or not KnoxCultistRatField then return end
@@ -562,6 +586,7 @@ function C.onServerCommand(cmd, args)
     elseif cmd == "Field" then ok, err = pcall(onField, args, true)
     elseif cmd == "FieldOff" then ok, err = pcall(onField, args, false)
     elseif cmd == "Spout" then ok, err = pcall(KnoxCultistRatField.spout, args)
+    elseif cmd == "SpoutCancel" then ok, err = pcall(onSpoutCancel, args)
     elseif cmd == "Throw" then ok, err = pcall(KnoxCultistThrow.start, args)
     end
     if not ok then print(LOG .. "ERROR command " .. tostring(cmd) .. ": " .. tostring(err)) end

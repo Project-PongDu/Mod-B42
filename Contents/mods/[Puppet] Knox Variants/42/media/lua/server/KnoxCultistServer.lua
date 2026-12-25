@@ -339,6 +339,16 @@ local function startSpout(rec, p, t, why)
         .. string.format(" dist=%.1f", dist(z:getX(), z:getY(), p:getX(), p:getY())) .. " field=" .. tostring(rec.field) .. " state=" .. stateOf(z))
 end
 
+-- 쥐기둥이 솟기 전이면 없던 일로 한다. 클라의 시계가 늦으므로 조금 늦은 것까지 받는다. 반환: 취소했으면 true
+local function cancelSpout(rec, t, why)
+    local e = rec.spout
+    if not e or e.struck or t >= e.t0 + C.SPOUT_HIT_MS + BUSY_PAD_MS then return false end
+    rec.spout = nil
+    send("SpoutCancel", argsFor(rec.z))
+    log("spout cancelled zid=" .. tostring(rec.z:getOnlineID()) .. " why=" .. why .. string.format(" at=%dms", t - e.t0))
+    return true
+end
+
 local function stepSpout(rec, t)
     local e = rec.spout
     local z = rec.z
@@ -538,7 +548,7 @@ local function putDest(a, dest, tx, ty)
     a.dx2, a.dy2 = dirTo(dest.x, dest.y, tx, ty)
 end
 
--- 배니시가 하던 스킬을 끊는다: 아직 쥐가 안 나간 파도와 자리를 안 잡은 쥐기둥은 없던 일로 하고 쿨타임도 돌려준다
+-- 배니시가 하던 스킬을 끊는다: 아직 쥐가 안 나간 파도와 안 솟은 쥐기둥은 없던 일로 하고 쿨타임도 돌려준다
 local function cancelSkill(rec, t)
     local d = rec.dash
     if d and (t - d.t0) / 1000 < C.DASH_OUT_A_S then
@@ -546,7 +556,7 @@ local function cancelSkill(rec, t)
         if d.kind == "snap" then rec.nextSnap = rec.busyUntil + 1000 else rec.nextSwarm = rec.busyUntil + 1000 end
         log(d.kind .. " cancelled by vanish zid=" .. tostring(rec.z:getOnlineID()))
     end
-    if rec.spout and not rec.spout.x then rec.spout = nil end
+    cancelSpout(rec, t, "vanish")
 end
 
 --- force = 맞았거나 너무 붙어서 쓰는 배니시: 클라가 비틀거림과 하던 동작(물기를 대신한 스파우트 등)을 끊고 시작한다
@@ -862,9 +872,13 @@ Events.OnWeaponHitCharacter.Add(function(attacker, target, weapon, _damage)
         target:setAvoidDamage(true)
         return
     end
-    if not weapon or weapon:isRanged() or weapon:isExplosive() or not instanceof(attacker, "IsoPlayer") then return end
+    if not C.isMeleeHit(attacker, weapon) then return end
     if dist(attacker:getX(), attacker:getY(), target:getX(), target:getY()) > HIT_DRIFT then return end
-    noteStruck(rec, attacker, now())
+    local t = now()
+    if cancelSpout(rec, t, "hit by " .. tostring(attacker:getUsername())) then
+        rec.busyUntil, rec.beatAt = t + C.SPOUT_BREAK_MS - 100, t
+    end
+    noteStruck(rec, attacker, t)
 end)
 
 --- 소유 클라가 알림: 이 컬티스트가 p 를 쫓고 있다. p 가 없으면 소리에 끌려 움직이는 중

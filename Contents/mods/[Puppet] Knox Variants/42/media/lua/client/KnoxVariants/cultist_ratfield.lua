@@ -161,6 +161,19 @@ function F.spout(a)
     print(LOG .. string.format("spout x=%.2f y=%.2f z=%d dx=%.2f dy=%.2f", x, y, h, dx, dy))
 end
 
+--- 아직 안 솟은 쥐기둥을 취소한다: 모이던 쥐가 왔던 길로 흩어진다. 반환: 취소한 것이 있으면 true
+function F.cancelSpout(z)
+    local now, any = KnoxClock.now(), false
+    for i = 1, #_spouts do
+        local e = _spouts[i]
+        local mine = (e.zobj ~= nil and e.zobj == z) or (e.zobj == nil and e.zid == z:getOnlineID())
+        if mine and not e.back and not e.judged and now - e.t0 < C.SPOUT_HIT_MS - C.SPOUT_AIM_MS then
+            e.back, e.g0, any = now, (now - e.t0) / 1000, true
+        end
+    end
+    return any
+end
+
 -- 이 자리 둘레에 있는 역병생쥐 시체 수
 local function countCorpses(e)
     local cell, n = getCell(), 0
@@ -281,7 +294,8 @@ local function renderSpouts(now)
     for i = 1, #_spouts do
         local e = _spouts[i]
         local g = (now - e.t0) / 1000
-        if g < SPOUT_END_S then
+        if e.back then g = e.g0 - (now - e.back) / 1000 end
+        if g >= 0 and g < SPOUT_END_S then
             keep[#keep + 1] = e
             local sq = getCell():getGridSquare(math.floor(e.x), math.floor(e.y), e.h)
             if item and sq then
@@ -474,7 +488,7 @@ Events.OnTick.Add(function()
         if p then
             for j = 1, #_spouts do
                 local e = _spouts[j]
-                if (e.zid or e.zobj) and not (e.judged and e.judged[i]) and judgeSpout(e, p, now) then
+                if (e.zid or e.zobj) and not e.back and not (e.judged and e.judged[i]) and judgeSpout(e, p, now) then
                     e.judged = e.judged or {}
                     e.judged[i] = true
                 end

@@ -13,7 +13,7 @@
 ---   랫 스파우트 : 근접 공격. 바닐라 물기를 대체한다 (슬래머의 도어슬램과 같다). 쿨타임 없음 (12-26 사용자).
 ---            C.SPOUT_RANGE 칸 안의 플레이어에게 쓰고, 물기 상태(attack)에 들어가면 상대가 누워 있어도 물기 대신 이 동작을 한다.
 ---            발밑에서 쥐기둥이 솟아 3칸 날려 보낸다.
----            시작 0.3초에 자리를 잡고 0.78초에 그 자리에 있는 사람이 맞는다.
+---            시작 0.3초에 자리를 잡고 0.78초에 그 자리에 있는 사람이 맞는다. 그 전에 밀치기나 근접 무기로 때리면 취소된다 (12-26 사용자).
 ---   피해   : 랫스웜·랫 스파우트에 맞으면 맞은 순간부터 그 스킬이 끝날 때까지 같은 간격으로 C.BITES_* 번 쥐에게 물린다 (12-26 사용자).
 ---            한 번 무는 판정은 KE WildLifes 감염된 쥐와 같다. 컬티스트가 죽으면 그 자리에서 멈춘다.
 ---   배니시 : 순간이동. 쥐에 덮이며 땅속으로 잠기고(VanishCollapse) 바로 목적지에서 쥐탑과 함께 나타난다(VanishRise).
@@ -139,6 +139,7 @@ C.DASH_OBJECT_PCT = 55          -- 파도가 지나간 문·건축물·금속 �
 C.SPOUT_RANGE = 3               -- 이 칸 안의 플레이어에게 쓴다
 C.SPOUT_AIM_MS  = 300           -- 이때 서 있던 자리로 정해진다. 쥐가 발밑에 모이기 시작한다
 C.SPOUT_HIT_MS  = 780           -- 이때 그 자리에 있으면 맞는다
+C.SPOUT_BREAK_MS = 450          -- 솟기 전에 밀치기나 근접 무기에 맞으면 취소되고, 이만큼은 다시 쓰지 못한다 (12-26 사용자). 비틀거리는 시간과 비슷하게: 길면 바닐라 물기 동작이 보인다
 C.SPOUT_RADIUS  = 0.8           -- 맞는 반경 (칸)
 C.HIT_LEAD_MS   = 100           -- MP: 랫스웜 방향을 이만큼 먼저 정해 알린다 (다른 클라에 전해질 때까지의 지연)
 C.SPOUT_AIM_MAX = 4.5           -- 자리를 잡는 순간 표적이 이보다 멀어졌으면 이 거리에 솟는다
@@ -237,6 +238,11 @@ end
 --- 클립 이름 -> 재생 위치 변수 이름
 function C.progressVar(clip)
     return "KnoxCultist" .. tostring(clip) .. "T"
+end
+
+--- 컬티스트의 스킬을 끊는 공격인지: 플레이어의 밀치기(맨손)나 근접 무기. 총·폭발은 아니다
+function C.isMeleeHit(attacker, weapon)
+    return weapon ~= nil and not weapon:isRanged() and not weapon:isExplosive() and instanceof(attacker, "IsoPlayer")
 end
 
 function C.isCultist(zombie)
