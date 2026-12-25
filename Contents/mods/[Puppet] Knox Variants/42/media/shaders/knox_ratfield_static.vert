@@ -336,6 +336,8 @@ void main()
 {
 	float T = -TintColour.x;
 	float S = -TintColour.y;
+	bool few = S > 350.0;
+	if (few) S -= 400.0;
 	bool vn = S > 50.0;
 	bool rs = S > 150.0;
 	bool gs = S > 250.0;
@@ -465,6 +467,8 @@ void main()
 			}
 		}
 	}
+
+	if (few && mod(i, 3.0) > 0.5) hide = true;
 
 	float k = 0.5 - 0.5 * cos(TAU * gait);
 	vec3 p = (lp + ld * k) * sc;

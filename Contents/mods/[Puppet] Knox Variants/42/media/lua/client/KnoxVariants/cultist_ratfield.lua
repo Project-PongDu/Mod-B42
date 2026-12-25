@@ -6,12 +6,13 @@
 --   초록 = -S      S = 랫스웜 시작 뒤 초. 0~1.5초 회수(달려와 뛰어오름), 2.03~2.70초에 손끝에서 나와 10칸 돌진하고 끝에서 솟구쳤다 땅속으로 박힌다(4.4초까지). 아니면 1
 --                  배니시는 S 에 더하는 수로 구분한다: 100 + 콜랩스 시작 뒤 초 / 200 + 라이즈 시작 뒤 초
 --                  랫 스파우트는 300 + 시작 뒤 초. 이때 빨강 = -밀어낼 거리(모델 길이 단위), 파랑 = 미는 방향. 장판과 따로 그린다
+--                  즉발 스웜은 400 + S. 쥐 300마리 중 100마리만 보인다
 --                  라이즈부터는 T = 1000 + 라이즈 시작 뒤 초로 넘기고 그 뒤로도 계속 흘린다 (쥐탑에서 뛰어내린 각에 궤도를 맞춘다)
 --   파랑 = 방향/pi  랫스웜에서 컬티스트가 보는 방향. 모델 좌표 (x, z) = 타일 (x, -y) / 1.5
 -- 색 값은 엔진이 1 보다 큰 값만 자르므로(ImmutableColor) 음수로 넘긴다.
 --
 --   F.onPlay(z, seq, opts)  : cultist.lua M.play 가 동작 클립을 시작할 때 부른다
---        release = 쥐 풀기 / swarm = 회수 + 돌진 / recall = 회수만 하고 장판을 끈다 / swarmOnly = 코트 속 쥐를 바로 돌진시킨다
+--        release = 쥐 풀기 / swarm = 회수 + 돌진 / recall = 회수만 하고 장판을 끈다 / swarmOnly = 즉발 스웜: 코트 속 쥐 100마리를 바로 돌진시킨다
 --        vanish = 쥐가 눕는 몸을 덮고 같이 땅속으로 사라진 뒤, 목적지(opts.dest, 없으면 제자리)에서 쥐탑을 쌓았다가 흩어져 다시 장판이 된다
 --   F.setDest(z, dest)      : 배니시 목적지를 고친다 / F.has(z) : 이 클라에 장판이 깔려 있는지 (회수·돌진이 시작되면 false)
 --   F.keep(z)               : 장판이 켜져 있다는 서버 알림. 이 클라에 없으면(나중에 다가온 경우) 이미 도는 상태로 만든다
@@ -28,7 +29,7 @@ local LOG = "[KnoxVariants][RatField] "
 local ITEM_TYPE   = "Base.KnoxCultistRatField"
 local SWARM_END_S = 4.8      -- 마지막 쥐가 땅속으로 사라지는 때는 약 4.4초. 그 뒤 장판을 지운다
 local RECALL_END_S = 1.55    -- 회수만 할 때: 마지막 쥐가 1.47초에 코트 속으로 들어간 뒤 장판을 지운다 (2.03초부터는 돌진이라 그 전에 꺼야 한다)
-local SWARM_ONLY_S0 = 1.37   -- 스웜 단독(Ground 클립, 0.65초에 손이 닿음)을 셰이더 시간(손이 닿는 때 = 2.02초)에 맞추는 값
+local SWARM_ONLY_S0 = C.SNAP_SKIP_S   -- 즉발 스웜(Ground 클립, 0.65초에 손이 닿음)을 셰이더 시간(손이 닿는 때 = 2.02초)에 맞추는 값
 local SWARM_ONLY_MIN = 1.48  -- 그 전까지는 쥐가 전부 코트 속이어야 한다
 local RISE_END_S  = 4.0      -- 라이즈: 3.5초면 전부 제 궤도에 든다. 그 뒤로는 보통 장판
 local RISE_T0     = 1000     -- 라이즈로 깔린 장판의 T 시작값 (셰이더가 900 보다 크면 라이즈 장판으로 본다)
@@ -164,6 +165,7 @@ function F.onPlay(z, seq, opts)
         elseif seq == "swarmOnly" then
             f.s0 = f.s0 - SWARM_ONLY_S0 * 1000
             f.sMin = SWARM_ONLY_MIN
+            f.few = true
         end
         print(LOG .. "seq=" .. tostring(seq) .. " zid=" .. tostring(f.zid))
     elseif seq == "vanish" then
@@ -228,7 +230,8 @@ local function render()
             else
                 f.seen = now
                 -- 배니시 동안은 정해진 자리에 그린다 (다른 클라에서는 좀비 좌표가 늦게 옮겨진다)
-                if not f.fixed then f.x, f.y, f.h = z:getX(), z:getY(), z:getZ() end
+                -- 돌진이 시작된 뒤에는 컬티스트가 걸어가도 파도가 따라 밀리지 않게 자리를 고정한다
+                if not f.fixed and not (f.s0 and now - f.s0 >= C.DASH_OUT_A_S * 1000) then f.x, f.y, f.h = z:getX(), z:getY(), z:getZ() end
             end
         end
         local T = (now - f.t0) / 1000
@@ -274,7 +277,7 @@ local function render()
                     end
                 else
                     item:setColorRed(-T)
-                    item:setColorGreen(-S)
+                    item:setColorGreen(-(f.few and 400 + S or S))
                     item:setColorBlue(f.ang / math.pi)
                     Render3DItem(item, sq, f.x, f.y, f.h, 0)
                     if not f.drawn then

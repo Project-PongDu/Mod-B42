@@ -4,14 +4,14 @@
 --   scan   2초마다 좀비 목록에서 컬티스트를 찾아 기록(rec)을 만든다
 --   think  0.3초마다 컬티스트별 판단:
 --            3칸 안에 사람            -> 랫 스파우트 (장판이 없어도, 기도보다 먼저)
---            경계 + 장판 없음        -> 릴리즈
+--            경계 + 장판 없음        -> 표적이 3~10칸에 보이면 즉발 스웜, 아니면 릴리즈
 --            장판 있음 + 표적 거리    -> 배니시(가깝거나 멀 때) / 랫스웜
 --            경계 풀림 + 장판 있음    -> 리콜
 --   소유 클라가 동작을 시작하지 못하면 Rejected 로 알려 오고, 서버는 그 스킬을 되돌린다 (S.rejected)
 --   클라에 보내는 명령: Play { zid, seq, dx, dy, x2, y2, z2, dx2, dy2 } / VanishDest / Field(장판 유지 알림) / FieldOff
 --                        Spout { x, y, z, dx, dy }(쥐기둥이 솟는 자리) / Throw { pid, kind, side, dx, dy, along, lim }(맞은 플레이어를 날린다)
 -- 쥐는 클라 화면 연출이라 서버에는 없다. 돌진 명중은 셰이더와 같은 시간·속도 식으로 파도가 있는 구간을 계산해 정한다.
--- 맞은 사람은 맞은 순간부터 그 스킬이 끝날 때까지 같은 간격으로 C.BITE_COUNT 번 물린다 (startBites / stepBites / biteOnce).
+-- 맞은 사람은 맞은 순간부터 그 스킬이 끝날 때까지 같은 간격으로 C.BITES_* 번 물린다 (startBites / stepBites / biteOnce).
 if isClient() then return end
 
 require "KnoxClock"
@@ -102,7 +102,7 @@ end
 
 -- ── 컬티스트 기록 ───────────────────────────────────────────────────────────
 local function newRec(z, t)
-    local rec = { z = z, field = false, nextThink = t, busyUntil = 0, nextRelease = 0, nextSwarm = 0, nextVanish = 0, nextSpout = 0,
+    local rec = { z = z, field = false, nextThink = t, busyUntil = 0, nextRelease = 0, nextSwarm = 0, nextVanish = 0, nextSpout = 0, nextSnap = 0,
         heardUntil = 0, immuneUntil = 0, seenAt = t }
     _cult[z] = rec
     log("cultist tracked zid=" .. tostring(z:getOnlineID()) .. " at " .. tostring(math.floor(z:getX())) .. ","
@@ -148,19 +148,29 @@ local function startRecall(rec, t, why)
     log("recall start zid=" .. tostring(z:getOnlineID()) .. " why=" .. tostring(why))
 end
 
-local function startSwarm(rec, target, t, why)
+--- snap = 즉발 스웜(장판 없이 바로 쏜다)
+local function startSwarm(rec, target, t, why, snap)
     local z = rec.z
+    local seq = snap and "swarmOnly" or "swarm"
     local dx, dy = dirTo(z:getX(), z:getY(), target:getX(), target:getY())
     rec.field = false
-    rec.busyUntil = t + C.seqMs("swarm") + BUSY_PAD_MS
-    rec.nextSwarm = rec.busyUntil + C.SWARM_COOLDOWN_MS
-    rec.nextRelease = rec.busyUntil + C.RELEASE_AFTER_SWARM_MS
-    rec.dash = { t0 = t, x = z:getX(), y = z:getY(), z = math.floor(z:getZ()), dx = dx, dy = dy, hits = 0,
+    rec.busyUntil = t + C.seqMs(seq) + BUSY_PAD_MS
+    local t0 = t
+    if snap then
+        t0 = t - C.SNAP_SKIP_S * 1000   -- 회수를 건너뛴 만큼 앞당겨, 아래 돌진 판정을 랫스웜과 같은 식으로 쓴다
+        rec.nextSnap = rec.busyUntil + C.SNAP_COOLDOWN_MS
+        rec.nextRelease = rec.busyUntil + C.RELEASE_AFTER_SNAP_MS
+    else
+        rec.nextSwarm = rec.busyUntil + C.SWARM_COOLDOWN_MS
+        rec.nextRelease = rec.busyUntil + C.RELEASE_AFTER_SWARM_MS
+        rec.nextSnap = math.max(rec.nextSnap, t + C.DASH_END_S * 1000 + 500)   -- 앞 파도가 다 사라진 뒤에
+    end
+    rec.dash = { t0 = t0, kind = snap and "snap" or "swarm", bites = snap and C.BITES_SNAP or C.BITES_SWARM, x = z:getX(), y = z:getY(), z = math.floor(z:getZ()), dx = dx, dy = dy, hits = 0,
         gnawed = {}, nextGnaw = 0, broke = 0 }
     local a = argsFor(z)
-    a.seq, a.dx, a.dy = "swarm", dx, dy
+    a.seq, a.dx, a.dy = seq, dx, dy
     send("Play", a)
-    log("swarm start zid=" .. tostring(z:getOnlineID()) .. " why=" .. tostring(why)
+    log((snap and "instant swarm" or "swarm") .. " start zid=" .. tostring(z:getOnlineID()) .. " why=" .. tostring(why)
         .. string.format(" dir=%.2f,%.2f dist=%.1f", dx, dy, dist(z:getX(), z:getY(), target:getX(), target:getY()))
         .. " state=" .. stateOf(z))
 end
@@ -225,21 +235,21 @@ end
 endBites = function(b, why)
     if MP and b.n > 0 then b.p:syncVisuals() end
     log("bites end kind=" .. b.kind .. " player=" .. tostring(b.p:getUsername()) .. " why=" .. tostring(why)
-        .. " bites=" .. b.n .. "/" .. C.BITE_COUNT .. " blocked=" .. b.blocked .. " scratches=" .. b.scratches
+        .. " bites=" .. b.n .. "/" .. b.count .. " blocked=" .. b.blocked .. " scratches=" .. b.scratches
         .. string.format(" healthLoss=%.2f", b.health))
 end
 
---- 지금부터 endAt(스킬이 끝나는 시각)까지 같은 간격으로 C.BITE_COUNT 번: 첫 번은 맞은 순간, 마지막은 endAt
-local function startBites(rec, p, kind, t, endAt)
+--- 지금부터 endAt(스킬이 끝나는 시각)까지 같은 간격으로 count 번: 첫 번은 맞은 순간, 마지막은 endAt
+local function startBites(rec, p, kind, t, endAt, count)
     if p:isGodMod() then
         log("bites skipped: god mode player=" .. tostring(p:getUsername()))
         return
     end
     rec.bites = rec.bites or {}
-    local gap = math.max(endAt - t, 0) / (C.BITE_COUNT - 1)
-    rec.bites[#rec.bites + 1] = { p = p, kind = kind, t0 = t, gap = gap, n = 0, blocked = 0, scratches = 0, health = 0 }
+    local gap = math.max(endAt - t, 0) / (count - 1)
+    rec.bites[#rec.bites + 1] = { p = p, kind = kind, t0 = t, gap = gap, count = count, n = 0, blocked = 0, scratches = 0, health = 0 }
     log("bites start kind=" .. kind .. " player=" .. tostring(p:getUsername()) .. " zid=" .. tostring(rec.z:getOnlineID())
-        .. string.format(" gapMs=%.0f", gap))
+        .. string.format(" count=%d gapMs=%.0f", count, gap))
 end
 
 local function stepBites(rec, t)
@@ -255,7 +265,7 @@ local function stepBites(rec, t)
             else
                 b.n = b.n + 1
                 biteOnce(b)
-                if b.n >= C.BITE_COUNT then why = "done" end
+                if b.n >= b.count then why = "done" end
             end
         end
         if why then endBites(b, why) else keep[#keep + 1] = b end
@@ -264,8 +274,8 @@ local function stepBites(rec, t)
 end
 
 --- 플레이어를 날린다. (dx, dy) = 날아가는 방향, along = 컬티스트까지 거리(랫스웜), front = 엎드려 떨어지는지,
---- endAt = 이 스킬이 끝나는 시각 (그때까지 물린다)
-local function throwPlayer(rec, p, kind, front, dx, dy, along, t, endAt)
+--- endAt = 이 스킬이 끝나는 시각 (그때까지 bites 번 물린다)
+local function throwPlayer(rec, p, kind, front, dx, dy, along, t, endAt, bites)
     local side = front and "Front" or "Back"
     local full = THROW.reach(kind, along)
     local lim, block = THROW.limit(p:getX(), p:getY(), p:getZ(), dx, dy, full)
@@ -274,7 +284,7 @@ local function throwPlayer(rec, p, kind, front, dx, dy, along, t, endAt)
     local a = { pid = p:getOnlineID(), kind = kind, side = side, dx = dx, dy = dy, along = along, lim = lim }
     if not MP then a.pobj = p end
     send("Throw", a)
-    startBites(rec, p, kind, t, endAt)
+    startBites(rec, p, kind, t, endAt, bites)
     log("throw kind=" .. kind .. " side=" .. side .. " player=" .. tostring(p:getUsername())
         .. string.format(" along=%.1f dist=%.2f/%.2f secs=%.2f", along, lim, full, pl.total) .. " blockedBy=" .. tostring(block))
 end
@@ -336,7 +346,7 @@ local function stepSpout(rec, t)
                 local p = list:get(i)
                 if hittable(p, e.z, t) and dist(p:getX(), p:getY(), e.x, e.y) <= C.SPOUT_RADIUS then
                     hits = hits + 1
-                    throwPlayer(rec, p, "spout", ZombRand(2) == 1, e.dx, e.dy, 0, t, e.t0 + C.seqMs("strike"))
+                    throwPlayer(rec, p, "spout", ZombRand(2) == 1, e.dx, e.dy, 0, t, e.t0 + C.seqMs("strike"), C.BITES_SPOUT)
                 end
             end
         end
@@ -455,7 +465,7 @@ local function stepDash(rec, t)
     if s < C.DASH_OUT_A_S then return end
     if s > C.DASH_END_S then
         rec.dash = nil
-        log("swarm done zid=" .. tostring(rec.z:getOnlineID()) .. " hits=" .. tostring(d.hits) .. " broke=" .. tostring(d.broke))
+        log(d.kind .. " done zid=" .. tostring(rec.z:getOnlineID()) .. " hits=" .. tostring(d.hits) .. " broke=" .. tostring(d.broke))
         return
     end
     local front = math.min(dashReach(s - C.DASH_OUT_A_S), C.DASH_TILES) + 0.4
@@ -480,7 +490,7 @@ local function stepDash(rec, t)
                 local ux, uy = dirTo(d.x, d.y, p:getX(), p:getY())
                 local f = p:getForwardDirection()
                 -- 등 돌리고 있으면(가는 쪽을 보고 있으면) 엎어지고, 마주 보고 있으면 뒤로 넘어간다
-                throwPlayer(rec, p, "swept", f:getX() * ux + f:getY() * uy > 0, ux, uy, r, t, d.t0 + C.DASH_END_S * 1000)
+                throwPlayer(rec, p, "swept", f:getX() * ux + f:getY() * uy > 0, ux, uy, r, t, d.t0 + C.DASH_END_S * 1000, d.bites)
             end
         end
     end
@@ -629,6 +639,15 @@ local function think(rec, t)
         end
     end
     if not rec.field then
+        -- 즉발 스웜이 기도보다 먼저. 날아가 누워 있는 표적에는 쏘지 않는다 (맞지 않는다)
+        if tg and t >= rec.nextSnap and tg:getVehicle() == nil and sameFloor(tg, z) and not isThrown(tg, t) then
+            local d = dist(z:getX(), z:getY(), tg:getX(), tg:getY())
+            if d >= C.SWARM_MIN_DIST and d <= C.SWARM_MAX_DIST
+                and C.lineOpen(z:getX(), z:getY(), z:getZ(), tg:getX(), tg:getY(), tg:getZ()) then
+                startSwarm(rec, tg, t, "target", true)
+                return
+            end
+        end
         if t >= rec.nextRelease then startRelease(rec, t, tg and "target" or "sound") end
         return
     end
@@ -761,6 +780,10 @@ function S.rejected(z, seq)
         rec.nextSwarm = t + 1000
         rec.nextRelease = 0
         send("Field", argsFor(z))
+    elseif seq == "swarmOnly" then
+        rec.dash = nil
+        rec.nextSnap = t + 1000
+        rec.nextRelease = 0
     elseif seq == "strike" then
         rec.spout = nil
         rec.nextSpout = t + 1000
@@ -785,7 +808,7 @@ function S.test(z, what, player)
     local why = "test by " .. (player and player:getUsername() or "?")
     if what == "clear" then
         rec.field, rec.dash, rec.calmAt = false, nil, nil
-        rec.nextRelease, rec.nextSwarm, rec.nextVanish, rec.nextSpout = 0, 0, 0, 0   -- 재생 중인 동작(busyUntil)은 그대로 둔다
+        rec.nextRelease, rec.nextSwarm, rec.nextVanish, rec.nextSpout, rec.nextSnap = 0, 0, 0, 0, 0   -- 재생 중인 동작(busyUntil)은 그대로 둔다
         send("FieldOff", argsFor(z))
         log("clear, " .. why)
         return
@@ -798,6 +821,8 @@ function S.test(z, what, player)
         startRelease(rec, t, why)
     elseif what == "spout" then
         if player then startSpout(rec, player, t, why) else log("test rejected: no player") end
+    elseif what == "snap" then
+        if player then startSwarm(rec, player, t, why, true) else log("test rejected: no player") end
     elseif not rec.field then
         log("test rejected: no rat field (run release first), " .. why)
     elseif what == "recall" then

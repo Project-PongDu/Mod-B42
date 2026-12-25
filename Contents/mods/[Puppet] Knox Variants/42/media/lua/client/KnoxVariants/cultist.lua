@@ -345,7 +345,7 @@ local function onTestPlay(z, name)
     print(LOG .. "test menu clip only seq=" .. tostring(name) .. " started=" .. tostring(ok))
 end
 
--- 서버에 스킬을 걸어 달라고 한다 (조건·쿨다운 무시). what = "spout" | "release" | "swarm" | "vanish" | "recall" | "clear"
+-- 서버에 스킬을 걸어 달라고 한다 (조건·쿨다운 무시). what = "spout" | "release" | "swarm" | "snap" | "vanish" | "recall" | "clear"
 local function onTestSkill(z, what, playerObj)
     print(LOG .. "test menu skill=" .. tostring(what) .. " zid=" .. tostring(z:getOnlineID()))
     if isClient() then
@@ -374,10 +374,10 @@ local function onFillMenu(player, context, worldobjects, test)
         sub:addOption("Skill: Release (pray, rat field)" .. tail, z, onTestSkill, "release", playerObj)
         sub:addOption("Skill: Rat Spout (throws me 3 tiles)" .. tail, z, onTestSkill, "spout", playerObj)
         sub:addOption("Skill: Rat Swarm (dash toward me)" .. tail, z, onTestSkill, "swarm", playerObj)
+        sub:addOption("Skill: Instant Swarm (no rat field needed)" .. tail, z, onTestSkill, "snap", playerObj)
         sub:addOption("Skill: Vanish (teleport about 7 tiles from me)" .. tail, z, onTestSkill, "vanish", playerObj)
         sub:addOption("Skill: Recall (gather rats, back to idle)" .. tail, z, onTestSkill, "recall", playerObj)
         sub:addOption("Remove rat field, reset cooldowns" .. tail, z, onTestSkill, "clear", playerObj)
-        sub:addOption("Clip only: Swarm only (from idle)" .. tail, z, onTestPlay, "swarmOnly")
         sub:addOption("Clip only: Vanish in place" .. tail, z, onTestPlay, "vanish")
     else
         local o = sub:addOption("No cultist within " .. tostring(TEST_RANGE) .. " tiles", nil, nil)
