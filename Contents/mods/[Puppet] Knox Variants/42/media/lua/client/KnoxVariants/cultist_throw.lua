@@ -28,6 +28,11 @@ local FALLING = { bumped = true, ["bumped-bump"] = true, knockeddown = true }
 
 local _act = {}    -- [IsoPlayer] = 날아가는 중인 기록
 
+--- 날아가는 중이거나 아직 바닥에 있는지
+function T.active(p)
+    return _act[p] ~= nil
+end
+
 local function stateOf(p)
     return SLAM.normState(p:getCurrentActionContextStateName()) or ""
 end

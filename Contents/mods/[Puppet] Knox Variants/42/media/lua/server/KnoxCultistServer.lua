@@ -10,8 +10,10 @@
 --   step   체력이 C.HP_BUFFER 이하        -> 너바나 (startDeath / stepDeath, 쥐는 KnoxPlagueRatServer.lua)
 --   소유 클라가 동작을 시작하지 못하면 Rejected 로 알려 오고, 서버는 그 스킬을 되돌린다 (S.rejected)
 --   클라에 보내는 명령: Play { zid, seq, dx, dy, x2, y2, z2, dx2, dy2 } / VanishDest / Field(장판 유지 알림) / FieldOff
---                        Spout { x, y, z, dx, dy }(쥐기둥이 솟는 자리) / Throw { pid, kind, side, dx, dy, along, lim }(맞은 플레이어를 날린다)
--- 쥐는 클라 화면 연출이라 서버에는 없다. 돌진 명중은 셰이더와 같은 시간·속도 식으로 파도가 있는 구간을 계산해 정한다.
+--                        Spout { zid, x, y, z, dx, dy }(쥐기둥이 솟는 자리) / Throw { pid, kind, side, dx, dy, along, lim }(맞은 플레이어를 날린다)
+--   클라가 보내는 것: Hit { zid, kind, x, y, dx, dy, along, side }(맞았다) / Origin { zid, x, y }(돌진을 시작한 실제 자리) / Rejected / Heard
+-- 쥐는 클라 화면 연출이라 서버에는 없다. 명중은 맞는 사람의 클라가 판정하고(cultist_ratfield.lua) 서버는 확인만 한다 (S.hit).
+-- 오브젝트 피해는 셰이더와 같은 시간·속도 식으로 파도가 있는 구간을 서버가 계산한다.
 -- 맞은 사람은 맞은 순간부터 그 스킬이 끝날 때까지 같은 간격으로 C.BITES_* 번 물린다 (startBites / stepBites / biteOnce).
 if isClient() then return end
 
@@ -31,6 +33,8 @@ local LOG = "[KnoxVariants][CultistServer] "
 local function log(msg) print(LOG .. tostring(msg)) end
 
 local FIELD_BEAT_MS = 4000   -- 장판이 켜져 있다고 다시 알리는 간격 (나중에 다가온 클라용)
+local HIT_GRACE_MS  = 800    -- 스파우트가 때리는 시각을 지나 이만큼까지 클라의 명중 알림을 받는다
+local HIT_DRIFT     = 8      -- 알려 온 자리가 서버가 아는 자리와 이만큼 넘게 다르면 무시한다 (칸)
 local LOST_MS       = 3000   -- 칸을 이만큼 못 얻으면 언로드로 본다 (순간이동 직후 잠깐 칸이 비는 것은 봐준다)
 local BUSY_PAD_MS   = 250    -- 클라의 동작이 통신 지연만큼 늦게 끝나므로 다음 스킬까지 두는 여유
 local IMMUNE_PAD_MS = 700    -- 같은 이유로 서버 무적을 더 유지하는 시간
@@ -278,11 +282,11 @@ local function stepBites(rec, t)
 end
 
 --- 플레이어를 날린다. (dx, dy) = 날아가는 방향, along = 컬티스트까지 거리(랫스웜), front = 엎드려 떨어지는지,
---- endAt = 이 스킬이 끝나는 시각 (그때까지 bites 번 물린다)
-local function throwPlayer(rec, p, kind, front, dx, dy, along, t, endAt, bites)
+--- endAt = 이 스킬이 끝나는 시각 (그때까지 bites 번 물린다), (x, y) = 맞은 사람이 알려 온 자기 자리
+local function throwPlayer(rec, p, kind, front, dx, dy, along, t, endAt, bites, x, y)
     local side = front and "Front" or "Back"
     local full = THROW.reach(kind, along)
-    local lim, block = THROW.limit(p:getX(), p:getY(), p:getZ(), dx, dy, full)
+    local lim, block = THROW.limit(x, y, p:getZ(), dx, dy, full)
     local pl = THROW.plan(kind, side, along, lim)
     _thrown[p:getOnlineID()] = t + (pl.total + THROW.GETUP_S) * 1000
     local a = { pid = p:getOnlineID(), kind = kind, side = side, dx = dx, dy = dy, along = along, lim = lim }
@@ -339,32 +343,14 @@ local function stepSpout(rec, t)
         e.dx, e.dy = dirTo(z:getX(), z:getY(), p:getX(), p:getY())
         local d = math.min(dist(z:getX(), z:getY(), p:getX(), p:getY()), C.SPOUT_AIM_MAX)
         e.x, e.y, e.z = z:getX() + e.dx * d, z:getY() + e.dy * d, h
-        send("Spout", { x = e.x, y = e.y, z = h, dx = e.dx, dy = e.dy })
+        local a = argsFor(z)
+        a.x, a.y, a.z, a.dx, a.dy = e.x, e.y, h, e.dx, e.dy
+        send("Spout", a)
     end
-    if e.x and t >= e.t0 + C.SPOUT_HIT_MS then
+    if e.x and t >= e.t0 + C.SPOUT_HIT_MS + HIT_GRACE_MS then
         rec.spout = nil
-        local hits = 0
-        local list = playerList()
-        if list then
-            for i = 0, list:size() - 1 do
-                local p = list:get(i)
-                if hittable(p, e.z, t) and dist(p:getX(), p:getY(), e.x, e.y) <= C.SPOUT_RADIUS then
-                    hits = hits + 1
-                    throwPlayer(rec, p, "spout", ZombRand(2) == 1, e.dx, e.dy, 0, t, e.t0 + C.seqMs("strike"), C.BITES_SPOUT)
-                end
-            end
-        end
-        log("spout done zid=" .. tostring(z:getOnlineID()) .. string.format(" at=%.1f,%.1f", e.x, e.y) .. " hits=" .. hits)
+        log("spout done zid=" .. tostring(z:getOnlineID()) .. string.format(" at=%.1f,%.1f", e.x, e.y) .. " hits=" .. (e.hits or 0))
     end
-end
-
--- ── 랫스웜 명중 ─────────────────────────────────────────────────────────────
--- 손끝을 떠난 지 s 초 된 쥐가 컬티스트에게서 떨어진 거리 (칸). 셰이더의 돌진 식 x 1.5
-local function dashReach(s)
-    if s <= 0 then return 0 end
-    local d
-    if s < 0.35 then d = 2.25 * s + 2.55 * s * s / 0.7 else d = 1.23375 + 4.8 * (s - 0.35) end
-    return (0.24 + d) * 1.5
 end
 
 -- ── 랫스웜 오브젝트 피해 ────────────────────────────────────────────────────
@@ -472,32 +458,58 @@ local function stepDash(rec, t)
         log(d.kind .. " done zid=" .. tostring(rec.z:getOnlineID()) .. " hits=" .. tostring(d.hits) .. " broke=" .. tostring(d.broke))
         return
     end
-    local front = math.min(dashReach(s - C.DASH_OUT_A_S), C.DASH_TILES) + 0.4
-    local rear  = dashReach(s - C.DASH_OUT_B_S) - 0.4
+    local front = math.min(C.dashReach(s - C.DASH_OUT_A_S), C.DASH_TILES) + 0.4
+    local rear  = C.dashReach(s - C.DASH_OUT_B_S) - 0.4
     local spread = math.tan(math.rad(C.DASH_FAN_DEG))
     if t >= d.nextGnaw then
         d.nextGnaw = t + C.DASH_GNAW_MS
         gnawBand(rec, d, front, rear, spread)
     end
-    local list = playerList()
-    if not list then return end
-    for i = 0, list:size() - 1 do
-        local p = list:get(i)
-        if hittable(p, d.z, t) then
-            local px, py = p:getX() - d.x, p:getY() - d.y
-            local along = px * d.dx + py * d.dy
-            local side = math.abs(px * d.dy - py * d.dx)
-            if along > 0 and along >= rear and along <= C.DASH_TILES and s >= THROW.waveTime(along)
-                and side <= C.DASH_HALF_W + spread * along and C.lineOpen(d.x, d.y, d.z, p:getX(), p:getY(), p:getZ()) then
-                d.hits = d.hits + 1
-                local r = dist(d.x, d.y, p:getX(), p:getY())
-                local ux, uy = dirTo(d.x, d.y, p:getX(), p:getY())
-                local f = p:getForwardDirection()
-                -- 등 돌리고 있으면(가는 쪽을 보고 있으면) 엎어지고, 마주 보고 있으면 뒤로 넘어간다
-                throwPlayer(rec, p, "swept", f:getX() * ux + f:getY() * uy > 0, ux, uy, r, t, d.t0 + C.DASH_END_S * 1000, d.bites)
-            end
+end
+
+--- 맞은 사람의 클라가 알림 (SP 는 직접 부른다). 그 스킬이 아직 진행 중이고 스킬 한 번에 처음 맞은 것이면 날린다
+function S.hit(p, a)
+    local zid, rec = tonumber(a.zid), a.zobj and _cult[a.zobj]
+    if not rec then
+        for z, r in pairs(_cult) do
+            if z:getOnlineID() == zid then rec = r end
         end
     end
+    local kind, x, y = tostring(a.kind), tonumber(a.x), tonumber(a.y)
+    local dx, dy, along = tonumber(a.dx), tonumber(a.dy), tonumber(a.along)
+    local t = now()
+    local e = rec and ((kind == "spout" and rec.spout) or (kind == "swept" and rec.dash)) or nil
+    local why = nil
+    if not e or not e.dx then why = "skill not running"
+    elseif not (x and y and dx and dy and along) then why = "bad args"
+    elseif e.struck and e.struck[p] then why = "already hit"
+    elseif not hittable(p, e.z, t) then why = "not hittable"
+    elseif dist(x, y, p:getX(), p:getY()) > HIT_DRIFT then why = "too far from server position"
+    end
+    if why then
+        log("hit ignored: " .. why .. " kind=" .. kind .. " player=" .. tostring(p:getUsername()) .. " zid=" .. tostring(zid))
+        return
+    end
+    e.struck = e.struck or {}
+    e.struck[p] = true
+    e.hits = (e.hits or 0) + 1
+    log("hit kind=" .. kind .. " player=" .. tostring(p:getUsername()) .. string.format(" at=%.1f,%.1f serverLag=%.2f", x, y, dist(x, y, p:getX(), p:getY())))
+    local front = a.side == "Front"
+    if kind == "spout" then
+        throwPlayer(rec, p, kind, front, dx, dy, 0, t, e.t0 + C.seqMs("strike"), C.BITES_SPOUT, x, y)
+    else
+        throwPlayer(rec, p, kind, front, dx, dy, along, t, e.t0 + C.DASH_END_S * 1000, e.bites, x, y)
+    end
+end
+
+--- 소유 클라가 알림: 돌진을 시작한 컬티스트의 실제 자리
+local function setOrigin(rec, x, y)
+    local d = rec.dash
+    if not d or not x or not y then return end
+    local off = dist(d.x, d.y, x, y)
+    if off > HIT_DRIFT then return end
+    log(string.format("dash origin corrected by=%.2f zid=", off) .. tostring(rec.z:getOnlineID()))
+    d.x, d.y = x, y
 end
 
 -- ── 배니시 ──────────────────────────────────────────────────────────────────
@@ -950,6 +962,19 @@ if MP then
     Events.OnClientCommand.Add(function(module, command, player, args)
         if module ~= C.NET then return end
         local zid = tonumber(args and args["zid"])
+        if command == "Hit" then
+            if player and args then S.hit(player, args) end
+            return
+        end
+        if command == "Origin" then
+            for z, rec in pairs(_cult) do
+                if z:getOnlineID() == zid then
+                    setOrigin(rec, tonumber(args["x"]), tonumber(args["y"]))
+                    break
+                end
+            end
+            return
+        end
         if command == "Heard" then
             for z, rec in pairs(_cult) do
                 if z:getOnlineID() == zid then

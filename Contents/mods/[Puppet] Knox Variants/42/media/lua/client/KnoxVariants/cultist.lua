@@ -4,7 +4,7 @@
 --   Play       { zid, seq, dx, dy, x2, y2, z2, dx2, dy2 } : 동작 클립 재생. (dx, dy) 를 보고 선다. vanish 는 (x2, y2, z2) 로 순간이동하고 (dx2, dy2) 를 본다
 --   VanishDest { zid, x2, y2, z2, dx2, dy2 }              : 잠기기 직전에 고쳐 정한 도착 자리
 --   Field      { zid } : 이 컬티스트의 쥐 장판이 켜져 있다. 이 클라에 없으면 만든다 / FieldOff { zid } : 끈다
---   Spout      { x, y, z, dx, dy }                        : 그 자리에서 쥐기둥이 솟는다 (cultist_ratfield.lua)
+--   Spout      { zid, x, y, z, dx, dy }                   : 그 자리에서 쥐기둥이 솟는다 (cultist_ratfield.lua)
 --   Throw      { pid, kind, side, dx, dy, along, lim }    : 맞은 플레이어를 날린다 (cultist_throw.lua)
 -- 소유 클라만 하는 일: 이동 고정, 순간이동, 장판이 깔린 동안의 감각, 소리에 끌림 알리기(Heard)
 -- SP 는 서버 코드가 C.onServerCommand 를 직접 부른다.
@@ -321,7 +321,14 @@ local function onPlay(args)
         return
     end
     local seq = tostring(args.seq)
-    if M.play(z, seq, args) or not isOwner(z) then return end
+    if M.play(z, seq, args) then
+        -- 서버의 좀비 좌표는 걷는 동안 뒤처진다. 파도가 문·건축물을 깎는 자리를 화면과 맞춘다
+        if isClient() and isOwner(z) and (seq == "swarm" or seq == "swarmOnly") then
+            sendClientCommand(getPlayer(), C.NET, "Origin", { zid = z:getOnlineID(), x = z:getX(), y = z:getY() })
+        end
+        return
+    end
+    if not isOwner(z) then return end
     -- 소유 클라가 시작하지 못했다: 서버가 쿨타임·장판·무적을 되돌리게 알린다
     print(LOG .. "play failed, telling server zid=" .. tostring(z:getOnlineID()) .. " seq=" .. seq)
     if isClient() then

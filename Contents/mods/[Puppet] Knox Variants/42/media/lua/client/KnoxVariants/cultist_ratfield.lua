@@ -25,9 +25,11 @@
 require "KnoxClock"
 require "KnoxCultist"
 require "KnoxPlagueRat"
+require "KnoxCultistThrow"
 KnoxCultistRatField = KnoxCultistRatField or {}
 local F   = KnoxCultistRatField
 local C   = KnoxCultist
+local THROW = KnoxCultistThrow
 local LOG = "[KnoxVariants][RatField] "
 
 local ITEM_TYPE   = "Base.KnoxCultistRatField"
@@ -97,6 +99,8 @@ function F.swarm(k, dx, dy)
     f.s0 = KnoxClock.now()
     f.rise0 = nil
     f.ang = angleOf(dx, dy)
+    f.dx, f.dy = dx, dy
+    f.hit = {}
     print(LOG .. "swarm zid=" .. tostring(f.zid) .. string.format(" dx=%.2f dy=%.2f ang=%.2f", dx, dy, f.ang))
     return true
 end
@@ -125,7 +129,8 @@ end
 
 function F.spout(a)
     local x, y, h, dx, dy = tonumber(a.x), tonumber(a.y), tonumber(a.z), tonumber(a.dx), tonumber(a.dy)
-    _spouts[#_spouts + 1] = { x = x, y = y, h = h, t0 = KnoxClock.now(), ang = angleOf(dx, dy) }
+    _spouts[#_spouts + 1] = { x = x, y = y, h = h, t0 = KnoxClock.now(), ang = angleOf(dx, dy),
+        zid = tonumber(a.zid), zobj = a.zobj, dx = dx, dy = dy }
     print(LOG .. string.format("spout x=%.2f y=%.2f z=%d dx=%.2f dy=%.2f", x, y, h, dx, dy))
 end
 
@@ -365,6 +370,84 @@ local function render()
     end
 end
 Events.RenderOpaqueObjectsInWorld.Add(render)
+
+-- ───────── 명중 판정 (이 클라의 플레이어만) ─────────
+-- 화면에 보이는 쥐와 내 실제 위치로 정한다. 맞았으면 서버에 알리고, 서버가 확인해 Throw 를 방송한다. 시험용 장판(컬티스트 없음)은 판정하지 않는다
+
+local function report(p, kind, zid, zobj, dx, dy, along, front)
+    local a = { zid = zid, kind = kind, x = p:getX(), y = p:getY(), dx = dx, dy = dy, along = along, side = front and "Front" or "Back" }
+    print(LOG .. "hit by " .. kind .. " zid=" .. tostring(zid) .. " player=" .. tostring(p:getUsername())
+        .. string.format(" at=%.2f,%.2f along=%.2f", a.x, a.y, along))
+    if isClient() then
+        sendClientCommand(p, C.NET, "Hit", a)
+    elseif KnoxCultistServer then
+        a.zobj = zobj
+        KnoxCultistServer.hit(p, a)
+    end
+end
+
+local function canHit(p, h)
+    return C.validPlayer(p) and math.floor(p:getZ()) == math.floor(h) and p:getVehicle() == nil and not THROW.active(p)
+end
+
+local function judgeSpout(e, p, now, lead)
+    if now - e.t0 < C.SPOUT_HIT_MS - C.SPOUT_AIM_MS - lead then return false end
+    local x, y = p:getX() - e.x, p:getY() - e.y
+    local d = math.sqrt(x * x + y * y)
+    if canHit(p, e.h) then
+        if d <= C.SPOUT_RADIUS then
+            report(p, "spout", e.zid, e.zobj, e.dx, e.dy, 0, ZombRand(2) == 1)
+        elseif d <= C.SPOUT_AIM_MAX then
+            print(LOG .. string.format("spout dodged player=%s dist=%.2f", tostring(p:getUsername()), d))
+        end
+    end
+    return true
+end
+
+local function judgeDash(f, p, now, lead)
+    local s = (now - f.s0 + lead) / 1000
+    if s < C.DASH_OUT_A_S or s > C.DASH_END_S or not canHit(p, f.h) then return end
+    local px, py = p:getX() - f.x, p:getY() - f.y
+    local along = px * f.dx + py * f.dy
+    local side = math.abs(px * f.dy - py * f.dx)
+    if along <= 0 or along > C.DASH_TILES or s < THROW.waveTime(along) then return end
+    if along < C.dashReach(s - C.DASH_OUT_B_S) - 0.4 then return end
+    if side > C.DASH_HALF_W + math.tan(math.rad(C.DASH_FAN_DEG)) * along then return end
+    if not C.lineOpen(f.x, f.y, f.h, p:getX(), p:getY(), p:getZ()) then return end
+    local r = math.max(math.sqrt(px * px + py * py), 0.01)
+    local ux, uy = px / r, py / r
+    local v = p:getForwardDirection()
+    f.hit[p] = true
+    -- 등 돌리고 있으면(가는 쪽을 보고 있으면) 엎어지고, 마주 보고 있으면 뒤로 넘어간다
+    report(p, "swept", f.zid, f.z, ux, uy, r, v:getX() * ux + v:getY() * uy > 0)
+end
+
+Events.OnTick.Add(function()
+    local dashing = nil
+    for _, f in pairs(_fields) do
+        if f.z and f.s0 and not f.recall then
+            dashing = dashing or {}
+            dashing[#dashing + 1] = f
+        end
+    end
+    if not dashing and #_spouts == 0 then return end
+    local now, lead = KnoxClock.now(), isClient() and C.HIT_LEAD_MS or 0
+    for i = 0, getNumActivePlayers() - 1 do
+        local p = getSpecificPlayer(i)
+        if p then
+            for j = 1, #_spouts do
+                local e = _spouts[j]
+                if (e.zid or e.zobj) and not (e.judged and e.judged[i]) and judgeSpout(e, p, now, lead) then
+                    e.judged = e.judged or {}
+                    e.judged[i] = true
+                end
+            end
+            for j = 1, (dashing and #dashing or 0) do
+                if not dashing[j].hit[p] then judgeDash(dashing[j], p, now, lead) end
+            end
+        end
+    end
+end)
 
 -- ───────── 시험 메뉴 ─────────
 

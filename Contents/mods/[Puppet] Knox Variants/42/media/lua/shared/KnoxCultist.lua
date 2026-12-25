@@ -27,6 +27,8 @@
 ---
 --- [권위 분리]
 ---   * 스킬 발동·목적지·돌진 피해는 서버(server/KnoxCultistServer.lua, SP 에서도 돈다).
+---   * 명중 판정은 맞는 사람의 클라가 자기 화면의 쥐와 자기 위치로 하고(client/KnoxVariants/cultist_ratfield.lua), 서버가 확인한 뒤 날린다.
+---     서버가 아는 플레이어·좀비 좌표는 마지막 패킷 값이라 뛰거나 걷는 동안 2칸 넘게 뒤처진다 (12-26 녹화에서 확인).
 ---   * 동작 클립·쥐 장판·감각·좀비 좌표는 클라(client/KnoxVariants/cultist.lua). 좀비 좌표와 표적은 소유 클라가 정한다.
 ---   * SP 는 sendServerCommand 가 안 되므로 서버가 C.onServerCommand 를 직접 부르고, 클라는 KnoxCultistServer 를 직접 부른다.
 ---
@@ -134,6 +136,7 @@ C.SPOUT_COOLDOWN_MS = 10000     -- 동작이 끝난 뒤부터 (12-26 사용자: 
 C.SPOUT_AIM_MS  = 300           -- 이때 서 있던 자리로 정해진다. 쥐가 발밑에 모이기 시작한다
 C.SPOUT_HIT_MS  = 780           -- 이때 그 자리에 있으면 맞는다
 C.SPOUT_RADIUS  = 0.8           -- 맞는 반경 (칸)
+C.HIT_LEAD_MS   = 100           -- MP: 맞는 사람의 클라가 이만큼 먼저 판정해 알린다 (서버를 거쳐 날아가기 시작할 때까지의 지연)
 C.SPOUT_AIM_MAX = 4.5           -- 자리를 잡는 순간 표적이 이보다 멀어졌으면 이 거리에 솟는다
 
 -- ── 쥐에게 물리기 (2026-12-26 사용자 확정) ─────────────────────────────────
@@ -173,6 +176,14 @@ end
 --- 컬티스트가 노릴 수 있는 플레이어인지
 function C.validPlayer(p)
     return p ~= nil and not p:isDead() and not p:isInvisible() and not p:isZombiesDontAttack()
+end
+
+--- 손끝을 떠난 지 s 초 된 돌진 쥐가 컬티스트에게서 떨어진 거리 (칸). 셰이더의 돌진 식 x 1.5
+function C.dashReach(s)
+    if s <= 0 then return 0 end
+    local d
+    if s < 0.35 then d = 2.25 * s + 2.55 * s * s / 0.7 else d = 1.23375 + 4.8 * (s - 0.35) end
+    return (0.24 + d) * 1.5
 end
 
 --- 두 칸 사이 시선이 트였는지 (창문·열린 문은 통과, 벽·닫힌 문은 막힘)
