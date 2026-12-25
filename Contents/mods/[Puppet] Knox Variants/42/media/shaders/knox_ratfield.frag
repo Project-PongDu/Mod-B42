@@ -1,6 +1,5 @@
 #version 110
 
-// 컬티스트 쥐 장판. TintColour 는 버텍스 셰이더가 시간·방향 값으로 쓰므로 여기서는 색에 곱하지 않는다.
 varying vec3 vertColour;
 varying vec3 vertNormal;
 varying vec2 texCoords;

@@ -5,7 +5,8 @@
 ---            기도 반복 2초 동안 쥐가 코트를 타고 내려오고(뼈 모형), 바닥에 닿는 시각에 서버가 진짜 쥐를 소환한다.
 ---   랫스웜 : 1페이즈 리트리브(Retrieve 1.5초) = 풀린 쥐가 달려와 뛰어올라 회수된다.
 ---            2페이즈 스웜(Swarm 2.0초)       = 땅을 짚으면 쥐가 오른팔을 타고 내려와(뼈 모형) 손끝에서 한 방향으로 돌진한다.
----   버로우 : 아직 없다.
+---   배니시 : 이동 스킬. 1페이즈 콜랩스(VanishCollapse 3.05초) = 쥐에 덮이며 뒤로 누워 땅속으로 잠긴다.
+---            2페이즈 라이즈(VanishRise 3.8초) = 쥐탑이 쌓였다 흩어지며 그 자리에 나타난다. 지금은 클립과 화면 연출만 있고 이동 로직은 없다.
 ---
 --- [권위 분리]
 ---   * 스킬 발동·쥐 소환·쥐 AI·물기 피해는 서버(server/KnoxCultistServer.lua, SP 에서도 돈다).
@@ -28,6 +29,9 @@
 ---                      0.53~1.17초에 쥐 뼈 모형이 오른팔을 타고 손끝으로 내려간다(5번 x 2마리)
 ---   RetrieveEnd 0.95초 : Retrieve 끝 자세 -> 팔을 내리고 아이들 (Retrieve 앞부분을 거꾸로)
 ---   Ground    2.13초 : 스웜 단독. 아이들 -> 0.65초에 땅을 짚음 -> 1.33초까지 유지 -> 일어나 아이들. 0.67~1.30초에 쥐 뼈 모형이 팔을 탄다
+---   VanishCollapse 3.05초 : 아이들 -> 뒤로 젖히며 발목을 축으로 등속으로 눕고(2.4초에 90도) 2.05초부터 바닥 아래로 잠긴다
+---   VanishRise     3.80초 : 바닥 아래에서 뒤로 젖힌 자세로 0.95~1.75초에 올라옴(쥐탑에 가려짐) -> 2.85초까지 유지 -> 3.75초에 아이들
+---                      두 클립의 시간·자세 값은 셰이더 knox_ratfield_static.vert 에도 들어 있다. 클립을 바꾸면 셰이더도 같이 맞출 것
 ---
 --- [쥐 뼈 모형] 숨김 의류 KnoxVariants.KnoxCultistRats (models_X/Skinned/Clothes/Knox_CultistRats.x).
 ---   쥐 6마리를 1/1000 크기로 만들어 빈 뼈 Bip01_Prop1·Bip01_Prop2·Bip01_BackPack 에 앞뒤로 2마리씩 실었다.
@@ -42,7 +46,7 @@ local C = KnoxCultist
 C.NET  = "KnoxCultist"
 C.KIND = "cultist"
 
-C.VAR_ANIM     = "KnoxCultistAnim"   -- 노드 조건 (STRING): "" | PrayStart | PrayLoop | PrayEnd | Retrieve | RetrieveEnd | Swarm | Ground
+C.VAR_ANIM     = "KnoxCultistAnim"   -- 노드 조건 (STRING): "" | PrayStart | PrayLoop | PrayEnd | Retrieve | RetrieveEnd | Swarm | Ground | VanishCollapse | VanishRise
 C.VAR_RAT_DASH = "KnoxRatDash"       -- 쥐 빠른 달리기 노드 조건 (BOOL)
 
 C.RAT_TYPE   = "knoxcultistrat"
@@ -58,6 +62,8 @@ C.CLIP_MS = {
     RetrieveEnd = 950,
     Swarm     = 2000,
     Ground    = 2133,
+    VanishCollapse = 3050,
+    VanishRise     = 3800,
 }
 
 -- 재생 순서
@@ -66,6 +72,9 @@ C.SEQ = {
     swarm   = { "Retrieve", "Swarm" },          -- 랫스웜 전체: 회수하고 바로 돌진
     recall  = { "Retrieve", "RetrieveEnd" },    -- 리트리브만: 쥐를 회수하고 대기로 돌아온다 (경계 해제)
     swarmOnly = { "Ground" },                  -- 스웜만: 대기 자세에서 바로 땅을 짚어 쥐를 돌진시킨다
+    collapse = { "VanishCollapse" },            -- 배니시 1페이즈: 땅속으로 잠긴다 (끝나면 몸이 바닥 아래에 있다)
+    rise     = { "VanishRise" },                -- 배니시 2페이즈: 쥐탑에서 나타난다
+    vanish   = { "VanishCollapse", "VanishRise" }, -- 제자리에서 둘을 이어 재생 (시험용)
 }
 
 -- 제자리에 고정하고 동작을 틀 수 있는 애니메이션 상태 (밴시 포효와 같다)

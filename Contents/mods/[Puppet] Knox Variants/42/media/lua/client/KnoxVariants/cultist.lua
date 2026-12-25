@@ -72,10 +72,16 @@ function M.play(z, name, opts)
     end
     _seq[k] = { z = z, name = name, list = list, i = 1, t0 = getTimestampMs(), held = false,
         dx = opts and tonumber(opts.dx), dy = opts and tonumber(opts.dy) }
+    local e = _seq[k]
+    if (name == "collapse" or name == "rise" or name == "vanish") and not (e.dx and e.dy) then
+        -- 배니시: 쥐가 몸 모양에 맞춰 붙으므로 재생하는 동안 보는 방향이 바뀌면 안 된다
+        local v = z:getForwardDirection()
+        e.dx, e.dy = v:getX(), v:getY()
+    end
     z:setVariable(C.progressVar(list[1]), 0)
     z:setVariable(C.VAR_ANIM, list[1])
     -- 바닥을 달리는 쥐 장판 (화면 연출, cultist_ratfield.lua)
-    if KnoxCultistRatField then KnoxCultistRatField.onPlay(z, name, opts) end
+    if KnoxCultistRatField then KnoxCultistRatField.onPlay(z, name, { dx = e.dx, dy = e.dy }) end
     print(LOG .. "play start zid=" .. tostring(z:getOnlineID()) .. " seq=" .. tostring(name)
         .. " clip=" .. tostring(list[1]) .. " state=" .. tostring(st) .. " owner=" .. tostring(isOwner(z))
         .. " female=" .. tostring(z:isFemale()) .. " outfit=" .. tostring(z:getOutfitName()))
@@ -373,6 +379,9 @@ local function onFillMenu(player, context, worldobjects, test)
         sub:addOption("Clip only: Rat Swarm (retrieve + swarm)" .. tail, z, onTestPlay, "swarm")
         sub:addOption("Clip only: Retrieve only (recall rats, back to idle)" .. tail, z, onTestPlay, "recall")
         sub:addOption("Clip only: Swarm only (from idle)" .. tail, z, onTestPlay, "swarmOnly")
+        sub:addOption("Clip only: Vanish (collapse + rise in place)" .. tail, z, onTestPlay, "vanish")
+        sub:addOption("Clip only: Vanish 1 collapse" .. tail, z, onTestPlay, "collapse")
+        sub:addOption("Clip only: Vanish 2 rise" .. tail, z, onTestPlay, "rise")
     else
         local o = sub:addOption("No cultist within " .. tostring(TEST_RANGE) .. " tiles", nil, nil)
         o.notAvailable = true

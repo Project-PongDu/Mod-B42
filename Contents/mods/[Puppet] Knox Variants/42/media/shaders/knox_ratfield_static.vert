@@ -1,5 +1,11 @@
 #version 330
 
+// Knox cultist rat field: one static mesh holding 300 rats, animated entirely here.
+// TintColour = (-T, -S, facing/pi). Meaning of T and S: see lua/client/KnoxVariants/cultist_ratfield.lua
+// vertex = rat pose A, normal = pose B - pose A, floor(uv.x) = rat index. 1 unit = 1.5 tiles.
+// Clip timings/poses of VanishCollapse and VanishRise are baked into bodyLine/bodySpot/towerCut/armSpot. Keep them in sync.
+// Comments are ASCII on purpose (some GL drivers choke on UTF-8). Commented source is kept with the clip viewer.
+
 layout (location = 0) in vec4 vertex;
 layout (location = 1) in vec4 normal;
 layout (location = 2) in vec2 uv;
@@ -15,21 +21,30 @@ uniform float HighResDepthMultiplier = 0.0;
 uniform float FinalScale = 1.0;
 uniform vec3 TintColour;
 
-// ---- 컬티스트 쥐 장판: 쥐 200마리가 든 정적 메시 하나를 이 셰이더가 움직인다 ----
-// 정점 자료: vertex = 쥐 기준 달리기 자세 A(크기 반영), normal = 자세 B - 자세 A, uv.x 정수부 = 쥐 번호(0~199)
-// TintColour = (-T, -S, 방향/pi).  T = 기도 반복(PrayLoop) 시작 뒤 초(릴리즈 → 장판), S = 랫스웜 시작 뒤 초(1 이면 랫스웜 아님)
-// 길이 단위 1 = 1.5타일. 모델 좌표 (x, z) = 타일 (x, -y) / 1.5. 컬티스트 클립은 -z 를 보고, 오른손은 -x 쪽이다
-const float RN = 200.0;
+const float RN = 300.0;
 const float TAU = 6.2831853;
-const float SPD = 1.95;      // 달리기 속도(쥐 크기 1 기준)
-const float RUNV = 2.625;    // 리트리브 도움닫기 속도
-const float FAR = 6.42;      // 돌진 거리: 손끝에서 6.42 = 컬티스트에서 10타일
-const float FAN = 0.1489;    // 돌진 퍼짐 반각 8.53도: 10타일 끝에서 폭 3타일
-const vec2 HAND = vec2(0.22, 0.078);   // 땅을 짚은 손끝: 앞, 오른쪽
+const float SPD = 1.95;
+const float RUNV = 2.625;
+const float FAR = 6.42;
+const float FAN = 0.1489;
+const vec2 HAND = vec2(0.22, 0.078);
 
 float hsh(float i, float k) { float p = fract((i + 1.0) * 0.1031 + k * 0.7373); p *= p + 33.33; p *= p + p; return fract(p); }
 
-// 릴리즈 뒤 ta 초의 자리(xz)와 진행 방향
+bool riseKey(float i, out float hT, out float ph, out float lv, out float lt, out float Rl, out float J) {
+	bool arm = mod(i, 6.0) == 1.0;
+	float k = mod((i - floor((i + 4.0) / 6.0)) * 73.0, 250.0);
+	float j = (k + 0.5) / 250.0;
+	hT = 0.02 + 0.89 * j;
+	ph = mod(k * 2.3999632, TAU);
+	if (arm) { j = 0.42; hT = 0.47; ph = TAU * hsh(i, 6.0); }
+	lv = 1.95 + 0.38 * (1.0 - j) + 0.10 * hsh(i, 26.0);
+	lt = 0.24 + 0.20 * hT;
+	float rho = sqrt(0.2025 + (9.9225 - 0.2025) * (i + hsh(i, 2.0)) / RN);
+	Rl = min(0.42 + 0.35 * hsh(i, 27.0), max(rho * 0.8, 0.36));
+	J = lv + lt + clamp((rho - Rl) / 3.3, 0.22, 1.2);
+	return arm;
+}
 void fieldPos(float i, float ta, out vec2 pos, out vec2 dir) {
 	float s = 0.7 + 0.3 * hsh(i, 1.0);
 	float rho = sqrt(0.2025 + (9.9225 - 0.2025) * (i + hsh(i, 2.0)) / RN);
@@ -38,15 +53,21 @@ void fieldPos(float i, float ta, out vec2 pos, out vec2 dir) {
 	float r0 = 0.07 + 0.22 * hsh(i, 7.0);
 	float da = 0.5 + 0.6 * hsh(i, 8.0) + 0.35 * rho;
 	float tq = min(length(vec2(rho - r0, (r0 + rho) * 0.5 * da)) / v, 2.6);
-	if (ta < tq) {            // 바닥에 닿은 자리에서 나선으로 제 궤도까지
+	if (ta < tq) {
 		float u = ta / tq;
 		float rr = r0 + (rho - r0) * u;
 		float an = a0 + da * u;
 		vec2 e = vec2(cos(an), sin(an));
 		pos = rr * e;
 		dir = normalize((rho - r0) * e + rr * da * vec2(-e.y, e.x));
-	} else {                  // 앤트밀: 전부 같은 방향으로 컬티스트 둘레를 돈다
+	} else {
 		float th = a0 + da + (v / rho) * (ta - tq);
+		if (ta > 900.0) {
+			float hT; float ph; float lv; float lt; float Rl; float J;
+			riseKey(i, hT, ph, lv, lt, Rl, J);
+			float te = 0.255 + 1.7 * mod(i * 73.0, RN) / (RN - 1.0);
+			th = ph + 0.35 + (v / rho) * (ta + te - 1000.0 - J);
+		}
 		float amp = (0.02 + 0.05 * hsh(i, 3.0)) * clamp(ta - tq, 0.0, 1.0);
 		float rr = rho + amp * sin((2.0 + floor(3.0 * hsh(i, 4.0))) * th + TAU * hsh(i, 5.0));
 		vec2 e = vec2(cos(th), sin(th));
@@ -55,32 +76,216 @@ void fieldPos(float i, float ta, out vec2 pos, out vec2 dir) {
 	}
 }
 
+vec4 bodyLine(float q, float w) {
+	vec4 a = vec4(0.08, 0.02, 0.15, 0.16);
+	vec4 b = vec4(0.30, mix(0.04, 0.00, w), 0.12, 0.11);
+	vec4 c = vec4(0.48, mix(0.04, 0.01, w), 0.12, 0.10);
+	vec4 d = vec4(mix(0.66, 0.64, w), mix(-0.04, 0.10, w), 0.14, 0.11);
+	vec4 e = vec4(mix(0.80, 0.74, w), mix(-0.10, 0.20, w), 0.10, 0.12);
+	if (q < 0.33) return mix(a, b, q / 0.33);
+	if (q < 0.60) return mix(b, c, (q - 0.33) / 0.27);
+	if (q < 0.82) return mix(c, d, (q - 0.60) / 0.22);
+	return mix(d, e, (q - 0.82) / 0.18);
+}
+vec3 leanDir(vec3 v, float th) { return vec3(v.x, v.y * cos(th) - v.z * sin(th), v.y * sin(th) + v.z * cos(th)); }
+void bodySpot(float i, float t, float move, out vec3 P, out vec3 N, out vec3 T) {
+	float x = clamp(t / 2.4, 0.0, 1.0);
+	float th = 1.5707963 / 0.94 * (x < 0.06 ? x * x / 0.12 : (x < 0.94 ? x - 0.03 : 0.94 - (1.0 - x) * (1.0 - x) / 0.12));
+	float w = smoothstep(0.0, 1.05, t);
+	float sk = clamp(t - 2.05, 0.0, 1.0);
+	float phi = 1.5707963 + (hsh(i, 21.0) * 2.0 - 1.0) * 2.1 + 0.35 * sin(move * 9.0 + TAU * hsh(i, 22.0));
+	float lay = 0.005 + 0.05 * hsh(i, 23.0) * i / RN;
+	if (mod(i, 7.0) == 3.0) {
+		float sd = hsh(i, 24.0) < 0.5 ? -1.0 : 1.0;
+		vec4 c = bodyLine(0.86, w);
+		N = vec3(0.0, cos(phi), -sin(phi));
+		P = vec3(sd * (0.16 + 0.28 * clamp(hsh(i, 20.0) + move, 0.0, 1.0)), c.x + 0.01, c.y) + N * (0.035 + lay);
+		T = vec3(sd, 0.0, 0.0);
+	} else {
+		float q = clamp(0.04 + 0.94 * hsh(i, 20.0) + move, 0.0, 1.0);
+		vec4 c = bodyLine(q, w);
+		vec4 c0 = bodyLine(max(q - 0.06, 0.0), w);
+		vec4 c1 = bodyLine(min(q + 0.06, 1.0), w);
+		vec2 g = normalize(c1.xy - c0.xy);
+		T = vec3(0.0, g.x, g.y);
+		vec3 fr = vec3(0.0, g.y, -g.x);
+		P = vec3(0.0, c.x, c.y) + vec3(1.0, 0.0, 0.0) * cos(phi) * (c.z + lay) + fr * sin(phi) * (c.w + lay);
+		N = normalize(vec3(1.0, 0.0, 0.0) * cos(phi) / c.z + fr * sin(phi) / c.w);
+	}
+	vec3 pv = vec3(0.0, 0.07, 0.03);
+	P = leanDir(P - pv, th) + pv;
+	P.y -= 0.30 * sk * sk * (1.6 - 0.6 * sk) + 0.18 * sk * sk;
+	N = leanDir(N, th);
+	T = leanDir(T, th);
+}
+
+vec3 towerCut(float h) {
+	vec3 a = vec3(0.07, 0.205, 0.195);
+	vec3 b = vec3(0.11, 0.150, 0.160);
+	vec3 c = vec3(-0.01, 0.225, 0.205);
+	vec3 d = vec3(-0.08, 0.215, 0.200);
+	vec3 e = vec3(-0.08, 0.170, 0.150);
+	if (h < 0.32) return mix(a, b, smoothstep(0.08, 0.32, h));
+	if (h < 0.46) return mix(b, c, smoothstep(0.32, 0.46, h));
+	if (h < 0.58) return mix(c, d, smoothstep(0.46, 0.58, h));
+	return mix(d, e, smoothstep(0.58, 0.74, h));
+}
+void towerSpot(float i, float t, float h, float phi, vec2 F, out vec2 pos, out float y, out vec3 N) {
+	vec3 k = towerCut(min(h + 1.05 * (1.0 - smoothstep(0.95, 1.75, t)), 0.74));
+	float tp = 0.93 * clamp((t - 0.45) / 1.20, 0.18, 1.0);
+	float cap = clamp((h - tp + mix(0.30, 0.20, tp)) / mix(0.32, 0.22, tp), 0.0, 1.0);
+	float m = sqrt(1.0 - 0.94 * cap * cap);
+	float lay = 0.045 * hsh(i, 23.0) * (1.0 - 0.6 * cap);
+	vec2 e = vec2(cos(phi), sin(phi));
+	vec2 R = vec2(F.y, -F.x);
+	float ef = dot(e, F); float er = dot(e, R);
+	pos = F * (k.x + ef * (k.y * m + lay)) + R * er * (k.z * m + lay);
+	y = h;
+	vec2 n = normalize(F * ef / k.y + R * er / k.z);
+	N = normalize(vec3(n.x, 0.35 * smoothstep(0.35, 0.0, h) + 2.2 * cap * cap, n.y));
+}
+void armSpot(float i, float t, float q, float psi, vec2 F, out vec2 pos, out float y, out vec3 N, out vec3 T) {
+	bool lf = mod(i, 12.0) < 6.0;
+	vec3 a = lf ? vec3(0.20, 0.549, 0.148) : vec3(-0.158, 0.545, 0.153);
+	vec3 b = lf ? vec3(0.30, 0.466, 0.194) : vec3(-0.245, 0.452, 0.204);
+	vec3 c = lf ? vec3(0.41, 0.470, 0.245) : vec3(-0.350, 0.448, 0.265);
+	vec3 p = q < 0.5 ? mix(a, b, q * 2.0) : mix(b, c, q * 2.0 - 1.0);
+	vec3 d = normalize(c - a);
+	vec3 u = normalize(vec3(0.0, 1.0, 0.0) - d * d.y);
+	vec3 w = cross(d, u);
+	vec3 n = u * cos(psi) + w * sin(psi);
+	p += n * (mix(0.060, 0.030, q) + 0.030 * hsh(i, 23.0));
+	float s = smoothstep(0.95, 1.75, t);
+	y = max(p.y - 1.05 * (1.0 - s), 0.02);
+	vec2 R = vec2(F.y, -F.x);
+	pos = -R * p.x - F * p.z;
+	vec2 n2 = -R * n.x - F * n.z; N = normalize(vec3(n2.x, n.y, n2.y));
+	vec2 d2 = -R * d.x - F * d.z; T = vec3(d2.x, d.y, d2.y);
+}
+void rise(float i, float t, float ta, vec2 F, out vec2 pos, out float y, out vec2 dir, out vec3 up3, out vec3 fw3, out float gait, out float sc, out float wd, out bool hide) {
+	sc = 1.0; wd = 1.0; up3 = vec3(0.0, 1.0, 0.0); fw3 = vec3(0.0); y = 0.0; hide = false;
+	float hT; float phL; float lv; float lt; float Rl; float J;
+	bool arm = riseKey(i, hT, phL, lv, lt, Rl, J);
+	float an = floor(i / 12.0);
+	float aq = (mod(an * 7.0, 25.0) + 0.5) / 25.0; float aps = TAU * fract(an * 0.618034);
+	vec3 aN = vec3(0.0); vec3 aT = vec3(0.0);
+	float at = arm ? 1.30 + 0.12 * hsh(i, 29.0) : 0.60 + 1.18 * (hT - 0.02) + 0.06 * (hsh(i, 29.0) - 0.7);
+	float cl = arm ? 0.0 : hT / 1.7;
+	float tc = at - cl;
+	float te = tc - 0.42;
+	fieldPos(i, ta, pos, dir);
+	gait = t * 3.75 + hsh(i, 10.0);
+	if (t >= J) return;
+	vec2 A; vec2 tg;
+	fieldPos(i, ta + (J - t), A, tg);
+	if (t < te) { hide = true; return; }
+	if (t < tc) {
+		float q = (t - te) / 0.42;
+		float p1 = phL + 0.7 * (tc - lv) - 1.3 * cl;
+		vec2 b; float by; vec3 bN;
+		if (arm) armSpot(i, tc, aq, aps, F, b, by, bN, aT); else towerSpot(i, tc, 0.02, p1, F, b, by, bN);
+		float p0 = p1 - 0.7;
+		vec2 a = vec2(cos(p0), sin(p0)) * (0.50 + 0.75 * hsh(i, 28.0));
+		vec2 m = mix(a, b, 0.55) * 1.05;
+		float u = 0.35 * q + 0.65 * q * q;
+		pos = (1.0 - u) * (1.0 - u) * a + 2.0 * u * (1.0 - u) * m + u * u * b;
+		dir = normalize(2.0 * (1.0 - u) * (m - a) + 2.0 * u * (b - m) + vec2(0.0001, 0.0));
+		y = mix(-0.14, 0.0, smoothstep(0.0, 0.35, q)) + 0.02 * smoothstep(0.8, 1.0, q);
+		up3 = normalize(vec3(-dir.x, 1.0 / max(0.01, 1.2 * (1.0 - smoothstep(0.0, 0.4, q))), -dir.y));
+		fw3 = normalize(vec3(dir.x, 1.2 * (1.0 - smoothstep(0.0, 0.4, q)), dir.y));
+		return;
+	}
+	float tt = min(t, lv);
+	float age = max(tt - at, 0.0);
+	float phi = phL + 0.7 * (tt - lv) + 1.3 * min(0.0, tt - at);
+	float h = tt < at ? 0.02 + (tt - tc) * 1.7 * (hT - 0.02) / hT : hT + 0.018 * sin(age * 5.0 + TAU * hsh(i, 22.0)) * min(1.0, age * 3.0);
+	vec3 N;
+	phi += 0.05 * sin(age * 3.5 + TAU * hsh(i, 30.0)) * min(1.0, age * 2.0);
+	float fat = smoothstep(0.0, 0.25, t - tc) * (1.0 - smoothstep(0.0, lt, t - lv));
+	sc = 1.0 + 0.42 * fat; wd = 1.0 + 0.62 * fat;
+	towerSpot(i, tt, max(h, 0.02), phi, F, pos, y, N);
+	if (arm) armSpot(i, tt, clamp(aq + 0.05 * sin(age * 4.0 + i), 0.0, 1.0), aps + 0.25 * sin(age * 3.0 + i * 2.0), F, pos, y, N, aT);
+	vec3 side = vec3(-sin(phi), 0.0, cos(phi));
+	vec3 rise3 = normalize(cross(side, N)); if (dot(rise3, vec3(0.0, 1.0, 0.0)) - 0.3 * dot(rise3, vec3(N.x, 0.0, N.z)) < 0.0) rise3 = -rise3;
+	float ps = 0.25 + ((hsh(i, 25.0) - 0.5) * 1.3 + 0.22 * sin(age * 8.0 + i)) * min(1.0, age * 3.0);
+	vec3 wf = rise3 * cos(ps) + side * sin(ps);
+	if (arm) wf = normalize(aT * (hsh(i, 24.0) < 0.5 ? -1.0 : 1.0) + cross(N, aT) * ((hsh(i, 25.0) - 0.5) * 1.4 + 0.3 * sin(age * 8.0 + i)));
+	vec2 e = vec2(cos(phi), sin(phi));
+	if (t < lv) {
+		float m = arm || tt < at ? smoothstep(0.0, 0.10, t - tc) : 1.0;
+		up3 = normalize(mix(vec3(0.0, 1.0, 0.0), N, m));
+		fw3 = mix(vec3(-e.x, 0.2, -e.y), wf, m);
+		gait = t * 4.5 + hsh(i, 10.0);
+		return;
+	}
+	vec2 L = e * Rl;
+	if (t < lv + lt) {
+		float q = (t - lv) / lt;
+		pos = mix(pos, L, q);
+		y = y * (1.0 - q * q) + 0.30 * q * (1.0 - q);
+		dir = e;
+		float m = smoothstep(0.0, 0.55, q);
+		up3 = normalize(mix(N, vec3(0.0, 1.0, 0.0), m));
+		fw3 = mix(wf, vec3(e.x, -0.4 * (1.0 - q), e.y), m);
+		gait = 0.0;
+		return;
+	}
+	float q = (t - lv - lt) / (J - lv - lt);
+	vec2 B = A - tg * min(0.45 * distance(L, A), 0.6);
+	pos = (1.0 - q) * (1.0 - q) * L + 2.0 * q * (1.0 - q) * B + q * q * A;
+	y = 0.0;
+	dir = normalize(2.0 * (1.0 - q) * (B - L) + 2.0 * q * (A - B) + vec2(0.0001, 0.0));
+	gait = q * distance(L, A) * 1.92 + hsh(i, 10.0);
+}
+
+float waveY(float i, float D, float s, float e) {
+	float H = 0.13 + 0.30 * exp(-pow((s - 0.30) / 0.24, 2.0));
+	H *= smoothstep(0.05, 1.3, D) * (1.0 - 0.75 * e * e);
+	float y = H * (0.5 - 0.5 * cos(TAU * (D / 1.7 + hsh(i, 31.0))));
+	float c = D / 1.25 + hsh(i, 32.0);
+	float n = floor(c);
+	if (n >= 1.0 && hsh(i + 17.0 * n, 33.0) < 0.08) {
+		float a = 0.35 * hsh(i + 17.0 * n, 34.0);
+		float q = clamp((c - n - a) / 0.65, 0.0, 1.0);
+		y += (0.12 + 0.16 * hsh(i + 17.0 * n, 35.0)) * 4.0 * q * (1.0 - q);
+	}
+	return y;
+}
+
 void main()
 {
 	float T = -TintColour.x;
 	float S = -TintColour.y;
+	bool vn = S > 50.0;
+	bool rs = S > 150.0;
+	if (vn) S -= rs ? 200.0 : 100.0;
 	float fa = TintColour.z * 3.14159265;
-	vec2 F = vec2(cos(fa), sin(fa));     // 컬티스트가 보는 방향
-	vec2 R = vec2(F.y, -F.x);               // 오른쪽
+	vec2 F = vec2(cos(fa), sin(fa));
+	vec2 R = vec2(F.y, -F.x);
 
 	float i = floor(uv.x + 0.0001);
 	vec3 lp = vertex.xyz;
 	vec3 ld = normal.xyz;
 
-	float te = 0.255 + 1.7 * mod(i * 73.0, RN) / (RN - 1.0);   // 한 마리씩 같은 간격으로 풀린다
+	float te = 0.255 + 1.7 * mod(i * 73.0, RN) / (RN - 1.0);
 	float ta = T - te;
 	vec2 pos = vec2(0.0);
 	vec2 dir = vec2(1.0, 0.0);
 	float y = 0.0;
 	float sc = 1.0;
+	float wd = 1.0;
 	float gait = T * 3.75 + hsh(i, 10.0);
 	bool hide = ta < 0.0;
+	vec3 up3 = vec3(0.0, 1.0, 0.0);
+	vec3 fw3 = vec3(0.0);
 
 	if (!hide) {
 		fieldPos(i, ta, pos, dir);
-		if (S >= 0.0) {
+		if (rs) {
+			rise(i, S, ta, F, pos, y, dir, up3, fw3, gait, sc, wd, hide);
+		} else if (S >= 0.0) {
 			float rho = length(pos);
-			float hit = 0.5 + 0.97 * i / (RN - 1.0);            // 가까운 쥐부터 차례로 회수
+			float hit = 0.5 + (vn ? 2.45 * sqrt(i / (RN - 1.0)) : 0.97 * i / (RN - 1.0));
 			float off = hit - 0.30;
 			float lr = 0.40 + 0.13 * mod(i * 7.0, 5.0) / 4.0;
 			float st = off - clamp((rho - lr) / RUNV, 0.18, off);
@@ -91,39 +296,88 @@ void main()
 				float r = max(length(A), 0.001);
 				vec2 ux = A / r;
 				vec2 C = ux * min(lr, max(r * 0.85, 0.25));
-				if (S < off) {                 // 도움닫기: 몸을 틀며 점점 빨라진다
+				float top = 0.36 + 0.33 * fract(i * 0.618);
+				vec2 land = ux * 0.035;
+				vec3 bN = vec3(0.0); vec3 bF = vec3(0.0); float sg = 1.0;
+				if (vn) {
+					vec3 bP; vec3 bT;
+					bodySpot(i, hit, 0.0, bP, bN, bT);
+					land = R * bP.x - F * bP.z;
+					top = bP.y;
+					C += land * 0.8;
+					vec2 t2 = R * bT.x - F * bT.z;
+					sg = dot(t2, land - C) + bT.y * 0.3 < 0.0 ? -1.0 : 1.0;
+					bF = bT * sg;
+				}
+				if (S < off) {
 					float q = (S - st) / (off - st);
 					float u = 0.45 * q + 0.55 * q * q;
 					vec2 B = A + tg * min(r * 0.25, 0.22);
 					pos = (1.0 - u) * (1.0 - u) * A + 2.0 * u * (1.0 - u) * B + u * u * C;
 					dir = normalize(2.0 * (1.0 - u) * (B - A) + 2.0 * u * (C - B) + vec2(0.0001, 0.0));
 					gait = u * distance(A, C) * 1.92 + hsh(i, 10.0);
-				} else if (S < hit) {          // 도약: 포물선으로 코트 속까지
+				} else if (S < hit) {
 					float q = (S - off) / 0.30;
-					float top = 0.36 + 0.33 * fract(i * 0.618);
 					float arc = 0.10 + 0.05 * mod(i * 3.0, 4.0) / 3.0;
-					pos = mix(C, ux * 0.035, q);
+					pos = mix(C, land, q);
 					y = top * q + 4.0 * arc * q * (1.0 - q);
-					dir = -ux;
-					sc = 1.0 - 0.75 * max(0.0, (q - 0.86) / 0.14);
+					dir = vn ? normalize(land - C) : -ux;
 					gait = 0.0;
-				} else if (S < outT) {         // 코트 속 (팔을 타는 건 컬티스트 뼈에 붙인 모형이 맡는다)
-					hide = true;
-				} else {                       // 손끝에서 앞으로 부채꼴 돌진
-					float x = S - outT;
-					float D = x < 0.35 ? 2.25 * x + 2.55 * x * x / 0.7 : 2.25 * 0.35 + 2.55 * 0.175 + 4.8 * (x - 0.35);
-					if (D > FAR) {
-						hide = true;
+					if (vn) {
+						float m = smoothstep(0.35, 1.0, q);
+						vec2 f2 = R * bF.x - F * bF.z;
+						vec2 n2 = R * bN.x - F * bN.z;
+						up3 = normalize(mix(vec3(0.0, 1.0, 0.0), vec3(n2.x, bN.y, n2.y), m));
+						fw3 = mix(vec3(dir.x, 0.0, dir.y), vec3(f2.x, bF.y, f2.y), m);
 					} else {
-						float th = (fract(i * 0.754877) * 2.0 - 1.0) * FAN;
-						float side = fract(i * 0.569840) * 2.0 - 1.0;
-						float lat = side * 0.05 * min(1.0, D * 4.0) + sin(th) * D + 0.03 * (sin(D * 5.0 + i) - sin(i));
-						pos = F * (HAND.x + 0.02 + cos(th) * D) + R * (HAND.y + lat);
-						dir = normalize(F * cos(th) + R * (sin(th) + 0.15 * cos(D * 5.0 + i)));
-						y = max(0.0, 0.012 * (1.0 - D * 8.0));
-						sc = min(1.0, (FAR - D) / 0.4);
-						gait = D * 1.01 + hsh(i, 10.0);
+						sc = 1.0 - 0.75 * max(0.0, (q - 0.86) / 0.14);
 					}
+				} else if (vn) {
+					float age = S - hit;
+					vec3 bP; vec3 bT;
+					bodySpot(i, S, sg * 0.16 * (1.0 - exp(-1.5 * age)), bP, bN, bT);
+					float tw = (hsh(i, 25.0) - 0.5) * 1.3 + 0.25 * sin(age * 7.0 + i);
+					tw *= min(1.0, age * 4.0);
+					bF = normalize(bT * sg + cross(bN, bT) * tw);
+					pos = R * bP.x - F * bP.z;
+					y = bP.y;
+					vec2 f2 = R * bF.x - F * bF.z;
+					vec2 n2 = R * bN.x - F * bN.z;
+					up3 = vec3(n2.x, bN.y, n2.y);
+					fw3 = vec3(f2.x, bF.y, f2.y);
+					gait = age * 3.2 + hsh(i, 10.0);
+					hide = S > 3.05;
+				} else if (S < outT) {
+					hide = true;
+				} else {
+					float x = S - outT;
+					float D0 = FAR - 1.35 - 0.45 * hsh(i, 36.0);
+					float x0 = 0.35 + (D0 - 1.23375) / 4.8;
+					float q = clamp((x - x0) / 0.52, 0.0, 1.0);
+					float D = x < 0.35 ? 2.25 * x + 2.55 * x * x / 0.7 : 1.23375 + 4.8 * (min(x, x0) - 0.35);
+					float s = (outT - 2.03) / 0.67;
+					float e = fract(i * 0.754877) * 2.0 - 1.0;
+					float th = e * FAN;
+					float side = fract(i * 0.569840) * 2.0 - 1.0;
+					float y0 = waveY(i, D, s, e);
+					float sl = (waveY(i, D + 0.04, s, e) - y0) / 0.04;
+					if (q > 0.0) {
+						float up = 0.34 + 0.34 * hsh(i, 37.0);
+						y = y0 * (1.0 - q) + up * 4.0 * q * (1.0 - q) - 0.46 * q * q * q;
+						sl = (-y0 + up * 4.0 * (1.0 - 2.0 * q) - 1.38 * q * q) / 1.30;
+						D += 1.30 * q;
+					} else {
+						y = y0;
+					}
+					hide = q >= 1.0;
+					float lat = side * 0.05 * min(1.0, D * 4.0) + sin(th) * D + 0.03 * (sin(D * 5.0 + i) - sin(i));
+					pos = F * (HAND.x + 0.02 + cos(th) * D) + R * (HAND.y + lat);
+					dir = normalize(F * cos(th) + R * (sin(th) + 0.15 * cos(D * 5.0 + i)));
+					y += max(0.0, 0.012 * (1.0 - D * 8.0));
+					float cp = 1.0 / sqrt(1.0 + sl * sl);
+					fw3 = vec3(dir.x * cp, sl * cp, dir.y * cp);
+					up3 = vec3(-dir.x * sl * cp, cp, -dir.y * sl * cp);
+					gait = D * 1.01 + hsh(i, 10.0);
 				}
 			}
 		}
@@ -131,7 +385,11 @@ void main()
 
 	float k = 0.5 - 0.5 * cos(TAU * gait);
 	vec3 p = (lp + ld * k) * sc;
-	vec3 P = vec3(pos.x - p.x * dir.y - p.z * dir.x, y + p.y, pos.y + p.x * dir.x - p.z * dir.y);
+	p.x *= wd;
+	if (dot(fw3, fw3) < 0.0001) fw3 = vec3(dir.x, 0.0, dir.y);
+	vec3 rt3 = normalize(cross(fw3, up3) + vec3(0.00001, 0.0, 0.0));
+	fw3 = cross(up3, rt3);
+	vec3 P = vec3(pos.x, y, pos.y) + rt3 * p.x + up3 * p.y - fw3 * p.z;
 
 	texCoords = vec2(uv.x - i, uv.y);
 	vertNormal = vec3(0.0, 1.0, 0.0);
