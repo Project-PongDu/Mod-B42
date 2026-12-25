@@ -32,7 +32,7 @@ local THROW = KnoxCultistThrow
 local LOG = "[KnoxVariants][RatField] "
 
 local ITEM_TYPE   = "Base.KnoxCultistRatField"
-local SWARM_END_S = 4.0      -- 파도의 마지막 쥐가 땅속으로 사라지는 때는 약 3.6초
+local SWARM_END_S = 4.8      -- 파도의 마지막 쥐가 땅속으로 사라지는 때는 약 4.4초
 local RECALL_END_S = 1.55    -- 회수만 할 때: 마지막 쥐가 1.47초에 코트 속으로 들어간 뒤 장판을 지운다 (2.03초부터는 돌진이라 그 전에 꺼야 한다)
 local WAVE_S_MIN  = 1.48     -- 그 전까지 파도 쥐는 전부 코트 속이라 그리지 않는다
 local RISE_END_S  = 4.0      -- 라이즈: 3.5초면 전부 제 궤도에 든다. 그 뒤로는 보통 장판

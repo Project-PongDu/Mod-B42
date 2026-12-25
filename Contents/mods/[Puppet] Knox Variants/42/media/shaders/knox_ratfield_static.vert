@@ -27,7 +27,7 @@ const float SPD = 1.95;
 const float RUNV = 2.625;
 const float FAR = 6.42;
 const float FAN = 0.2450;
-const float DSH = 1.5;
+const float DSH = 1.0;
 const vec2 HAND = vec2(0.22, 0.078);
 
 float hsh(float i, float k) { float p = fract((i + 1.0) * 0.1031 + k * 0.7373); p *= p + 33.33; p *= p + p; return fract(p); }
