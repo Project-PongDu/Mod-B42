@@ -3,7 +3,7 @@
 -- 바닐라 rat 정의를 복사해 아래만 바꾼다 (KE 감염된 쥐와 같은 항목):
 --   * 야생 아님, 사람·좀비를 보고 도망가지 않음, 번식·성장·노화 없음, 줍기·쓰다듬기 불가
 --   * 피해 1.2, 받는 피해 배율 0.2, 맨손 밟기로 한 번에 죽지 않음
---   * 텍스처 KnoxCultistRat (컬티스트 쥐 장판과 같은 그림). 모델·애니는 바닐라 쥐 그대로
+--   * 텍스처 media/textures/Body/KnoxCultistRat.png (엔진이 동물 피부는 Body 폴더에서만 찾는다. 쥐 장판이 쓰는 textures/KnoxCultistRat.png 와 같은 그림). 모델·애니는 바닐라 쥐 그대로
 --   * 도축 부위 없음
 -- 등록은 OnGameBoot (바닐라 RatDefinitions.lua 가 읽힌 뒤, 엔진이 AnimalDefinitions 를 읽기 전).
 require "KnoxPlagueRat"
