@@ -7,6 +7,7 @@
 --   Field      { zid } : 이 컬티스트의 쥐 장판이 켜져 있다. 이 클라에 없으면 만든다 / FieldOff { zid } : 끈다
 --   Spout      { zid, x, y, z, dx, dy }                   : 그 자리에서 쥐기둥이 솟는다 (cultist_ratfield.lua)
 --   SpoutCancel { zid }                                   : 솟기 전에 맞아서 취소됐다
+--   Cancel     { zid, seq }                              : 방송했던 스킬이 취소됐다. death = 죽는 중이라 하던 스킬을 모두 멈춘다
 --   Throw      { pid, kind, side, dx, dy, along, lim }    : 맞은 플레이어를 날린다 (cultist_throw.lua)
 -- 소유 클라만 하는 일: 이동 고정, 순간이동, 장판이 깔린 동안의 감각, 표적·소리 알리기(Aggro),
 --   두리번거리기 -> 기도, 물기 -> 랫 스파우트 바꿔치기(Started)
@@ -428,6 +429,11 @@ function M.update(z)
     local k = zkey(z)
     tick(z, k)
     if z:isDead() then return end
+    local e = _seq[k]
+    if not (e and e.name == "death") then
+        local fixed = C.keepStanding(z)
+        if fixed then print(LOG .. "kept standing zid=" .. tostring(z:getOnlineID()) .. " was=" .. fixed) end
+    end
     if isOwner(z) then blockEat(z) end
     local st = stateOf(z)
     local looking = st == "turnalerted"
@@ -571,6 +577,25 @@ local function onSpoutCancel(args)
     if z then cancelStrike(z, "spout cancelled") end
 end
 
+local function onCancel(args)
+    local z = args.zobj or findZombie(tonumber(args.zid))
+    if not z then return end
+    local seq = tostring(args.seq)
+    if seq == "death" then
+        KnoxCultistRatField.disarm(z)
+        KnoxCultistRatField.cancelSpout(z)
+        return
+    end
+    if isOwner(z) then return end   -- 소유 클라는 시작하지 않았거나 이미 끊었다
+    local k = zkey(z)
+    local e = _seq[k]
+    if seq == "swarm" or seq == "swarmOnly" then KnoxCultistRatField.disarm(z)
+    elseif seq == "strike" then KnoxCultistRatField.cancelSpout(z)
+    elseif seq == "vanish" then KnoxCultistRatField.abortVanish(z) end
+    if e and e.name == seq then finish(k, e, "cancelled by server") end
+    print(LOG .. "cancelled zid=" .. tostring(z:getOnlineID()) .. " seq=" .. seq)
+end
+
 local function onField(args, on)
     local z = args.zobj or findZombie(tonumber(args.zid))
     if not z or not KnoxCultistRatField then return end
@@ -587,6 +612,7 @@ function C.onServerCommand(cmd, args)
     elseif cmd == "FieldOff" then ok, err = pcall(onField, args, false)
     elseif cmd == "Spout" then ok, err = pcall(KnoxCultistRatField.spout, args)
     elseif cmd == "SpoutCancel" then ok, err = pcall(onSpoutCancel, args)
+    elseif cmd == "Cancel" then ok, err = pcall(onCancel, args)
     elseif cmd == "Throw" then ok, err = pcall(KnoxCultistThrow.start, args)
     end
     if not ok then print(LOG .. "ERROR command " .. tostring(cmd) .. ": " .. tostring(err)) end

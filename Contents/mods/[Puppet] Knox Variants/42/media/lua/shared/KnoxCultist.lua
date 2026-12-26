@@ -281,6 +281,27 @@ function C.keepImmune(z)
     if hr ~= nil and hr ~= "" then z:setHitReaction("") end
 end
 
+--- 기어다니는 좀비나 죽은 척하는 좀비로 바뀌지 않게 한다 (매 업데이트). 무기에 맞을 때마다 1/30, 차에 치이면 높은 확률로
+--- becomeCrawler 가 서고(IsoZombie.shouldBecomeCrawler, postHitByVehicleUpdateStance) 눕는 순간 기어다니는 좀비가 된다.
+--- 컬티스트는 물지 못하고 기는 상태에서는 스킬도 못 쓴다. 반환: 막은 것이 있으면 그 이름
+function C.keepStanding(z)
+    local what = nil
+    if z:isBecomeCrawler() then
+        z:setBecomeCrawler(false)
+        what = "crawler"
+    end
+    if z:isFakeDead() then
+        z:setFakeDead(false)
+        what = "fakeDead"
+    end
+    if not z:isCrawling() and (not z:isCanWalk() or z:getCrawlerType() ~= 0) then
+        z:setCanWalk(true)
+        z:setCrawlerType(0)
+        what = what or "cannotWalk"
+    end
+    return what
+end
+
 function C.endImmune(z)
     z:setInvulnerable(false)
     z:setAvoidDamage(false)

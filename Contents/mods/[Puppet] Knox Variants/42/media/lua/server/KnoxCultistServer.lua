@@ -13,6 +13,7 @@
 --   소유 클라가 동작을 시작하지 못하면 Rejected 로 알려 오고, 서버는 그 스킬을 되돌린다 (S.rejected)
 --   클라에 보내는 명령: Play { zid, seq, dx, dy, x2, y2, z2, dx2, dy2 } / VanishDest / Field(장판 유지 알림) / FieldOff
 --                        Spout { zid, x, y, z, dx, dy }(쥐기둥이 솟는 자리) / Throw { pid, kind, side, dx, dy, along, lim }(맞은 플레이어를 날린다)
+--                        Cancel { zid, seq }(그 스킬은 없던 일이다. seq = "death" 면 나가 있는 파도도 더는 때리지 않는다)
 --   클라가 보내는 것: Hit { zid, kind, x, y, dx, dy, along, side }(맞았다) / Aim { zid, x, y, dx, dy }(쥐가 나가는 순간의 자리와 방향) / Rejected /
 --                        VanishDest { zid, x2, y2, z2, dx2, dy2 }(잠기는 순간에 정한 도착 자리) /
 --                        Aggro { zid, pid }(쫓는 표적, 소리면 pid -1) / Started { zid, seq, pid }(소유 클라가 먼저 시작한 동작)
@@ -64,6 +65,13 @@ local function argsFor(z)
     local a = { zid = z:getOnlineID() }
     if not MP then a.zobj = z end
     return a
+end
+
+-- 이미 방송한 스킬이 취소됐다. 안 알리면 다른 클라에는 파도가 남아, 그 클라의 플레이어만 피해 없이 혼자 날아간다
+local function sendCancel(z, seq)
+    local a = argsFor(z)
+    a.seq = seq
+    send("Cancel", a)
 end
 
 local function dist(ax, ay, bx, by)
@@ -659,6 +667,7 @@ local function startDeath(rec, t, why)
     local z = rec.z
     rec.dying = { since = t }
     rec.dash, rec.spout, rec.field = nil, nil, false
+    sendCancel(z, "death")
     if rec.bites then
         for i = 1, #rec.bites do endBites(rec.bites[i], "cultist dying") end
         rec.bites = nil
@@ -766,6 +775,8 @@ local function stepCultist(rec, t)
         drop(rec, "dead")
         return
     end
+    local fixed = not rec.dying and C.keepStanding(z)
+    if fixed then log("kept standing zid=" .. tostring(z:getOnlineID()) .. " was=" .. fixed) end
     if z:getCurrentSquare() ~= nil then rec.seenAt = t end
     if t - rec.seenAt > LOST_MS then
         drop(rec, "unloaded")
@@ -904,13 +915,16 @@ function S.started(z, seq, p)
         -- 서버가 막 건 스킬과 엇갈렸다. 소유 클라는 이미 다른 동작 중이라 그 스킬은 나오지 않는다
         rec.beatAt = t   -- 미뤄 둔 장판 알림을 바로 다시 보낸다
         log("own start replaces seq=" .. tostring(rec.seq) .. " zid=" .. tostring(z:getOnlineID()))
-        rec.dash = nil
+        if rec.seq == "swarm" or rec.seq == "swarmOnly" then rec.dash = nil end   -- 앞서 나간 파도는 그대로 둔다
+        if rec.seq ~= seq then sendCancel(z, rec.seq) end
         if rec.seq == "vanish" then rec.immuneUntil, rec.nextVanish = 0, t + 1000 end
         if rec.seq == "swarm" then rec.nextSwarm = t + 1000 end
         if rec.seq == "swarmOnly" then rec.nextSnap = t + 1000 end
     end
     if seq == "release" then
         if rec.field then
+            -- 막 다가와 장판을 아직 못 받은 클라가 소유자가 됐다. 기도하는 동안 다른 스킬을 걸지 않는다
+            rec.seq, rec.beganAt, rec.busyUntil = "release", t, t + C.seqMs("release") + BUSY_PAD_MS
             send("Field", argsFor(z))
         else
             startRelease(rec, t, "aggro")
@@ -953,6 +967,7 @@ function S.rejected(z, seq)
             rec.struck, rec.nextVanish = e, t + 300   -- 맞은 순간 넘어져서 못 틀었다: 일어나면 다시
         end
     end
+    if seq ~= "release" and seq ~= "recall" then sendCancel(z, seq) end
     log("rolled back (client could not play) seq=" .. tostring(seq) .. " zid=" .. tostring(z:getOnlineID())
         .. " state=" .. stateOf(z) .. " field=" .. tostring(rec.field))
 end

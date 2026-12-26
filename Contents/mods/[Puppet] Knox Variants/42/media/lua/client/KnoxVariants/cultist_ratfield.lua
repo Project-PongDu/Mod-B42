@@ -115,6 +115,20 @@ function F.cancelWave(z)
     end
 end
 
+--- 이 컬티스트의 파도가 더는 때리지 않게 한다: 안 나간 파도는 없애고, 나간 파도는 그림만 끝까지 달린다
+function F.disarm(z)
+    F.cancelWave(z)
+    for i = 1, #_waves do
+        if _waves[i].z == z then _waves[i].off = true end
+    end
+end
+
+--- 배니시가 취소됐다: 잠기거나 솟는 그림을 지운다. 장판은 서버의 Field 알림이 다시 깐다
+function F.abortVanish(z)
+    local f = _fields[keyOf(z)]
+    if f and (f.col0 or f.rise0) then drop(keyOf(z), "vanish cancelled") end
+end
+
 --- 도는 쥐를 코트 속으로 거두고 장판을 끈다
 function F.recall(k)
     local f = _fields[k]
@@ -495,7 +509,7 @@ Events.OnTick.Add(function()
             end
             for j = 1, #_waves do
                 local w = _waves[j]
-                if w.z and not w.hit[p] then judgeDash(w, p, now) end
+                if w.z and not w.off and not w.hit[p] then judgeDash(w, p, now) end
             end
         end
     end
