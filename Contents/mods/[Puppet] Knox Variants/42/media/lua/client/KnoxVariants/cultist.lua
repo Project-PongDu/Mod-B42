@@ -90,6 +90,15 @@ local function endStagger(z)
     z:reportEvent("ActiveAnimFinishing")
 end
 
+-- 어깨빵 막기: 달리는 플레이어와 몸이 부딪히면 엔진이 좀비의 BumpType 을 세워 (IsoMovingObject 의 몸 충돌 처리) bumped 상태로 보내고,
+-- 하던 동작 대신 비틀거리는 클립이 나온다. 스킬 중에는 그 상태를 바로 끝내고 스킬은 끊지 않는다 (슬래머 돌진의 suppress 와 같은 조치).
+-- 빠져나오는 한두 프레임에도 스킬 클립이 보이도록 AnimSets/zombie/bumped 에도 컬티스트 노드를 둔다
+local function endBump(z)
+    z:setBumpType("")
+    z:setBumpDone(true)
+    endStagger(z)
+end
+
 local _dying = {} -- 죽는 동작이 끝나고 서버의 사망 통지를 기다리는 컬티스트 { z, untilMs }
 
 -- 랫스웜 조준 (소유 클라). 준비하는 동안 표적을 따라보다가, 첫 쥐가 나가는 순간의 방향으로 고정하고 서버에 알린다.
@@ -353,7 +362,18 @@ local function tick(z, k)
     -- 애니 변수는 다른 코드나 좀비 재로드로 지워질 수 있어 계속 세운다
     z:setVariable(C.progressVar(clip), el / len)
     if z:getVariableString(C.VAR_ANIM) ~= clip then z:setVariable(C.VAR_ANIM, clip) end
-    if e.name == "vanish" and C.STAGGER_STATES[stateOf(z) or ""] then endStagger(z) end   -- 비틀거리는 상태 폴더에는 배니시 노드가 없다
+    local bst = stateOf(z)
+    if bst == "bumped" then
+        endBump(z)
+        if not e.bumped then
+            e.bumped = true
+            print(LOG .. "bump suppressed zid=" .. tostring(z:getOnlineID()) .. " seq=" .. tostring(e.name) .. " clip=" .. tostring(clip))
+        end
+    else
+        e.bumped = nil
+        if z:isBumped() then z:setBumpType("") end   -- 아직 상태가 안 바뀌었으면 여기서 막힌다
+        if e.name == "vanish" and C.STAGGER_STATES[bst or ""] then endStagger(z) end   -- 비틀거리는 상태 폴더에는 배니시 노드가 없다
+    end
     if not isOwner(z) then
         e.held = false   -- 남의 소유 좀비는 고정하지 못한다 (모션만 보인다)
         return
@@ -362,7 +382,7 @@ local function tick(z, k)
     if not e.force and (z:isOnFloor() or z:isKnockedDown() or not C.HOLD_STATES[st or ""]) then
         -- 맞아서 비틀거리거나 넘어짐 등 다른 상태로 넘어감: 바닐라가 끝내게 손을 뗀다
         e.held = false
-        if e.immune then return end   -- 배니시는 끊기지 않는다. 상태가 돌아오면 다시 고정한다
+        if e.immune or st == "bumped" then return end   -- 배니시와 어깨빵은 끊기지 않는다. 상태가 돌아오면 다시 고정한다
         finish(k, e, "interrupted state=" .. tostring(st))
         return
     end

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 컬티스트 랫 스파우트 (2.03초): 오른손을 아래에서 위로 휘두른다. 0.3초에 자리를 잡고 0.78초에 쥐가 표적 발밑에서 솟는다.
+     client/KnoxVariants/cultist.lua 가 KnoxCultistAnim(STRING)으로 고르고 KnoxCultistStrikeT(0~1)로 재생 위치를 정한다.
+     상태 폴더: attack, attack-network, face-target, idle, lunge, lunge-network, pathfind, thump, walktoward, walktoward-network.
+     수정 시 같은 이름 파일을 전부 같이 바꿀 것. -->
+<animNode>
+	<m_Name>KnoxCultist_Strike</m_Name>
+	<m_Priority>10</m_Priority>
+	<m_ConditionPriority>1000</m_ConditionPriority>
+	<m_AnimName>Zombie_KnoxCultist_Strike</m_AnimName>
+	<m_useDeferredMovement>false</m_useDeferredMovement>
+	<m_Looped>false</m_Looped>
+	<m_BlendTime>0.10</m_BlendTime>
+	<m_BlendOutTime>0.10</m_BlendOutTime>
+	<m_StopAnimOnExit>true</m_StopAnimOnExit>
+	<m_SyncTrackingEnabled>false</m_SyncTrackingEnabled>
+	<m_TrackTimeToVariable>KnoxCultistStrikeT</m_TrackTimeToVariable>
+	<m_Conditions>
+		<m_Name>KnoxCultistAnim</m_Name>
+		<m_Type>STRING</m_Type>
+		<m_StringValue>Strike</m_StringValue>
+	</m_Conditions>
+</animNode>
