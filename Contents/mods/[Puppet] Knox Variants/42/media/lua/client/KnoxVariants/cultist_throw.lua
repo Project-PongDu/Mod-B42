@@ -30,10 +30,16 @@ local FALLING = { bumped = true, ["bumped-bump"] = true, knockeddown = true }
 local OWN_ECHO_MS = 5000   -- 스스로 시작한 뒤 이 안에 오는 서버 방송은 같은 일의 확인이다
 local _own = {}    -- [IsoPlayer] = 스스로 시작한 시각
 local _act = {}    -- [IsoPlayer] = 날아가는 중인 기록
+local _safe = {}   -- [IsoPlayer] = 일어날 때까지 다시 맞지 않는 시각 (서버의 _thrown 과 같은 셈)
 
 --- 날아가는 중이거나 아직 바닥에 있는지
 function T.active(p)
     return _act[p] ~= nil
+end
+
+--- 날아갔다가 다 일어나는 시각 (안 날아갔으면 0). 서버는 이때까지 맞은 것을 받아 주지 않는다
+function T.safeUntil(p)
+    return _safe[p] or 0
 end
 
 local function stateOf(p)
@@ -119,6 +125,7 @@ function T.start(a)
         end
     end
     _act[p] = e
+    _safe[p] = e.t0 + (pl.total + T.GETUP_S) * 1000
     p:playerVoiceSound("PainFromFallLow")
     print(LOG .. "start player=" .. tostring(p:getUsername()) .. " kind=" .. pl.kind .. " side=" .. pl.side .. " route=" .. e.route
         .. " state=" .. tostring(st) .. string.format(" dist=%.2f secs=%.2f from=%.2f,%.2f dir=%.2f,%.2f", pl.lim, pl.total, e.x0, e.y0, dx, dy))

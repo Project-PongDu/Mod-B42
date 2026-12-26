@@ -159,6 +159,7 @@ local function aimVanish(e, el)
 end
 
 local function finish(k, e, why)
+    if e.name == "strike" then _noStrike[k] = math.max(_noStrike[k] or 0, KnoxClock.now() + C.SPOUT_GAP_MS) end
     if why ~= "done" then KnoxCultistSound.skillCut(e) end
     if e.z and not e.z:isDead() and e.name ~= "death" then aimWave(e, true) end
     _seq[k] = nil
@@ -185,6 +186,30 @@ local function finish(k, e, why)
         .. " why=" .. tostring(why) .. " held=" .. tostring(e.held) .. " resume=" .. how)
 end
 
+-- 물 만큼 붙었는데 아직 스파우트를 못 쓰는 동안: 바닐라 물기 동작 대신 상대를 보고 서 있는다 (소유 클라).
+-- 자세는 대기 자세와 같은 Strike 클립의 끝이다. 서버에는 알리지 않고, 다른 스킬이 오면 바로 비킨다 (M.play)
+local WAIT_REACH = 1.6    -- 상대가 이보다 멀어지면 다시 쫓는다 (칸)
+local function startWait(z, k, p, untilMs)
+    _seq[k] = { z = z, name = "wait", list = C.SEQ.strike, i = 1, t0 = KnoxClock.now(), held = false, target = p, untilMs = untilMs }
+    z:setVariable(C.progressVar("Strike"), 1)   -- 다음 업데이트를 기다리면 한 프레임 물기 동작이 보인다
+    z:setVariable(C.VAR_ANIM, "Strike")
+end
+
+local function stepWait(z, k, e)
+    local p, st = e.target, stateOf(z)
+    local dx, dy = p:getX() - z:getX(), p:getY() - z:getY()
+    local d = math.sqrt(dx * dx + dy * dy)
+    if KnoxClock.now() >= e.untilMs or not isOwner(z) or not C.validPlayer(p) or d > WAIT_REACH
+        or z:isOnFloor() or z:isKnockedDown() or not C.HOLD_STATES[st or ""] then
+        finish(k, e, "done")
+        return
+    end
+    z:setVariable(C.progressVar("Strike"), 1)
+    if z:getVariableString(C.VAR_ANIM) ~= "Strike" then z:setVariable(C.VAR_ANIM, "Strike") end
+    if SLAM.holdAI and SLAM.holdAI(z) then e.held = true end
+    if d > 0.05 then z:setForwardDirection(dx / d, dy / d) end
+end
+
 --- 동작 재생을 시작한다. opts.dx, opts.dy = 재생하는 동안 볼 방향(랫스웜). 반환: 시작했으면 true
 function M.play(z, name, opts)
     local list = C.SEQ[name]
@@ -193,6 +218,7 @@ function M.play(z, name, opts)
         return false
     end
     local k = zkey(z)
+    if _seq[k] and _seq[k].name == "wait" then finish(k, _seq[k], "done") end
     local death = name == "death"
     if death and _seq[k] then finish(k, _seq[k], "dying") end   -- 하던 동작을 끊고 바로 죽는 동작으로
     local force = name == "vanish" and opts ~= nil and tonumber(opts.force) == 1   -- 맞았거나 너무 붙어서 쓰는 배니시
@@ -279,6 +305,10 @@ local function tick(z, k)
     if not e then return end
     e.z = z
     KnoxCultistSound.muteGroan(z)
+    if e.name == "wait" then
+        stepWait(z, k, e)
+        return
+    end
     local clip = e.list[e.i]
     local len = C.CLIP_MS[clip]
     local el = KnoxClock.now() - e.t0
@@ -467,8 +497,9 @@ local function replaceVanilla(z, k, st, tg, heard)
     if _seq[k] or not C.HOLD_STATES[st or ""] or z:isOnFloor() or z:isKnockedDown() then return end
     if not KnoxCultistRatField.has(z) then
         if tg or heard then startOwn(z, k, "release", nil) end
-    elseif st == "attack" and tg and KnoxClock.now() >= (_noStrike[k] or 0) then
-        startOwn(z, k, "strike", tg)
+    elseif st == "attack" and tg then
+        local at = math.max(_noStrike[k] or 0, KnoxCultistThrow.safeUntil(tg) + C.SPOUT_GAP_MS)
+        if KnoxClock.now() >= at then startOwn(z, k, "strike", tg) else startWait(z, k, tg, at) end
     end
 end
 

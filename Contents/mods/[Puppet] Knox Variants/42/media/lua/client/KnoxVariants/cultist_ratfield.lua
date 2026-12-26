@@ -613,8 +613,10 @@ local function report(p, kind, zid, zobj, dx, dy, along, front)
     end
 end
 
+local SAFE_PAD_MS = 200   -- 서버가 세는 시각이 전해지는 만큼 늦다. 먼저 날아가면 서버가 무시해 피해 없이 날아가기만 한다
 local function canHit(p, h)
     return C.validPlayer(p) and math.floor(p:getZ()) == math.floor(h) and p:getVehicle() == nil and not THROW.active(p)
+        and KnoxClock.now() >= THROW.safeUntil(p) + SAFE_PAD_MS
 end
 
 local function judgeSpout(e, p, now)

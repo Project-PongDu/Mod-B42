@@ -327,8 +327,9 @@ end
 local function spoutTarget(rec, tg, t)
     local z = rec.z
     local h = math.floor(z:getZ())
+    if t < (rec.nextSpout or 0) then return nil end
     local function ok(p)
-        return hittable(p, h, t) and dist(z:getX(), z:getY(), p:getX(), p:getY()) < C.SPOUT_RANGE
+        return hittable(p, h, t - C.SPOUT_GAP_MS) and dist(z:getX(), z:getY(), p:getX(), p:getY()) < C.SPOUT_RANGE
             and C.lineOpen(z:getX(), z:getY(), h, p:getX(), p:getY(), h)
     end
     if tg and ok(tg) then return tg end
@@ -346,6 +347,7 @@ local function startSpout(rec, p, t, why)
     rec.busyUntil = t + C.seqMs("strike") + BUSY_PAD_MS
     rec.seq, rec.beganAt = "strike", t
     rec.spout = { t0 = t, target = p }
+    rec.nextSpout = t + C.seqMs("strike") + C.SPOUT_GAP_MS
     local a = argsFor(z)
     a.seq = "strike"
     a.dx, a.dy = dirTo(z:getX(), z:getY(), p:getX(), p:getY())
@@ -359,6 +361,7 @@ local function cancelSpout(rec, t, why)
     local e = rec.spout
     if not e or e.struck or t >= e.t0 + C.SPOUT_HIT_MS + BUSY_PAD_MS then return false end
     rec.spout = nil
+    rec.nextSpout = t + C.SPOUT_GAP_MS
     send("SpoutCancel", argsFor(rec.z))
     log("spout cancelled zid=" .. tostring(rec.z:getOnlineID()) .. " why=" .. why .. string.format(" at=%dms", t - e.t0))
     return true
@@ -977,7 +980,7 @@ function S.rejected(z, seq)
         rec.dash = nil
         if seq == "swarm" then rec.nextSwarm = t + 1000 else rec.nextSnap = t + 1000 end
     elseif seq == "strike" then
-        rec.spout = nil
+        rec.spout, rec.nextSpout = nil, 0
     elseif seq == "vanish" then
         rec.immuneUntil = 0
         rec.nextVanish = t + 1000
