@@ -64,10 +64,11 @@ void fieldPos(float i, float ta, out vec2 pos, out vec2 dir) {
 	float r0 = 0.07 + 0.22 * hsh(i, 7.0);
 	float da = 0.5 + 0.6 * hsh(i, 8.0) + 0.35 * rho;
 	float tq = min(length(vec2(rho - r0, (r0 + rho) * 0.5 * da)) / v, 2.6);
+	float turn = gM * (v / rho) * (rushK(rho) * (rho / pullR(rho)) - 1.0);    // same while spiralling out, so a rat never catches up all at once
 	if (ta < tq) {
 		float u = ta / tq;
 		float rr = r0 + (rho - r0) * u;
-		float an = a0 + da * u;
+		float an = a0 + da * u + turn;
 		vec2 e = vec2(cos(an), sin(an));
 		pos = rr * e;
 		dir = normalize((rho - r0) * e + rr * da * vec2(-e.y, e.x));
@@ -79,7 +80,7 @@ void fieldPos(float i, float ta, out vec2 pos, out vec2 dir) {
 			float te = 0.255 + 1.7 * mod(i * 73.0, RN) / (RN - 1.0);
 			th = ph + 0.35 + (v / rho) * (ta + te - 1000.0 - J);
 		}
-		th += gM * clamp(ta - tq, 0.0, 1.0) * (v / rho) * (rushK(rho) * (rho / pullR(rho)) - 1.0);
+		th += turn;
 		float amp = (0.02 + 0.05 * hsh(i, 3.0)) * clamp(ta - tq, 0.0, 1.0);
 		float rr = rho + amp * sin((2.0 + floor(3.0 * hsh(i, 4.0))) * th + TAU * hsh(i, 5.0));
 		vec2 e = vec2(cos(th), sin(th));
