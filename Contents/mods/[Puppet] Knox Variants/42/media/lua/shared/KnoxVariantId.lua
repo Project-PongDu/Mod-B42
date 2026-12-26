@@ -108,7 +108,7 @@ M.RISEN_DEFS = {
     -- 컬티스트 body = 파인 눈, 기도할 때 보이는 쥐 모형
     { base = "R09", kind = "cultist", from = "09", body = { "Knox_CultistEyes_M", "Knox_CultistEyes_F", "Knox_CultistRats" }, parts = {
         { "Knox_CultistHat" }, { "Knox_CultistHoodMask" }, { "Knox_CultistCape" }, { "Knox_CultistCoat" },
-        { "Shirt_Priest" }, { "Trousers_Suit" }, { "Gloves_FingerlessLeatherGloves_Black" }, { "Shoes_CowboyBoots_Black" } } },
+        { "Knox_CultistCassock" }, { "Trousers_Suit" }, { "Gloves_FingerlessLeatherGloves_Black" }, { "Shoes_CowboyBoots_Black" } } },
 }
 M.RISEN_SLOT = {}   -- [부활 슬롯] = 종류
 M.RISEN_INFO = {}   -- [부활 슬롯] = { def = RISEN_DEFS 한 줄, bits = "0110" }
