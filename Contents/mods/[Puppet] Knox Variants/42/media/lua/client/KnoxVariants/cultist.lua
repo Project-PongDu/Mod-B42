@@ -168,7 +168,6 @@ local function aimVanish(e, el)
 end
 
 local function finish(k, e, why)
-    if e.name == "strike" then _noStrike[k] = math.max(_noStrike[k] or 0, KnoxClock.now() + C.SPOUT_GAP_MS) end
     if why ~= "done" then KnoxCultistSound.skillCut(e) end
     if e.z and not e.z:isDead() and e.name ~= "death" then aimWave(e, true) end
     _seq[k] = nil
@@ -518,7 +517,7 @@ local function replaceVanilla(z, k, st, tg, heard)
     if not KnoxCultistRatField.has(z) then
         if tg or heard then startOwn(z, k, "release", nil) end
     elseif st == "attack" and tg then
-        local at = math.max(_noStrike[k] or 0, KnoxCultistThrow.safeUntil(tg) + C.SPOUT_GAP_MS)
+        local at = math.max(_noStrike[k] or 0, KnoxCultistThrow.safeUntil(tg))
         if KnoxClock.now() >= at then startOwn(z, k, "strike", tg) else startWait(z, k, tg, at) end
     end
 end
