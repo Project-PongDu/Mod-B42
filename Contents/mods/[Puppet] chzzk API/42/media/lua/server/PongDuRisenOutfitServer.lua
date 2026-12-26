@@ -18,7 +18,7 @@
 -- 부활 좀비가 가상화(주변 플레이어 이탈·서버 재시작)되면 엔진이 옷 ID 로 다시 입힌다. 이 목록은 지운다(RisenClear).
 --   · 특좀: 옷 ID 가 부활 아웃핏(KnoxVariantRisenServer)이라 같은 모습으로 돌아온다. 엔진이 입힐 때 붙이는
 --     무작위 속옷(UnderwearDefinition)만 아웃핏에 없으므로, 다시 만들어진 부활 특좀은 여기서 서버 옷에서
---     Knox_ 장식·몸 메시가 아닌 것을 벗기고 그 목록을 클라에 보낸다(속옷이 다시 루팅되지 않게).
+--     부활 아웃핏에 없는 것을 벗기고 그 목록을 클라에 보낸다(속옷이 다시 루팅되지 않게).
 --   · 일반 좀비: 처음 복장으로 돌아온다(그대로 둠).
 
 if isClient() then return end
@@ -106,7 +106,7 @@ local function collect(z)
 end
 
 -- 다시 만들어진 부활 특좀: 부활 아웃핏에 없는 옷(엔진이 붙인 무작위 속옷)을 서버에서 벗긴다.
--- 부활 아웃핏 아이템은 전부 Knox_ 숨김 의류(몸 메시·장식, Knox Variants 모드)다. 지울 때는 객체로 지운다(remove(Object)).
+-- 부활 아웃핏이 무엇을 입는지는 KnoxVariantId.risenClothing 이 안다. 지울 때는 객체로 지운다(remove(Object)).
 local function stripRisenExtras(z)
     -- 서버는 좀비 옷을 늦게 입힐 수 있다(IsoZombie.DoZombieInventory: persistentOutfitInit 이 아니면 죽을 때 입힘).
     -- 그 전에 벗기면 죽을 때 다시 입혀 속옷이 생기므로 여기서 먼저 입힌다 (init=true 가 되어 다시 안 입힌다).
@@ -114,19 +114,28 @@ local function stripRisenExtras(z)
         z:dressInPersistentOutfitID(z:getPersistentOutfitID())
     end
     local iv = z:getItemVisuals()
-    if not iv then return 0 end
+    local keep = KnoxVariantId.risenClothing(KnoxVariantId.slotOfPid(z:getPersistentOutfitID()))
+    if not iv or not keep then return 0 end
     local drop = {}
     for i = 0, iv:size() - 1 do
         local v = iv:get(i)
         local name = v and v:getClothingItemName()
-        if v and not (name and string.sub(name, 1, 5) == "Knox_") then drop[#drop + 1] = v end
+        if v and not (name and keep[name]) then drop[#drop + 1] = v end
     end
     for _, v in ipairs(drop) do iv:remove(v) end
     return #drop
 end
 
+-- 머리·수염. 옷 개수가 다른 아웃핏은 무작위가 달리 뽑혀 클라에서 머리 모양이 바뀌므로 서버 것을 보낸다
+local function hairOf(z)
+    local hv = z:getHumanVisual()
+    local c = hv:getHairColor()
+    return { ["h"] = hv:getHairModel(), ["b"] = hv:getBeardModel(),
+        ["c"] = c and ("0x" .. hex2(c:getRedInt()) .. hex2(c:getGreenInt()) .. hex2(c:getBlueInt())) or nil }
+end
+
 local function payload(zid, rec)
-    return { ["zid"] = zid, ["pid"] = rec.pid, ["worn"] = rec.worn, ["att"] = rec.att, ["vis"] = rec.vis,
+    return { ["hair"] = rec.hair, ["zid"] = zid, ["pid"] = rec.pid, ["worn"] = rec.worn, ["att"] = rec.att, ["vis"] = rec.vis,
         ["attl"] = rec.attl }
 end
 
@@ -157,6 +166,7 @@ local function scan()
                     end
                     local worn, att, vis, attl = collect(z)
                     rec = { z = z, pid = z:getPersistentOutfitID(), worn = worn, att = att, vis = vis, attl = attl }
+                    if risenMutant then rec.hair = hairOf(z) end
                     _sent[zid] = rec
                     seen[zid] = true
                     sendServerCommand(MODULE, "RisenWorn", payload(zid, rec))

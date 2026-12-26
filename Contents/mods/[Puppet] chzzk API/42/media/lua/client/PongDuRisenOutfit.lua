@@ -53,6 +53,7 @@ Events.OnServerCommand.Add(function(module, command, args)
             end
         end
         _cache[zid] = { pid = tonumber(args["pid"]), worn = worn, att = att, vis = vis, attl = attl,
+            hair = type(args["hair"]) == "table" and args["hair"] or nil,
             nWorn = nWorn, nAtt = nAtt }
         print(LOG .. "worn received zid=" .. tostring(zid) .. " worn=" .. nWorn .. " att=" .. nAtt)
     elseif command == "RisenClear" then
@@ -63,6 +64,24 @@ Events.OnServerCommand.Add(function(module, command, args)
         end
     end
 end)
+
+-- 서버가 보낸 겉모습(색·무늬)을 넣는다
+local function paint(v, e)
+    if type(e["c"]) == "string" then v:setTint(ImmutableColor.decode(e["c"])) end
+    if tonumber(e["h"]) then v:setHue(tonumber(e["h"])) end
+    if tonumber(e["bt"]) then v:setBaseTexture(tonumber(e["bt"])) end
+    if tonumber(e["tc"]) then v:setTextureChoice(tonumber(e["tc"])) end
+end
+
+local function applyHair(z, h)
+    local hv = z:getHumanVisual()
+    if type(h["h"]) == "string" then hv:setHairModel(h["h"]) end
+    if type(h["b"]) == "string" and not z:isFemale() then hv:setBeardModel(h["b"]) end
+    if type(h["c"]) == "string" then
+        hv:setHairColor(ImmutableColor.decode(h["c"]))
+        hv:setBeardColor(ImmutableColor.decode(h["c"]))
+    end
+end
 
 local function apply(z, zid, rec)
     local removed = {}
@@ -95,28 +114,33 @@ local function apply(z, zid, rec)
         end
     end
     -- 서버 좀비가 입고 있는데 클라가 옷 ID 로 못 입힌 옷(부활 아웃핏에 없는 바닐라 옷)을 서버 겉모습 그대로 덧입힌다.
-    local added = {}
+    local added, painted = {}, 0
     if iv and rec.vis then
         local have = {}
         for i = 0, iv:size() - 1 do
             local v = iv:get(i)
             local name = v and v:getClothingItemName()
-            if name then have[name] = true end
+            if name then have[name] = v end
         end
         for _, e in ipairs(rec.vis) do
-            if not have[e["n"]] then
+            if have[e["n"]] then
+                -- 부활 아웃핏으로 이미 입었다: 종류는 같아도 색은 따로 뽑혔으므로 서버 겉모습으로 맞춘다
+                local ok, err = pcall(paint, have[e["n"]], e)
+                if ok then
+                    painted = painted + 1
+                else
+                    print(LOG .. "paint failed zid=" .. tostring(zid) .. " item=" .. tostring(e["n"]) .. " err=" .. tostring(err))
+                end
+            else
                 local ok, err = pcall(function()
                     local v = ItemVisual.new()
                     v:setItemType(e["t"])
                     v:setClothingItemName(e["n"])
-                    if type(e["c"]) == "string" then v:setTint(ImmutableColor.decode(e["c"])) end
-                    if tonumber(e["h"]) then v:setHue(tonumber(e["h"])) end
-                    if tonumber(e["bt"]) then v:setBaseTexture(tonumber(e["bt"])) end
-                    if tonumber(e["tc"]) then v:setTextureChoice(tonumber(e["tc"])) end
+                    paint(v, e)
                     iv:add(v)
                 end)
                 if ok then
-                    have[e["n"]] = true
+                    have[e["n"]] = nil   -- 새로 넣은 것은 이미 칠했다
                     added[#added + 1] = tostring(e["n"])
                 else
                     print(LOG .. "add visual failed zid=" .. tostring(zid) .. " item=" .. tostring(e["n"]) .. " err=" .. tostring(err))
@@ -143,9 +167,13 @@ local function apply(z, zid, rec)
             end
         end
     end
-    if #removed > 0 or #added > 0 then z:resetModel() end
+    if rec.hair then
+        local ok, err = pcall(applyHair, z, rec.hair)
+        if not ok then print(LOG .. "hair failed zid=" .. tostring(zid) .. " err=" .. tostring(err)) end
+    end
+    if #removed > 0 or #added > 0 or painted > 0 or rec.hair then z:resetModel() end
     print(LOG .. "stripped zid=" .. tostring(zid) .. " removed=" .. #removed
-        .. " added=" .. #added
+        .. " added=" .. #added .. " painted=" .. painted
         .. " keptWorn=" .. tostring(rec.nWorn) .. " keptAtt=" .. tostring(rec.nAtt)
         .. (#removed > 0 and (" items=" .. table.concat(removed, ",")) or "")
         .. (#added > 0 and (" addedItems=" .. table.concat(added, ",")) or ""))
