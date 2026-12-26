@@ -474,7 +474,7 @@ void main()
 		nirvana(i, S, T, -TintColour.z, pos, y, up3, fw3, gait, sc, hide);
 	} else if (gs) {
 		geyser(i, S, F * T, pos, y, dir, up3, fw3, gait, sc, wd, hide);
-	} else if (!hide) {
+	} else if (!hide || (vn && !rs)) {    // rats not poured out yet (still in the coat) come out onto the body during the collapse
 		fieldPos(i, ta, pos, dir);
 		if (rs) {
 			rise(i, S, ta, F, pos, y, dir, up3, fw3, gait, sc, wd, hide);
@@ -496,6 +496,7 @@ void main()
 				off = hit - 0.30;
 				st = off - clamp((rho - lr) / RUNV, 0.18, off);
 			}
+			if (ta < 0.0) hide = S < hit;
 			float outT = 2.03 + 0.67 / DSH * mod(i * 29.0, RN) / (RN - 1.0);
 			if (S >= st) {
 				vec2 A; vec2 tg;

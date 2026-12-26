@@ -74,6 +74,7 @@ end
 -- 도는 쥐가 얼마나 있는지 (0~1). 셰이더에서 쥐가 풀리고 회수되는 시각에 맞춘다
 local function fieldLevel(f, now)
     if f.s0 then return clamp01(1 - (now - f.s0) / 1400) end
+    if f.sw0 then return clamp01(1 - (now - f.sw0) / 1400) end   -- 랫스웜: 거뒀다가 다시 풀린다
     if f.col0 then return clamp01(1 - ((now - f.col0) / 1000 - 0.5) / 2.2) end
     if f.rise0 then return clamp01(((now - f.rise0) / 1000 - 1.95) / 0.8) end
     return clamp01(((now - f.t0) / 1000 - 1.2) / 0.9)

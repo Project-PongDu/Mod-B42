@@ -19,7 +19,7 @@
 --        회수·콜랩스: 파랑 = -(turn 윗자리 3비트, 방향 9비트, 중심 x, y 각 6비트) - 2, 초록 = -1000 - (m 3비트, turn 9비트, 콜랩스면 1, S 11비트). 셰이더가 0.6초 동안 되돌린다
 --
 --   F.onPlay(z, seq, opts)  : cultist.lua M.play 가 동작 클립을 시작할 때 부른다
---        release = 쥐 풀기 / swarm = 파도만 돌진 (장판은 그대로) / recall = 회수하고 장판을 끈다 / swarmOnly = 즉발 스웜: 쥐 50마리를 바로 돌진시킨다
+--        release = 쥐 풀기 / swarm = 장판의 쥐를 전부 거둔 뒤 돌진, 돌진이 다 나가면 다시 풀려 장판이 된다 (그동안에도 장판은 켜져 있는 것으로 친다) / recall = 회수하고 장판을 끈다 / swarmOnly = 즉발 스웜: 쥐 50마리를 바로 돌진시킨다
 --        vanish = 쥐가 눕는 몸을 덮고 같이 땅속으로 사라진 뒤, 목적지(opts.dest, 없으면 제자리)에서 쥐탑을 쌓았다가 흩어져 다시 장판이 된다
 --   F.setDest(z, dest)      : 배니시 목적지를 고친다 / F.has(z) : 이 클라에 장판이 깔려 있는지 (회수가 시작되면 false)
 --   F.keep(z)               : 장판이 켜져 있다는 서버 알림. 이 클라에 없으면(나중에 다가온 경우) 이미 도는 상태로 만든다
@@ -40,6 +40,8 @@ local LOG = "[KnoxVariants][RatField] "
 local ITEM_TYPE   = "Base.KnoxCultistRatField"
 local SWARM_END_S = 5.4      -- 파도의 마지막 쥐가 땅속으로 사라지는 때는 약 5.0초 (C.DASH_END_S)
 local RECALL_END_S = 1.55    -- 회수만 할 때: 마지막 쥐가 1.47초에 코트 속으로 들어간 뒤 장판을 지운다 (2.03초부터는 돌진이라 그 전에 꺼야 한다)
+local SWARM_BACK_S = 2.9     -- 랫스웜: 마지막 돌진 쥐가 나간 뒤 (C.DASH_OUT_B_S) 새 쥐가 풀리기 시작하는 때
+local SWARM_KEEP_MS = 900    -- 거두기 시작하고 이만큼 안에 끊기면 대부분 아직 도는 중이라 그대로 되돌린다
 local WAVE_S_MIN  = 1.48     -- 그 전까지 파도 쥐는 전부 코트 속이라 그리지 않는다
 local RISE_END_S  = 4.0      -- 라이즈: 3.5초면 전부 제 궤도에 든다. 그 뒤로는 보통 장판
 local RISE_T0     = 1000     -- 라이즈로 깔린 장판의 T 시작값 (셰이더가 900 보다 크면 라이즈 장판으로 본다)
@@ -116,12 +118,23 @@ function F.aim(z, dx, dy, x, y)
     end
 end
 
+-- 랫스웜이 끊겨 거두던 것을 그만둔다. 이미 대부분 코트 속이면 처음부터 다시 푼다
+local function endRetrieve(f)
+    if not f.sw0 then return end
+    local now = KnoxClock.now()
+    if now - f.sw0 >= SWARM_KEEP_MS then f.t0, f.pack = now, nil end
+    print(LOG .. "swarm retrieve cut zid=" .. tostring(f.zid) .. " ms=" .. tostring(now - f.sw0))
+    f.sw0 = nil
+end
+
 --- 쥐가 아직 안 나간 파도를 없앤다 (맞아서 스킬이 끊겼을 때)
 function F.cancelWave(z)
     for i = #_waves, 1, -1 do
         local w = _waves[i]
         if w.z == z and (KnoxClock.now() - w.s0) / 1000 < C.DASH_OUT_A_S then
             table.remove(_waves, i)
+            local f = _fields[keyOf(z)]
+            if f then endRetrieve(f) end
             print(LOG .. "wave cancelled zid=" .. tostring(w.zid))
         end
     end
@@ -145,6 +158,17 @@ end
 function F.recall(k, quiet)
     local f = _fields[k]
     if not f then return end
+    if f.sw0 then
+        -- 랫스웜으로 거두는 중: 그대로 이어서 거두고, 이미 다 거뒀으면 장판만 끈다
+        local s0 = f.sw0
+        f.sw0 = nil
+        if (KnoxClock.now() - s0) / 1000 >= RECALL_END_S then
+            drop(k, "recalled in swarm")
+        else
+            f.s0, f.quiet = s0, true
+        end
+        return
+    end
     F.freezeCenter(f)
     f.s0 = KnoxClock.now()
     f.quiet = quiet
@@ -172,6 +196,7 @@ end
 function F.collapse(k, dx, dy, dest)
     local f = _fields[k]
     if not f then return false end
+    endRetrieve(f)
     if not f.s0 then F.freezeCenter(f) end
     f.s0 = nil
     f.col0 = KnoxClock.now()
@@ -284,6 +309,13 @@ function F.onPlay(z, seq, opts)
         if not dx or not dy then
             local v = z:getForwardDirection()
             dx, dy = v:getX(), v:getY()
+        end
+        local f = _fields[k]
+        if seq == "swarm" and f and not f.s0 and not f.col0 then
+            F.freezeCenter(f)
+            f.rise0, f.fixed = nil, false
+            f.sw0 = KnoxClock.now()
+            print(LOG .. "swarm retrieve zid=" .. tostring(f.zid))
         end
         F.wave(z, z:getX(), z:getY(), z:getZ(), dx, dy, seq == "swarmOnly")
     elseif seq == "death" then
@@ -483,6 +515,12 @@ local function render()
                 if not f.fixed then f.x, f.y, f.h = z:getX(), z:getY(), z:getZ() end
             end
         end
+        if f.sw0 and (now - f.sw0) / 1000 >= SWARM_BACK_S then
+            f.sw0, f.pack = nil, nil
+            f.t0 = now
+            if f.snd then f.snd.RatPour = nil end   -- 쏟아지는 소리를 다시 낸다 (cultist_sound.lua)
+            print(LOG .. "field pours out again zid=" .. tostring(f.zid))
+        end
         local T = (now - f.t0) / 1000
         if T >= FIRST_T_MAX and T < RISE_T0 then
             f.t0 = now - 60000
@@ -501,6 +539,11 @@ local function render()
                 print(LOG .. "rise done, field circling zid=" .. tostring(f.zid))
             end
         end
+        local inCoat = false
+        if f.sw0 then
+            S = (now - f.sw0) / 1000
+            inCoat = S > RECALL_END_S   -- 전부 코트 속이다. 돌진 쥐는 renderWaves 가 그린다
+        end
         if f.s0 then
             S = (now - f.s0) / 1000
             if S > RECALL_END_S then gone = "recalled" end
@@ -513,7 +556,7 @@ local function render()
         else
             local item = getItem()
             local sq = getCell():getGridSquare(math.floor(f.x), math.floor(f.y), math.floor(f.h))
-            if item and sq then
+            if item and sq and not inCoat then
                 if not getCore():isOption3DGroundItem() then
                     if not _warned3d then
                         _warned3d = true
@@ -532,7 +575,8 @@ local function render()
                             blue = -(pack(s.x, s.y, 2.2, 510, 512) + math.floor(turn / 1024) * 262144)
                         end
                     elseif f.pack and not f.rise0 then
-                        blue = -(math.floor(f.ang / (2 * math.pi) * 512 + 0.5) % 512 * 4096 + f.pack) - 2
+                        -- Kahlua 의 % 는 음수를 음수로 돌려준다 (표준 Lua 와 다르다): 먼저 한 바퀴 더한다. 음수가 섞이면 셰이더가 쥐를 전부 숨긴다
+                        blue = -(math.floor(f.ang / (2 * math.pi) * 512 + 512.5) % 512 * 4096 + f.pack) - 2
                         green = -1000 - (f.pack2 + (f.col0 and 2048 or 0) + math.min(2047, math.floor((f.col0 and S - 100 or S) * 512 + 0.5)))
                     end
                     item:setColorRed(-T)
