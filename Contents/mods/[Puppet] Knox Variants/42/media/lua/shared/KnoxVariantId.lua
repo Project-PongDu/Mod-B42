@@ -72,37 +72,46 @@ end
 -- ── 부활 아웃핏 (강령술로 일어난 특좀) ────────────────────────────────────────
 -- 강령술로 일어난 특좀은 예외 없이 이 아웃핏으로 옷 ID 를 바꾼다(KnoxVariantRisenServer.lua).
 -- 옷 ID 는 가상화(청크 언로드)·서버 재시작·시체 끌기를 모두 통과하는 유일한 정보라서
--- "이미 한 번 죽은 특좀"과 "아직 남은 장식"을 여기에 담는다. modData·입은 옷·wasFakeDead 는 가상화에서 사라진다.
---   · 이름 KnoxVariant_R<기본 슬롯>[_<장식 비트>] : 비트 i = COSMETICS[kind][i] 를 아직 입고 있음(1)
---   · 아이템 = 몸 메시(BODY_ITEMS) + 남은 장식뿐. 바닐라 옷·소지품은 일어날 때 바닥에 떨군다.
---   · 부활 아웃핏이면 처치 보상은 없다. 장식 루팅은 장식을 입고 죽을 때만 1번(장식이 빠지면 다음 부활 때 그 비트가 0).
+-- "이미 한 번 죽은 특좀"과 "아직 남은 옷"을 여기에 담는다. modData·입은 옷·wasFakeDead 는 가상화에서 사라진다.
+--   · 이름 KnoxVariant_<base>_<비트> : i 번째 비트 = parts[i] 를 아직 입고 있음(1)
+--   · 아이템 = 기본 아웃핏(from)에서 비트가 0 인 묶음을 뺀 것. body 는 가져갈 수 없는 것(몸 메시·붕대)이라 항상 입는다.
+--   · 묶음에 옷이 여럿이면(브루트) 하나라도 가져갔을 때 묶음 전체를 뺀다. 가져간 옷이 다시 생기지 않게.
+--   · 부활 아웃핏이면 처치 보상은 없다.
+-- 이름은 fullType 이 아니라 의류 XML 이름(ClothingItem)이다. clothing.xml 과 같아야 한다.
 -- 슬롯 이름이 바뀌거나 추가·삭제되면 아웃핏 번호가 밀린다 -> 새 월드에서만 바꾼다 (파일 머리 주석).
-M.RISEN_BASE = {
-    banshee = "R01",
-    brute    = "R02",   -- 기본 02·폴백 07 공용 (둘 다 장식 없음)
-    roach    = "R03",
-    tracer   = "R04",
-    slammer  = "R05",
-    sprinter = "R06",
-    cultist  = "R09",
-}
--- 종류 -> 숨김 장식 아이템 fullType (순서 = 슬롯 이름의 비트 순서. clothing.xml 생성과 같아야 한다)
-M.COSMETICS = {
-    roach   = { "KnoxVariants.KnoxRoachRespirator", "KnoxVariants.KnoxRoachVest" },
-    tracer  = { "KnoxVariants.KnoxTracerTiedSuit" },
-    slammer = { "KnoxVariants.KnoxSlammerGasMask" },
-    -- 컬티스트는 숨김 장식이 아니라 그대로 루팅되는 옷이다. 가져간 것만 빠진 조합으로 일어난다.
-    -- 바닐라 옷(셔츠·바지·장갑·부츠)은 다른 종류처럼 아웃핏에 넣지 않는다: 부활을 부른 쪽 모드가 덧입히고, 가상화되면 사라진다.
-    cultist = { "KnoxVariants.KnoxCultistHat", "KnoxVariants.KnoxCultistHoodMask",
-                "KnoxVariants.KnoxCultistCape", "KnoxVariants.KnoxCultistCoat" },
-}
--- 종류 -> 몸 메시(숨김 의류) fullType. 부활해도 그대로 입는다.
-M.BODY_ITEMS = {
-    roach   = { "KnoxVariants.KnoxRoachTorso_M", "KnoxVariants.KnoxRoachTorso_F" },
-    slammer = { "KnoxVariants.KnoxMuscleUpper_M", "KnoxVariants.KnoxSlammerBody_M" },
-    cultist = { "KnoxVariants.KnoxCultistEyes_M", "KnoxVariants.KnoxCultistEyes_F", "KnoxVariants.KnoxCultistRats" },   -- 파인 눈, 기도할 때 보이는 쥐 모형
+M.RISEN_DEFS = {
+    { base = "R01", kind = "banshee", from = "01",
+        body = { "Bandage_Head_Blood", "Bandage_Neck_Blood", "Bandage_LeftUpperArm_Blood", "Bandage_LeftLowerArm",
+            "Bandage_LeftHand_Blood", "Bandage_RightUpperArm", "Bandage_RightLowerArm_Blood", "Bandage_RightHand",
+            "Bandage_LeftLowerLeg_Blood", "Bandage_LeftFoot", "Bandage_RightLowerLeg", "Bandage_RightFoot_Blood" },
+        parts = { { "Gown_Hospital" } } },
+    -- 브루트: 옷이 많아 네 묶음으로 나눈다 (머리 / 상체 / 하체 / 손발). 기본(SWAT) 02 와 폴백(바닐라) 07 이 따로다.
+    { base = "R02", kind = "brute", from = "02", body = {}, parts = {
+        { "SWAT_Helmet_Rook_FaceShield", "SWAT_Balaclava", "IceHockeyNeckGuard" },
+        { "SWAT_Jacket", "SWAT_LightVest", "SWAT_ShoulderPads_Patriot", "SWAT_Elbow_Pads" },
+        { "SWAT_Pants_Tuck", "SWAT_Thigh_Pads", "SWAT_KneePads_Defender" },
+        { "SWAT_Gloves", "SWAT_Boots" } } },
+    -- _Right_·_R_ 는 아웃핏에 없지만 왼쪽을 입힐 때 엔진이 짝으로 붙인다 (m_SpawnWith)
+    { base = "R07", kind = "brute", from = "07", body = {}, parts = {
+        { "Hat_RiotHelmet" },
+        { "Shirt_PoliceBlue", "Vest_BulletPolice", "ElbowPad_Left_Tactical", "ElbowPad_Right_Tactical" },
+        { "Trousers_Police", "Holster_Black", "ShinKneeGuard_L_Protective", "ShinKneeGuard_R_Protective" },
+        { "Gloves_LeatherGlovesBlack", "Socks_Heavy", "Shoes_BlackBoots" } } },
+    { base = "R03", kind = "roach", from = "03", body = { "Knox_RoachTorso_M", "Knox_RoachTorso_F" }, parts = {
+        { "Tshirt_DefaultTEXTURE" }, { "Knox_RoachVest" }, { "Hat_HardHat" }, { "Knox_RoachRespirator" }, { "Bag_Satchel" } } },
+    { base = "R04", kind = "tracer", from = "04", body = {}, parts = {
+        { "Knox_TracerTiedSuit" }, { "Vest_DefaultTEXTURE" }, { "Socks_Long_White" }, { "Shoes_TrainerTINT" }, { "Bag_SheetSlingBag" } } },
+    { base = "R05", kind = "slammer", from = "05", body = { "Knox_MuscleUpper_M", "Knox_SlammerBody_M" }, parts = {
+        { "Trousers_Denim" }, { "Knox_SlammerGasMask" } } },
+    { base = "R06", kind = "sprinter", from = "06", body = {}, parts = {
+        { "Trousers_Shellsuit_Teal" }, { "Jacket_Shellsuit_Teal" }, { "Bag_LeatherWaterBag" }, { "Shoes_TrainerTINT" } } },
+    -- 컬티스트 body = 파인 눈, 기도할 때 보이는 쥐 모형
+    { base = "R09", kind = "cultist", from = "09", body = { "Knox_CultistEyes_M", "Knox_CultistEyes_F", "Knox_CultistRats" }, parts = {
+        { "Knox_CultistHat" }, { "Knox_CultistHoodMask" }, { "Knox_CultistCape" }, { "Knox_CultistCoat" },
+        { "Shirt_Priest" }, { "Trousers_Suit" }, { "Gloves_FingerlessLeatherGloves_Black" }, { "Shoes_CowboyBoots_Black" } } },
 }
 M.RISEN_SLOT = {}   -- [부활 슬롯] = 종류
+M.RISEN_INFO = {}   -- [부활 슬롯] = { def = RISEN_DEFS 한 줄, bits = "0110" }
 
 local function bitCombos(n)
     local out = { "" }
@@ -117,30 +126,74 @@ local function bitCombos(n)
     return out
 end
 
-for kind, base in pairs(M.RISEN_BASE) do
-    local cos = M.COSMETICS[kind]
-    if cos and #cos > 0 then
-        local combos = bitCombos(#cos)
-        for i = 1, #combos do
-            local slot = base .. "_" .. combos[i]
-            M.SLOT_KIND[slot] = kind
-            M.RISEN_SLOT[slot] = kind
-        end
-    else
-        M.SLOT_KIND[base] = kind
-        M.RISEN_SLOT[base] = kind
+for d = 1, #M.RISEN_DEFS do
+    local def = M.RISEN_DEFS[d]
+    local combos = bitCombos(#def.parts)
+    for i = 1, #combos do
+        local slot = def.base .. "_" .. combos[i]
+        M.SLOT_KIND[slot] = def.kind
+        M.RISEN_SLOT[slot] = def.kind
+        M.RISEN_INFO[slot] = { def = def, bits = combos[i] }
     end
 end
 
---- 종류 + 남은 장식(present[i] = COSMETICS[kind][i] 를 입고 있음) -> 부활 슬롯
-function M.risenSlotFor(kind, present)
-    local base = M.RISEN_BASE[kind]
-    if not base then return nil end
-    local cos = M.COSMETICS[kind]
-    if not cos or #cos == 0 then return base end
-    local bits = ""
-    for i = 1, #cos do bits = bits .. ((present and present[i]) and "1" or "0") end
-    return base .. "_" .. bits
+--- 부활 슬롯을 고른다. slot = 죽을 때의 슬롯("02", "R02_1010" ...), 모르면 nil. worn = 지금 입은 의류 이름 집합,
+--- died = 죽는 순간 입고 있던 의류 이름 집합(없으면 nil). 묶음은 죽을 때 입고 있던 것이 전부 남아 있을 때만 1 이다.
+--- 이미 부활한 특좀이면 예전에 빠진 묶음은 다시 1 이 되지 않는다. 반환: 슬롯, 다 남지 않은 옷 이름 목록
+function M.risenSlotFor(kind, slot, worn, died)
+    local prev = slot and M.RISEN_INFO[slot]
+    local def = prev and prev.def.kind == kind and prev.def or nil
+    for d = 1, #M.RISEN_DEFS do
+        local e = M.RISEN_DEFS[d]
+        if not def and e.kind == kind and e.from == slot then def = e end
+    end
+    if not def then
+        for d = #M.RISEN_DEFS, 1, -1 do
+            if M.RISEN_DEFS[d].kind == kind then def = M.RISEN_DEFS[d] end
+        end
+        prev = nil
+    end
+    if not def then return nil, {} end
+    local bits, gone = "", {}
+    for i = 1, #def.parts do
+        local has, all = false, true
+        for _, name in ipairs(def.parts[i]) do
+            if worn[name] then
+                has = true
+            elseif not died or died[name] then
+                all = false
+                gone[#gone + 1] = name
+            end
+        end
+        local was = not prev or string.sub(prev.bits, i, i) == "1"
+        bits = bits .. ((has and all and was) and "1" or "0")
+    end
+    return def.base .. "_" .. bits, gone
+end
+
+--- 부활 슬롯이 입는 의류 이름 집합 (부활 슬롯이 아니면 nil)
+function M.risenClothing(slot)
+    local info = slot and M.RISEN_INFO[slot]
+    if not info then return nil end
+    local s = {}
+    for _, name in ipairs(info.def.body) do s[name] = true end
+    for i = 1, #info.def.parts do
+        if string.sub(info.bits, i, i) == "1" then
+            for _, name in ipairs(info.def.parts[i]) do s[name] = true end
+        end
+    end
+    return s
+end
+
+--- 착용 목록(WornItems) -> 의류 이름 배열
+function M.wornNames(worn)
+    local out = {}
+    for i = 0, (worn and worn:size() or 0) - 1 do
+        local it = worn:getItemByIndex(i)
+        local name = it and it:getClothingItemName()
+        if name then out[#out + 1] = name end
+    end
+    return out
 end
 
 -- 성별 고정 (addZombiesInOutfit femaleChance, 0~100). 없으면 50.
@@ -278,6 +331,19 @@ end
 -- 강령술(server.lua RiseUp)은 이 값으로 되살린 좀비의 옷 ID 를 되돌린다.
 M.PID_KEY = "KnoxVariantPid"
 
+-- 죽는 순간 실제로 입고 있던 의류 이름 (쉼표로 이음). 부활 때 시체에 남은 옷과 비교해 가져간 옷을 안다.
+-- 아웃핏 목록과 바로 비교하지 않는 이유: 같은 자리를 쓰는 옷은 하나만 남고, 짝 보호대는 엔진이 따로 붙인다.
+M.WORN_KEY = "KnoxVariantWorn"
+
+--- 시체에 적힌 "죽을 때 입고 있던 옷" 집합. 없으면 nil
+function M.recordedWornOf(obj)
+    local s = obj and obj:getModData()[M.WORN_KEY]
+    if type(s) ~= "string" then return nil end
+    local out = {}
+    for name in string.gmatch(s, "[^,]+") do out[name] = true end
+    return out
+end
+
 --- 시체(또는 그 시체에서 나온 좀비)의 modData 에 적힌 원래 옷 ID. 없으면 nil
 function M.recordedPidOf(obj)
     if not obj then return nil end
@@ -395,9 +461,9 @@ M.FIXED_HAIR = {
     cultist  = { maleHaircut = "Bald:100", femaleHaircut = "Bald:100", beard = "null:100" },   -- 후드에 가려진다. 안 정하면 옷 조합마다 머리가 다르게 뽑혀 부활할 때 바뀐다
 }
 -- 슬롯별 예외 (종류 정의보다 먼저 본다).
--- R03_00 = 맨몸 로치: 럼블러가 터질 때 나오는 로치(KnoxRumbler.ROACH_OUTFIT)가 이 슬롯이다. 안전모가 없어 대머리로 고정.
+-- R03_00000 = 맨몸 로치: 럼블러가 터질 때 나오는 로치(KnoxRumbler.ROACH_OUTFIT)가 이 슬롯이다. 안전모가 없어 대머리로 고정.
 M.FIXED_HAIR_SLOT = {
-    ["R03_00"] = { maleHaircut = "Bald:100", femaleHaircut = "Bald:100", beard = "null:100" },
+    ["R03_00000"] = { maleHaircut = "Bald:100", femaleHaircut = "Bald:100", beard = "null:100" },
 }
 
 local function registerFixedHair()
@@ -406,6 +472,7 @@ local function registerFixedHair()
         M.log("WARNING HairOutfitDefinitions.haircutOutfitDefinition missing, fixed hair not registered")
         return
     end
+    local risen = 0
     -- 종류의 모든 슬롯에 등록한다(브루트는 기본 02 + 폴백 07). outfitOf 는 모드 판정 결과를 캐시하므로
     -- 아이템 스크립트가 다 읽히기 전인 여기서는 부르지 않는다.
     for kind, kindDef in pairs(M.FIXED_HAIR) do
@@ -420,14 +487,17 @@ local function registerFixedHair()
                 if not found then
                     table.insert(defs, { outfit = outfit, femaleHaircut = def.femaleHaircut,
                         maleHaircut = def.maleHaircut, beard = def.beard })
-                    M.log("fixed hair registered outfit=" .. outfit .. " kind=" .. kind
+                    if M.RISEN_SLOT[slot] then
+                        risen = risen + 1   -- 수백 개라 한 줄로 묶어 적는다
+                    else M.log("fixed hair registered outfit=" .. outfit .. " kind=" .. kind
                         .. " femaleHaircut=" .. tostring(def.femaleHaircut)
                         .. " maleHaircut=" .. tostring(def.maleHaircut)
-                        .. " beard=" .. tostring(def.beard))
+                        .. " beard=" .. tostring(def.beard)) end
                 end
             end
         end
     end
+    M.log("fixed hair registered for risen outfits n=" .. risen)
 end
 registerFixedHair()
 
@@ -727,6 +797,7 @@ if not isClient() then
         local pid = z:getPersistentOutfitID()
         if M.kindOfPid(pid) then
             local md = z:getModData()
+            md[M.WORN_KEY] = table.concat(M.wornNames(z:getWornItems()), ",")
             if md[M.PID_KEY] ~= pid then
                 md[M.PID_KEY] = pid
                 M.log("pid recorded on death kind=" .. tostring(M.kindOfPid(pid)) .. " pid=" .. tostring(pid)

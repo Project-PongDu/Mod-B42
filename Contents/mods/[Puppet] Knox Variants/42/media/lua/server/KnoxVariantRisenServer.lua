@@ -6,7 +6,7 @@
 --   옷 ID 를 "부활 아웃핏"(KnoxVariantId.RISEN_SLOT)으로 바꿔 두면 다시 만들어져도 같은 모습·같은 규칙이다.
 --
 -- [일어날 때 하는 일]  (server.lua RiseUp 이 reanimate 직후, 첫 좀비 패킷이 나가기 전에 부른다)
---   1. 남은 장식(COSMETICS) 조합으로 부활 슬롯을 고른다.
+--   1. 시체에 남은 옷으로 부활 슬롯을 고른다 (KnoxVariantId.RISEN_DEFS). 가져간 옷이 든 묶음은 빠진다.
 --   2. 시체에 남아 있던 것은 하나도 버리지 않는다. 입고 있던 옷(바닐라 옷 포함)은 그대로 입고,
 --      들고 있던 소지품도 그대로 든다. 다시 죽이면 그대로 시체로 넘어간다. 플레이어가 가져가거나 버린 것만 빠진다.
 --      화면 외형은 옷 ID(부활 아웃핏 = 몸 + 남은 장식)로 입혀지므로, 바닐라 옷은 부활을 부른 쪽 모드가
@@ -31,9 +31,7 @@ local LOG = "[KnoxVariants][VariantRisen] "
 
 local function toSet(list)
     local s = {}
-    if list then
-        for i = 1, #list do s[list[i]] = true end
-    end
+    for i = 1, #list do s[list[i]] = true end
     return s
 end
 
@@ -49,26 +47,6 @@ function R.apply(zed, kind, recPid, sq)
     local inv = zed:getInventory()
     local worn = zed:getWornItems()
     local att = zed:getAttachedItems()
-    local cos = M.COSMETICS[kind] or {}
-    local cosSet = toSet(cos)
-    local bodySet = toSet(M.BODY_ITEMS[kind])
-
-    -- 1. 남은 장식
-    local present = {}
-    if worn then
-        for i = 0, worn:size() - 1 do
-            local it = worn:getItemByIndex(i)
-            if it then
-                local ft = it:getFullType()
-                for k = 1, #cos do
-                    if cos[k] == ft then
-                        present[k] = true
-                    end
-                end
-            end
-        end
-    end
-    local slot = M.risenSlotFor(kind, present)
 
     -- 원래 옷 ID: 시체 기록 > 좀비 현재 값(특좀일 때만) > 없으면 소환자 없음 + 좀비 성별
     local base = recPid
@@ -82,6 +60,11 @@ function R.apply(zed, kind, recPid, sq)
         female = base < 0
         variant = M.variantOf(base) or M.NO_SUMMONER
     end
+
+    -- 1. 남은 옷
+    local wornNow = toSet(M.wornNames(worn))
+    local died = M.recordedWornOf(zed)
+    local slot, gone = M.risenSlotFor(kind, base and M.slotOfPid(base), wornNow, died)
     local newPid = slot and M.pidForSlot(slot, female, variant)
     if not newPid then
         print(LOG .. "FAILED no risen outfit index kind=" .. tostring(kind) .. " slot=" .. tostring(slot)
@@ -92,15 +75,15 @@ function R.apply(zed, kind, recPid, sq)
     -- 2·3. 아이템 정리: 버리지도 지우지도 않는다. 입은 옷·부착물·소지품을 전부 그대로 둔다(개수만 센다).
     local kept, wornKept, carried = 0, 0, 0
     local wornNames, attNames = {}, {}
+    local inOutfit = M.risenClothing(slot)
     if worn then
         for i = 0, worn:size() - 1 do
             local it = worn:getItemByIndex(i)
-            local ft = it and it:getFullType()
-            if it and (bodySet[ft] or cosSet[ft]) then
+            if it and inOutfit[it:getClothingItemName() or ""] then
                 kept = kept + 1
             elseif it then
                 wornKept = wornKept + 1
-                wornNames[#wornNames + 1] = ft
+                wornNames[#wornNames + 1] = it:getFullType()
             end
         end
     end
@@ -119,7 +102,7 @@ function R.apply(zed, kind, recPid, sq)
     pcall(function() zed:onWornItemsChanged() end)
     print(LOG .. "risen kind=" .. tostring(kind) .. " slot=" .. slot .. " zid=" .. zid
         .. " pid " .. tostring(before) .. " -> " .. tostring(zed:getPersistentOutfitID())
-        .. " recorded=" .. tostring(recPid) .. " kept=" .. kept .. " wornKept=" .. wornKept .. " carried=" .. carried
+        .. " recorded=" .. tostring(recPid) .. " gone=" .. table.concat(gone, ",") .. " deathRecord=" .. tostring(died ~= nil) .. " kept=" .. kept .. " wornKept=" .. wornKept .. " carried=" .. carried
         .. " attached=" .. #attNames
         .. (#wornNames > 0 and (" worn=" .. table.concat(wornNames, ",")) or "")
         .. (#attNames > 0 and (" att=" .. table.concat(attNames, ",")) or ""))

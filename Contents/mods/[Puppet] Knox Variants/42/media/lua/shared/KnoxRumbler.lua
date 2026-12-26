@@ -90,7 +90,7 @@ R.BLAST_NEAR_HP  = 30
 R.BLAST_FAR_HP   = 10
 R.BLAST_MIN_HP   = 10     -- 폭발만으로는 체력이 이 밑으로 안 내려간다
 R.NOISE_R        = 30
-R.ROACH_OUTFIT   = "KnoxVariant_R03_00"   -- 맨몸 로치 (처치 보상 없음)
+R.ROACH_OUTFIT   = "KnoxVariant_R03_00000"   -- 맨몸 로치 (처치 보상 없음)
 
 -- ── 로치 발사 ──
 -- 클립 Zombie_KnoxRoach_Launch*.X : 비행 0.8초 5.2칸 + 착지 0.4초 0.8칸. 이동은 Translation_Data, 높이는 뼈로만 (좀비 z 는 그대로).
