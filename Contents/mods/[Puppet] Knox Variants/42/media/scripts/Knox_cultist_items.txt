@@ -85,6 +85,24 @@ module KnoxVariants
         Tags = base:ripclothingleather,
     }
 
+    /* 사제복. 로만칼라·긴소매·앞뒤 자락이 한 벌이고 셔츠 자리라 바지·코트·케이프와 같이 입는다.
+       자락 뒤판은 마스크 Dress(11)에 묶여 있어 Knox_CultistCoat 처럼 11 을 가리는 옷을 입으면 안 그려진다. */
+    item KnoxCultistCassock
+    {
+        DisplayCategory = Clothing,
+        ItemType = base:clothing,
+        Icon = KnoxCultistCassock,
+        BloodLocation = LongJacket,
+        BodyLocation = base:shirt,
+        ClothingItem = Knox_CultistCassock,
+        Weight = 0.5,
+        FabricType = Cotton,
+        Insulation = 0.3,
+        WindResistance = 0.2,
+        WorldStaticModel = Shirt_Ground,
+        Tags = base:ripclothingcotton,
+    }
+
     /* 눈이 파이고 피눈물이 흐르는 얼굴 덧칠. 남녀 얼굴 위치가 달라 한 장씩이다. 숨김 아이템이라 루팅창에 안 보이고 시체에 남는다. */
     item KnoxCultistEyes_M
     {

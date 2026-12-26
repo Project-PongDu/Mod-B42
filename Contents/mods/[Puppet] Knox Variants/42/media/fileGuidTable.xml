@@ -241,6 +241,10 @@
 		<guid>6d27fec4-88b1-5ac3-88ab-2e0d4cd440d4</guid>
 	</files>
 	<files>
+		<path>media/clothing/clothingItems/Knox_CultistCassock.xml</path>
+		<guid>214599b5-fc88-5a1a-bb79-ab1043a924f0</guid>
+	</files>
+	<files>
 		<path>media/clothing/clothingItems/Knox_CultistEyes_M.xml</path>
 		<guid>de56078d-46ab-584f-ad00-02c09b6a8d8c</guid>
 	</files>
