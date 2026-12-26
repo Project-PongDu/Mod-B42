@@ -8,6 +8,7 @@
 require "KnoxClock"
 require "KnoxCultistThrow"
 require "KnoxSlammer"
+require "KnoxVariants/cultist_sound"
 local T    = KnoxCultistThrow
 local SLAM = KnoxSlammer
 local LOG  = "[KnoxVariants][CultistThrow] "
@@ -98,6 +99,7 @@ function T.start(a)
         print(LOG .. "ignored: dead or in vehicle player=" .. tostring(p:getUsername()))
         return
     end
+    KnoxCultistSound.bites(p, tostring(a.kind), tonumber(a.along))
     local dx, dy = tonumber(a.dx), tonumber(a.dy)
     local front = a.side == "Front"
     local pl = T.plan(tostring(a.kind), tostring(a.side), tonumber(a.along), tonumber(a.lim))

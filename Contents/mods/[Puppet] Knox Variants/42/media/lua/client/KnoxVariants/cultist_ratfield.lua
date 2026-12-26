@@ -21,6 +21,7 @@
 --   F.spout(args)           : (x, y, z) 발밑에서 쥐 80마리가 솟아 (dx, dy) 쪽으로 넘어간다. 장판이 없어도 된다
 --   F.nirvana(x, y, h, lim0, lim1) : 너바나. 쥐 시체가 날아가 떨어지는 모습. 서버가 만든 실제 시체가 나타나는 만큼 지워진다
 --   F.stop(z)               : 그 컬티스트의 장판을 끈다
+--   F.records()             : 장판·파도·쥐기둥·시체 기록 (cultist_sound.lua 가 매 틱 읽어 소리를 맞춘다)
 require "KnoxClock"
 require "KnoxCultist"
 require "KnoxPlagueRat"
@@ -129,11 +130,12 @@ function F.abortVanish(z)
     if f and (f.col0 or f.rise0) then drop(keyOf(z), "vanish cancelled") end
 end
 
---- 도는 쥐를 코트 속으로 거두고 장판을 끈다
-function F.recall(k)
+--- 도는 쥐를 코트 속으로 거두고 장판을 끈다. quiet = 회수 소리를 내지 않는다 (너바나는 제 소리가 있다)
+function F.recall(k, quiet)
     local f = _fields[k]
     if not f then return end
     f.s0 = KnoxClock.now()
+    f.quiet = quiet
     f.rise0 = nil
     print(LOG .. "recall zid=" .. tostring(f.zid))
 end
@@ -214,6 +216,10 @@ function F.nirvana(x, y, h, lim0, lim1)
     print(LOG .. string.format("nirvana litter x=%.2f y=%.2f z=%d corpsesBefore=%d", x, y, e.h, e.base))
 end
 
+function F.records()
+    return _fields, _waves, _spouts, _litters
+end
+
 function F.stop(z)
     drop(keyOf(z), "stop")
 end
@@ -263,7 +269,7 @@ function F.onPlay(z, seq, opts)
         -- 너바나: 깔려 있던 장판은 몸속으로 빨려 들어간다. 돌진·라이즈 중이면 그대로 끝나게 둔다
         local f = _fields[k]
         if f and not f.s0 and not f.col0 and not f.rise0 then
-            F.recall(k)
+            F.recall(k, true)
         end
     elseif seq == "vanish" then
         if not _fields[k] then F.release(k, z, z:getX(), z:getY(), z:getZ(), -60000) end

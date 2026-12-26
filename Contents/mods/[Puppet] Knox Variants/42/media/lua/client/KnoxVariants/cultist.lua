@@ -18,6 +18,7 @@
 require "KnoxClock"
 require "KnoxCultist"
 require "KnoxSlammer"
+require "KnoxVariants/cultist_sound"
 local C    = KnoxCultist
 local SLAM = KnoxSlammer
 local LOG  = "[KnoxVariants][Cultist] "
@@ -158,6 +159,7 @@ local function aimVanish(e, el)
 end
 
 local function finish(k, e, why)
+    if why ~= "done" then KnoxCultistSound.skillCut(e) end
     if e.z and not e.z:isDead() and e.name ~= "death" then aimWave(e, true) end
     _seq[k] = nil
     local z = e.z
@@ -241,6 +243,7 @@ function M.play(z, name, opts)
     z:setVariable(C.VAR_ANIM, list[1])
     -- 바닥을 달리는 쥐 장판 (화면 연출, cultist_ratfield.lua)
     if KnoxCultistRatField then KnoxCultistRatField.onPlay(z, name, { dx = e.dx, dy = e.dy, dest = e.dest }) end
+    KnoxCultistSound.skill(z, name, e)
     print(LOG .. "play start zid=" .. tostring(z:getOnlineID()) .. " seq=" .. tostring(name)
         .. " clip=" .. tostring(list[1]) .. " state=" .. tostring(st) .. " owner=" .. tostring(isOwner(z))
         .. " female=" .. tostring(z:isFemale()) .. " outfit=" .. tostring(z:getOutfitName()))
@@ -275,6 +278,7 @@ local function tick(z, k)
     local e = _seq[k]
     if not e then return end
     e.z = z
+    KnoxCultistSound.muteGroan(z)
     local clip = e.list[e.i]
     local len = C.CLIP_MS[clip]
     local el = KnoxClock.now() - e.t0
@@ -534,6 +538,7 @@ Events.OnZombieDead.Add(function(z)
     _sense[k], _aggro[k], _sound[k], _noStrike[k], _ready[k], _struck[k] = nil, nil, nil, nil, nil, nil
     if not e then return end
     _seq[k] = nil
+    if e.name ~= "death" then KnoxCultistSound.skillCut(e) end
     clearAnim(z)   -- 동작 도중 죽었다: 바닐라 쓰러지는 동작이 나오게
     print(LOG .. "play dropped (dead) zid=" .. tostring(z:getOnlineID()) .. " seq=" .. tostring(e.name))
 end)

@@ -1,0 +1,349 @@
+module Base
+{
+
+    /* Cultist skill sounds, played by lua/client/KnoxVariants/cultist_sound.lua. Loudness is baked into the ogg files (mono), keep volume at 1.0 */
+    /* Several clips in one sound = picked at random */
+    sound KnoxCultist_Pray
+    {
+        category = Zombie,
+        is3D = true,
+        maxInstancesPerEmitter = 1,
+
+        clip
+        {
+            file = media/sound/KnoxCultist_Pray.ogg,
+            volume = 1.0,
+            distanceMin = 2,
+            distanceMax = 25,
+        }
+    }
+
+    sound KnoxCultist_RatPour
+    {
+        category = Zombie,
+        is3D = true,
+        maxInstancesPerEmitter = 1,
+
+        clip
+        {
+            file = media/sound/KnoxCultist_RatPour.ogg,
+            volume = 1.0,
+            distanceMin = 2,
+            distanceMax = 30,
+        }
+    }
+
+    sound KnoxCultist_RatField
+    {
+        category = Zombie,
+        loop = true,
+        is3D = true,
+        maxInstancesPerEmitter = 1,
+
+        clip
+        {
+            file = media/sound/KnoxCultist_RatField.ogg,
+            volume = 1.0,
+            distanceMin = 3,
+            distanceMax = 22,
+        }
+    }
+
+    sound KnoxCultist_SwarmCue
+    {
+        category = Zombie,
+        is3D = true,
+        maxInstancesPerEmitter = 1,
+
+        clip
+        {
+            file = media/sound/KnoxCultist_SwarmCue.ogg,
+            volume = 1.0,
+            distanceMin = 3,
+            distanceMax = 40,
+        }
+    }
+
+    sound KnoxCultist_SwarmSlam
+    {
+        category = Zombie,
+        is3D = true,
+        maxInstancesPerEmitter = 1,
+
+        clip
+        {
+            file = media/sound/KnoxCultist_SwarmSlam.ogg,
+            volume = 1.0,
+            distanceMin = 3,
+            distanceMax = 50,
+        }
+
+        clip
+        {
+            file = media/sound/KnoxCultist_SwarmSlam_2.ogg,
+            volume = 1.0,
+            distanceMin = 3,
+            distanceMax = 50,
+        }
+    }
+
+    sound KnoxCultist_SwarmWave
+    {
+        category = Zombie,
+        is3D = true,
+        maxInstancesPerEmitter = 1,
+
+        clip
+        {
+            file = media/sound/KnoxCultist_SwarmWave.ogg,
+            volume = 1.0,
+            distanceMin = 3,
+            distanceMax = 50,
+        }
+
+        clip
+        {
+            file = media/sound/KnoxCultist_SwarmWave_2.ogg,
+            volume = 1.0,
+            distanceMin = 3,
+            distanceMax = 50,
+        }
+    }
+
+    sound KnoxCultist_SnapCue
+    {
+        category = Zombie,
+        is3D = true,
+        maxInstancesPerEmitter = 1,
+
+        clip
+        {
+            file = media/sound/KnoxCultist_SnapCue.ogg,
+            volume = 1.0,
+            distanceMin = 3,
+            distanceMax = 35,
+        }
+    }
+
+    sound KnoxCultist_SnapWave
+    {
+        category = Zombie,
+        is3D = true,
+        maxInstancesPerEmitter = 1,
+
+        clip
+        {
+            file = media/sound/KnoxCultist_SnapWave.ogg,
+            volume = 1.0,
+            distanceMin = 3,
+            distanceMax = 40,
+        }
+
+        clip
+        {
+            file = media/sound/KnoxCultist_SnapWave_2.ogg,
+            volume = 1.0,
+            distanceMin = 3,
+            distanceMax = 40,
+        }
+    }
+
+    sound KnoxCultist_SpoutGather
+    {
+        category = Zombie,
+        is3D = true,
+        maxInstancesPerEmitter = 1,
+
+        clip
+        {
+            file = media/sound/KnoxCultist_SpoutGather.ogg,
+            volume = 1.0,
+            distanceMin = 3,
+            distanceMax = 30,
+        }
+
+        clip
+        {
+            file = media/sound/KnoxCultist_SpoutGather_2.ogg,
+            volume = 1.0,
+            distanceMin = 3,
+            distanceMax = 30,
+        }
+    }
+
+    sound KnoxCultist_SpoutBurst
+    {
+        category = Zombie,
+        is3D = true,
+        maxInstancesPerEmitter = 1,
+
+        clip
+        {
+            file = media/sound/KnoxCultist_SpoutBurst.ogg,
+            volume = 1.0,
+            distanceMin = 3,
+            distanceMax = 50,
+        }
+
+        clip
+        {
+            file = media/sound/KnoxCultist_SpoutBurst_2.ogg,
+            volume = 1.0,
+            distanceMin = 3,
+            distanceMax = 50,
+        }
+
+        clip
+        {
+            file = media/sound/KnoxCultist_SpoutBurst_3.ogg,
+            volume = 1.0,
+            distanceMin = 3,
+            distanceMax = 50,
+        }
+    }
+
+    sound KnoxCultist_RatScatter
+    {
+        category = Zombie,
+        is3D = true,
+        maxInstancesPerEmitter = 1,
+
+        clip
+        {
+            file = media/sound/KnoxCultist_RatScatter.ogg,
+            volume = 1.0,
+            distanceMin = 2,
+            distanceMax = 30,
+        }
+
+        clip
+        {
+            file = media/sound/KnoxCultist_RatScatter_2.ogg,
+            volume = 1.0,
+            distanceMin = 2,
+            distanceMax = 30,
+        }
+    }
+
+    sound KnoxCultist_VanishCollapse
+    {
+        category = Zombie,
+        is3D = true,
+        maxInstancesPerEmitter = 1,
+
+        clip
+        {
+            file = media/sound/KnoxCultist_VanishCollapse.ogg,
+            volume = 1.0,
+            distanceMin = 2,
+            distanceMax = 35,
+        }
+    }
+
+    sound KnoxCultist_VanishRise
+    {
+        category = Zombie,
+        is3D = true,
+        maxInstancesPerEmitter = 1,
+
+        clip
+        {
+            file = media/sound/KnoxCultist_VanishRise.ogg,
+            volume = 1.0,
+            distanceMin = 3,
+            distanceMax = 45,
+        }
+    }
+
+    sound KnoxCultist_VanishBurst
+    {
+        category = Zombie,
+        is3D = true,
+        maxInstancesPerEmitter = 1,
+
+        clip
+        {
+            file = media/sound/KnoxCultist_VanishBurst.ogg,
+            volume = 1.0,
+            distanceMin = 3,
+            distanceMax = 45,
+        }
+    }
+
+    sound KnoxCultist_NirvanaPrelude
+    {
+        category = Zombie,
+        is3D = true,
+        maxInstancesPerEmitter = 1,
+
+        clip
+        {
+            file = media/sound/KnoxCultist_NirvanaPrelude.ogg,
+            volume = 1.0,
+            distanceMin = 2,
+            distanceMax = 30,
+        }
+    }
+
+    sound KnoxCultist_NirvanaBurst
+    {
+        category = Zombie,
+        is3D = true,
+        maxInstancesPerEmitter = 1,
+
+        clip
+        {
+            file = media/sound/KnoxCultist_NirvanaBurst.ogg,
+            volume = 1.0,
+            distanceMin = 3,
+            distanceMax = 80,
+        }
+    }
+
+    sound KnoxCultist_NirvanaRain
+    {
+        category = Zombie,
+        is3D = true,
+        maxInstancesPerEmitter = 1,
+
+        clip
+        {
+            file = media/sound/KnoxCultist_NirvanaRain.ogg,
+            volume = 1.0,
+            distanceMin = 3,
+            distanceMax = 40,
+        }
+    }
+
+    sound KnoxCultist_Recall
+    {
+        category = Zombie,
+        is3D = true,
+        maxInstancesPerEmitter = 1,
+
+        clip
+        {
+            file = media/sound/KnoxCultist_Recall.ogg,
+            volume = 1.0,
+            distanceMin = 2,
+            distanceMax = 25,
+        }
+    }
+
+    sound KnoxCultist_RatBite
+    {
+        category = Zombie,
+        loop = true,
+        is3D = true,
+        maxInstancesPerEmitter = 1,
+
+        clip
+        {
+            file = media/sound/KnoxCultist_RatBite.ogg,
+            volume = 1.0,
+            distanceMin = 2,
+            distanceMax = 25,
+        }
+    }
+
+}
