@@ -8,7 +8,7 @@
 --
 -- 새 특좀 장비를 이 방식으로 고정하려면 COSMETIC_LOOT 에 한 줄 추가 + 장식 의류(xml·스크립트·GUID)를 만든다.
 -- 장식 루팅 아이템은 그 장식을 실제로 입었을 때만 지급한다 (아웃핏 subItems 로 여럿 중 하나를 고르는 장비용).
--- REWARD_LOOT 는 장식과 무관한 처치 보상(트레이서 권총, 밴시 의약품, 로치 공구)이다.
+-- REWARD_LOOT 는 장식과 무관한 처치 보상(트레이서 권총, 밴시 의약품, 로치 공구, 컬티스트 왕진 도구)이다.
 --
 -- [루팅은 특좀 한 마리당 한 번]
 -- 처치 보상: 처음 소환된 특좀(기본 아웃핏)이 죽을 때만 준다. 강령술로 일어난 특좀은 옷 ID 가 부활 아웃핏
@@ -111,6 +111,14 @@ local REWARD_ITEMS = {
         { item = "Base.NailsBox", n = 1 },                                -- 못 상자
         { item = "Base.Rope", n = 2 },                                    -- 밧줄 2
     },
+    -- 컬티스트(역병의사): 왕진 도구 묶음
+    cultist = {
+        { oneOf = { "Base.Antibiotics", "Base.PillsAntiDep", "Base.PillsSleepingTablets", "Base.PillsVitamins" }, n = 1 },   -- 항생제 / 항우울제 / 수면제 / 카페인 알약 (진통제·긴장완화제는 밴시)
+        { item = "Base.Leech", nMin = 2, nMax = 3 },                      -- 거머리 2~3
+        { item = "Base.MortarPestle", n = 1 },                            -- 막자사발과 막자
+        { oneOf = { "Base.Comfrey", "Base.Plantain", "Base.WildGarlic2" }, n = 3 },   -- 나래지치 / 질경이 / 곰파 (한 종류로 3개)
+        { item = "Base.Scalpel", n = 1, chance = 50 },                    -- 메스 (50%)
+    },
 }
 
 local function giveRewardItems(z, inv, kind, zid)
@@ -140,6 +148,7 @@ local REWARD_LOOT = {
     tracer   = giveTracerPistol,
     banshee = giveRewardItems,
     roach    = giveRewardItems,
+    cultist  = giveRewardItems,
 }
 
 Events.OnZombieDead.Add(function(z)
