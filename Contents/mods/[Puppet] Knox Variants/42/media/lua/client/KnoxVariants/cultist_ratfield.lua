@@ -54,7 +54,7 @@ local SPOUT_END_S = 2.0      -- 마지막 쥐가 땅속으로 사라지는 때�
 local SPOUT_PUSH  = 2.0      -- 밀어낼 거리 3칸 / 1.5. 셰이더 geyAx 의 LAND 와 짝이다
 local SPIN_W      = 4.0      -- 회전 중심이 따라가는 빠르기 (1/초). 약 1초에 90%
 local SPIN_MAX    = 2.1      -- 중심이 컬티스트에게서 가장 멀리 가는 거리 (모델 길이, 약 3.2칸). 장판 반지름 3.15 에 가까우면 쥐가 한쪽에 몰린다
-local TURN_MAX    = 63.9     -- 모여 있던 시간의 한계 (초, 셰이더에 넘기는 자릿수)
+local TURN_WRAP   = 64       -- 모여 있던 시간은 이 값(초)에서 0 으로 되감는다. 셰이더 TURN_P 와 같은 값: 셰이더가 쥐마다 더 도는 빠르기를 이 주기에 맞춰 두어서 되감겨도 자리가 안 튄다
 local TURN_BACK   = 0.015    -- 다시 퍼진 뒤 1초마다 이만큼씩 되돌린다. 크면 그동안 쥐가 느려 보인다
 local SPIN_CAST   = 1 / 1.5  -- 쥐기둥 자리가 정해지기 전(0.3초)에는 휘두르는 쪽 1칸 앞을 향해 옮기기 시작한다
 local SPIN_CAST_MS = 800     -- 자리가 이만큼 안 정해지면 스킬이 끊긴 것으로 본다
@@ -448,7 +448,13 @@ local function stepCenter(f, now)
     local am = (s.vm + SPIN_W * om) * dt
     s.m = math.max(0, math.min(1, tm + (om + am) * e))
     s.vm = (s.vm - SPIN_W * am) * e
-    s.turn = math.min(TURN_MAX, math.max(0, s.turn + s.m * dt - (1 - s.m) * TURN_BACK * dt))
+    -- 한계에서 멈추면 그 뒤로는 모여도 더 빨라지지 않는다 (스파우트 약 30번 뒤부터 쥐가 오히려 느려졌다). 멈추지 않고 되감는다
+    local turn = math.max(0, s.turn + s.m * dt - (1 - s.m) * TURN_BACK * dt)
+    if turn >= TURN_WRAP then
+        turn = turn - TURN_WRAP
+        print(LOG .. "turn wrapped zid=" .. tostring(f.zid))
+    end
+    s.turn = turn
     if tm == 1 then s.back = nil end
     if tm == 0 and not s.back and s.m < 0.01 then
         s.back = true

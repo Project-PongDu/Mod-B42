@@ -56,6 +56,8 @@ const float HOLE = 0.352;      // empty circle left around the spout: 0.8 x the 
 float pullR(float rho) { float g = pow(min(rho / RMAX, 1.0), 1.0 + GATHER); return HOLE + (RMAX - HOLE) * g; }
 float rushK(float rho) { return mix(RUSH_IN, RUSH_OUT, smoothstep(0.45, 1.9, pullR(rho))); }
 float gM = 0.0;    // time spent gathered: rats on tightened circles have to go round faster to keep their running speed
+const float TURN_P = 64.0;    // gM wraps at this many seconds (Lua TURN_WRAP). Every rate multiplied by gM is rounded to whole cycles per TURN_P, so the wrap moves nothing
+float wrapW(float w) { return floor(w * TURN_P / TAU + 0.5) * TAU / TURN_P; }
 void fieldPos(float i, float ta, out vec2 pos, out vec2 dir) {
 	float s = 0.7 + 0.3 * hsh(i, 1.0);
 	float rho = sqrt(0.2025 + (9.9225 - 0.2025) * (i + hsh(i, 2.0)) / RN);
@@ -64,7 +66,7 @@ void fieldPos(float i, float ta, out vec2 pos, out vec2 dir) {
 	float r0 = 0.07 + 0.22 * hsh(i, 7.0);
 	float da = 0.5 + 0.6 * hsh(i, 8.0) + 0.35 * rho;
 	float tq = min(length(vec2(rho - r0, (r0 + rho) * 0.5 * da)) / v, 2.6);
-	float turn = gM * (v / rho) * (rushK(rho) * (rho / pullR(rho)) - 1.0);    // same while spiralling out, so a rat never catches up all at once
+	float turn = gM * wrapW((v / rho) * (rushK(rho) * (rho / pullR(rho)) - 1.0));    // same while spiralling out, so a rat never catches up all at once
 	if (ta < tq) {
 		float u = ta / tq;
 		float rr = r0 + (rho - r0) * u;
@@ -466,7 +468,7 @@ void main()
 	float sc = 1.0;
 	float wd = 1.0;
 	float gait = T * 3.75 + hsh(i, 10.0);
-	gait += gM * 3.75 * (rushK(sqrt(0.2025 + (9.9225 - 0.2025) * (i + hsh(i, 2.0)) / RN)) - 1.0);
+	gait += gM * floor(3.75 * (rushK(sqrt(0.2025 + (9.9225 - 0.2025) * (i + hsh(i, 2.0)) / RN)) - 1.0) * TURN_P + 0.5) / TURN_P;
 	bool hide = ta < 0.0;
 	vec3 up3 = vec3(0.0, 1.0, 0.0);
 	vec3 fw3 = vec3(0.0);
