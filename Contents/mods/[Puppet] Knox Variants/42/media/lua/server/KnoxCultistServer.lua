@@ -91,6 +91,7 @@ end
 local BLOCK_STATES = {
     climbfence = true, climbwindow = true, falldown = true, onground = true, getup = true,
     getdown = true, staggerback = true, hitreaction = true, falling = true, fakedead = true, bumped = true,
+    ["getup-fromonback"] = true, ["getup-fromonfront"] = true, ["staggerback-knockeddown"] = true,
 }
 local function stateOf(z)
     local s
@@ -99,8 +100,16 @@ local function stateOf(z)
     s = string.gsub(s, "%-network$", "")
     return s
 end
+-- 쓰러져 있는지. MP 서버의 원격 좀비는 isOnFloor 가 패킷으로 갱신되지 않는다 (NetworkZombieVariables.setBooleanVariables 는
+-- 부활한 플레이어 좀비일 때만 반영). 강령술로 살아난 좀비는 IsoDeadBody.reanimate 가 서버 사본에 setOnFloor(true) 를 박아
+-- 클라에서 일어나 걸어도 서버에선 계속 누운 것으로 남는다 -> 서버가 거는 스킬(랫스웜·배니시·리콜)이 한 번도 안 나갔다.
+-- 그래서 MP 는 소유 클라가 올린 상태 이름(getRealState)만 본다: 누운 상태는 BLOCK_STATES·FLOOR_STATES 에 있다
+local function isDown(z)
+    if MP and stateOf(z) ~= "" then return false end
+    return z:isKnockedDown() or z:isOnFloor()
+end
 local function canAct(z)
-    if z:isDead() or z:isKnockedDown() or z:isOnFloor() then return false end
+    if z:isDead() or isDown(z) then return false end
     return not BLOCK_STATES[stateOf(z)]
 end
 
@@ -661,7 +670,7 @@ local function stepStruck(rec, t)
     end
     if t < rec.nextVanish then return end
     if not C.STAGGER_STATES[stateOf(z)] and not canAct(z) then return end
-    if z:isKnockedDown() or z:isOnFloor() then return end
+    if isDown(z) then return end
     rec.struck = nil
     if not startVanish(rec, e.p, t, "struck", true) then return end
     rec.struckWas = e
@@ -718,7 +727,7 @@ local function stepDeath(rec, t)
     C.keepImmune(z)
     if not d.endAt then
         local s = stateOf(z)
-        if FLOOR_STATES[s] or z:isOnFloor() then
+        if FLOOR_STATES[s] or isDown(z) then
             dieOnFloor(rec, t, "down")
         elseif not (WAIT_STATES[s] and t - d.since < C.DEATH_WAIT_MS) then
             d.endAt = t + C.seqMs("death") + BUSY_PAD_MS
