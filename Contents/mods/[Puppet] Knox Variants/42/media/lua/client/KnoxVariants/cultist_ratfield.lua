@@ -241,7 +241,7 @@ function F.cancelSpout(z)
         local e = _spouts[i]
         local mine = (e.zobj ~= nil and e.zobj == z) or (e.zobj == nil and e.zid == z:getOnlineID())
         if mine and not e.back and not e.judged and now - e.t0 < C.SPOUT_HIT_MS - C.SPOUT_AIM_MS then
-            e.back, e.g0, any = now, (now - e.t0) / 1000, true
+            e.back, e.g0, any = now, (now - e.t0) / 1000 * C.SPOUT_SPEED, true
         end
     end
     return any
@@ -380,7 +380,7 @@ local function renderSpouts(now)
     local keep = {}
     for i = 1, #_spouts do
         local e = _spouts[i]
-        local g = (now - e.t0) / 1000
+        local g = (now - e.t0) / 1000 * C.SPOUT_SPEED   -- 셰이더의 쥐기둥 시간 (1배속 기준)
         if e.back then g = e.g0 - (now - e.back) / 1000 end
         if g >= 0 and g < SPOUT_END_S then
             keep[#keep + 1] = e

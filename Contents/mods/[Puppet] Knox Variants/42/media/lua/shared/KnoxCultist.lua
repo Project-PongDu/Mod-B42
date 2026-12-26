@@ -71,6 +71,9 @@ C.KIND = "cultist"
 C.VAR_ANIM = "KnoxCultistAnim"
 
 -- 클립 길이 (ms)
+-- 랫 스파우트 빠르기 (12-27 사용자: 1.2배속). 동작 길이·자리 잡는 때·맞는 때가 같이 당겨지고,
+-- cultist_ratfield.lua 가 쥐기둥 셰이더에 넘기는 시간에도 곱한다 (셰이더 안의 쥐기둥 시간표는 1배속 기준 그대로)
+C.SPOUT_SPEED = 1.2
 C.CLIP_MS = {
     PrayStart = 1600,
     PrayLoop  = 2000,
@@ -79,7 +82,7 @@ C.CLIP_MS = {
     RetrieveEnd = 950,
     Swarm     = 2000,
     Ground    = 2133,
-    Strike    = 2033,
+    Strike    = math.floor(2033 / C.SPOUT_SPEED + 0.5),   -- 1배속 2.03초
     VanishCollapse = 3050,
     VanishRise     = 3800,
     Death     = 3683,
@@ -138,8 +141,8 @@ C.DASH_OBJECT_PCT = 55          -- 파도가 지나간 문·건축물·금속 �
 
 -- ── 랫 스파우트 (2026-12-25 사용자 확정) ────────────────────────────────────
 C.SPOUT_RANGE = 3               -- 이 칸 안의 플레이어에게 쓴다
-C.SPOUT_AIM_MS  = 300           -- 이때 서 있던 자리로 정해진다. 쥐가 발밑에 모이기 시작한다
-C.SPOUT_HIT_MS  = 780           -- 이때 그 자리에 있으면 맞는다
+C.SPOUT_AIM_MS  = math.floor(300 / C.SPOUT_SPEED + 0.5)   -- (1배속 0.30초)        -- 이때 서 있던 자리로 정해진다. 쥐가 발밑에 모이기 시작한다
+C.SPOUT_HIT_MS  = math.floor(780 / C.SPOUT_SPEED + 0.5)   -- (1배속 0.78초)        -- 이때 그 자리에 있으면 맞는다
 C.SPOUT_BREAK_MS = 450          -- 솟기 전에 밀치기나 근접 무기에 맞으면 취소되고, 이만큼은 다시 쓰지 못한다 (12-26 사용자). 비틀거리는 시간과 비슷하게: 길면 바닐라 물기 동작이 보인다
 C.SPOUT_RADIUS  = 0.8           -- 맞는 반경 (칸)
 C.HIT_LEAD_MS   = 100           -- MP: 랫스웜 방향을 이만큼 먼저 정해 알린다 (다른 클라에 전해질 때까지의 지연)
