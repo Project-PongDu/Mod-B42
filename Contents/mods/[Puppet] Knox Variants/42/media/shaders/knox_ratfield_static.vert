@@ -49,6 +49,10 @@ bool riseKey(float i, out float hT, out float ph, out float lv, out float lt, ou
 
 const float RMAX = 3.15;
 const float GATHER = 1.5;
+const float RUSH_IN = 3.0;     // running speed while gathered: next to the spout
+const float RUSH_OUT = 1.5;    // and at the edge of the field
+// rho = the rat's own orbit radius; it is pulled in to RMAX * (rho / RMAX)^(1 + GATHER)
+float rushK(float rho) { return mix(RUSH_IN, RUSH_OUT, smoothstep(0.35, 1.9, RMAX * pow(min(rho / RMAX, 1.0), 1.0 + GATHER))); }
 float gM = 0.0;    // time spent gathered: rats on tightened circles have to go round faster to keep their running speed
 void fieldPos(float i, float ta, out vec2 pos, out vec2 dir) {
 	float s = 0.7 + 0.3 * hsh(i, 1.0);
@@ -73,7 +77,7 @@ void fieldPos(float i, float ta, out vec2 pos, out vec2 dir) {
 			float te = 0.255 + 1.7 * mod(i * 73.0, RN) / (RN - 1.0);
 			th = ph + 0.35 + (v / rho) * (ta + te - 1000.0 - J);
 		}
-		th += gM * clamp(ta - tq, 0.0, 1.0) * (v / rho) * (min(pow(rho / RMAX, -GATHER), 3.0) - 1.0);
+		th += gM * clamp(ta - tq, 0.0, 1.0) * (v / rho) * (rushK(rho) * min(pow(rho / RMAX, -GATHER), 5.0) - 1.0);
 		float amp = (0.02 + 0.05 * hsh(i, 3.0)) * clamp(ta - tq, 0.0, 1.0);
 		float rr = rho + amp * sin((2.0 + floor(3.0 * hsh(i, 4.0))) * th + TAU * hsh(i, 5.0));
 		vec2 e = vec2(cos(th), sin(th));
@@ -91,7 +95,7 @@ void recenter(float i, vec2 c, vec2 cv, float m, float md, inout vec2 pos, inout
 	float w = 1.0 - u * k;
 	vec2 e = pos / r;
 	pos = pos * k + c * w;
-	dir = normalize(dir * SPD * (0.7 + 0.3 * hsh(i, 1.0)) + cv * w + e * (r * k * log(u) * GATHER * md) + vec2(0.00001, 0.0));
+	dir = normalize(dir * SPD * (0.7 + 0.3 * hsh(i, 1.0)) * mix(1.0, rushK(r), m) + cv * w + e * (r * k * log(u) * GATHER * md) + vec2(0.00001, 0.0));
 }
 float backK(float t) { return 1.0 - smoothstep(0.0, 0.6, t); }
 float backV(float t) { float x = clamp(t / 0.6, 0.0, 1.0); return -10.0 * x * (1.0 - x); }
@@ -402,33 +406,36 @@ void main()
 	float pa = -100.0;
 	if (TintColour.y > 0.0 && TintColour.y < 0.9999999) {
 		float a = -TintColour.z;
-		float ah = floor(a / 4096.0);
-		cc = vec2(a - ah * 4096.0, ah) / 4094.0 * 8.0 - 4.0;
+		float at = floor(a / 262144.0);
+		a -= at * 262144.0;
+		float ah = floor(a / 512.0);
+		cc = vec2(a - ah * 512.0, ah) / 510.0 * 4.4 - 2.2;
 		float b = TintColour.y * 16777216.0 - 1.0;
-		float bh = floor(b / 128.0);
-		float bt = floor(bh / 2048.0);
-		float sp = (b - bh * 128.0) / 126.0 * 8.0 - 4.0;
+		float bh = floor(b / 64.0);
+		float bt = floor(bh / 1024.0);
+		float sp = (b - bh * 64.0) / 62.0 * 8.0 - 4.0;
 		float cl = max(length(cc), 0.02);
 		cv = cc / cl * sp;
-		gM = (bh - bt * 2048.0) / 256.0;
-		cm = bt / 63.0;
+		gM = at + (bh - bt * 1024.0) / 1024.0;
+		cm = bt / 254.0;
 		cd = sp / cl * cm;
 		pa = 0.0;
 	} else if (TintColour.z < -1.5 && TintColour.y < -999.0) {
 		float a = -TintColour.z - 2.0;
-		float ah = floor(a / 16384.0);
-		float b = a - ah * 16384.0;
-		float bh = floor(b / 128.0);
-		pa = ah / 1024.0 * TAU;
-		cc = vec2(b - bh * 128.0, bh) / 126.0 * 6.4 - 3.2;
+		float ah = floor(a / 4096.0);
+		float b = a - ah * 4096.0;
+		float bh = floor(b / 64.0);
+		float at = floor(ah / 512.0);
+		pa = (ah - at * 512.0) / 512.0 * TAU;
+		cc = vec2(b - bh * 64.0, bh) / 62.0 * 4.4 - 2.2;
 		float g = -TintColour.y - 1000.0;
 		float gh = floor(g / 2048.0);
 		S = (g - gh * 2048.0) / 512.0;
 		float g2 = floor(gh / 2.0);
 		S += (gh - g2 * 2.0) * 100.0;
-		float g3 = floor(g2 / 256.0);
-		gM = (g2 - g3 * 256.0) / 32.0;
-		cm = g3 / 15.0;
+		float g3 = floor(g2 / 512.0);
+		gM = (at * 512.0 + g2 - g3 * 512.0) / 32.0;
+		cm = g3 / 7.0;
 	}
 	bool cs = S > 450.0;
 	if (cs) S -= 500.0;
@@ -455,6 +462,7 @@ void main()
 	float sc = 1.0;
 	float wd = 1.0;
 	float gait = T * 3.75 + hsh(i, 10.0);
+	gait += gM * 3.75 * (rushK(sqrt(0.2025 + (9.9225 - 0.2025) * (i + hsh(i, 2.0)) / RN)) - 1.0);
 	bool hide = ta < 0.0;
 	vec3 up3 = vec3(0.0, 1.0, 0.0);
 	vec3 fw3 = vec3(0.0);

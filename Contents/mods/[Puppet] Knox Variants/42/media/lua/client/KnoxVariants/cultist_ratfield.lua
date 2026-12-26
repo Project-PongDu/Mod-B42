@@ -14,9 +14,9 @@
 -- 색 값은 엔진이 1 보다 큰 값만 자르므로(ImmutableColor) 음수로 넘긴다.
 --
 --   회전 중심 옮기기 (랫 스파우트 동안): 장판의 바깥 테두리는 그대로 두고, 쥐를 안쪽 고리로 끌어모으면서(m) 회전 중심을 쥐기둥 쪽으로 옮긴다
---        중심(x, y)과 m 은 스프링처럼 따라간다 (stepCenter). turn = 모여 있던 시간: 작은 고리에서도 달리는 빠르기가 유지되게 그만큼 더 돌린다
---        보통 장판  : 파랑 = -(중심 x, y 각 12비트), 초록 = (m 6비트, turn 11비트, 중심이 멀어지는 속도 7비트, + 1) / 2^24. 초록이 1 이면 안 옮긴 것
---        회수·콜랩스: 파랑 = -(방향 10비트, 중심 x, y 각 7비트) - 2, 초록 = -1000 - (m 4비트, turn 8비트, 콜랩스면 1, S 11비트). 셰이더가 0.6초 동안 되돌린다
+--        중심(x, y)과 m 은 스프링처럼 따라간다 (stepCenter). turn = 모여 있던 시간: 그만큼 더 돌려서 모여 있는 동안 빨리 달리게 한다 (셰이더 RUSH_IN 쥐기둥 옆 3배, RUSH_OUT 가장자리 1.5배)
+--        보통 장판  : 파랑 = -(turn 정수부 6비트, 중심 x, y 각 9비트), 초록 = (m 8비트, turn 소수부 10비트, 중심이 멀어지는 속도 6비트, + 1) / 2^24. 초록이 1 이면 안 옮긴 것
+--        회수·콜랩스: 파랑 = -(turn 윗자리 3비트, 방향 9비트, 중심 x, y 각 6비트) - 2, 초록 = -1000 - (m 3비트, turn 9비트, 콜랩스면 1, S 11비트). 셰이더가 0.6초 동안 되돌린다
 --
 --   F.onPlay(z, seq, opts)  : cultist.lua M.play 가 동작 클립을 시작할 때 부른다
 --        release = 쥐 풀기 / swarm = 파도만 돌진 (장판은 그대로) / recall = 회수하고 장판을 끈다 / swarmOnly = 즉발 스웜: 쥐 50마리를 바로 돌진시킨다
@@ -52,8 +52,8 @@ local SPOUT_END_S = 2.0      -- 마지막 쥐가 땅속으로 사라지는 때�
 local SPOUT_PUSH  = 2.0      -- 밀어낼 거리 3칸 / 1.5. 셰이더 geyAx 의 LAND 와 짝이다
 local SPIN_W      = 4.0      -- 회전 중심이 따라가는 빠르기 (1/초). 약 1초에 90%
 local SPIN_MAX    = 2.1      -- 중심이 컬티스트에게서 가장 멀리 가는 거리 (모델 길이, 약 3.2칸). 장판 반지름 3.15 에 가까우면 쥐가 한쪽에 몰린다
-local TURN_MAX    = 7.9      -- 모여 있던 시간의 한계 (초, 셰이더에 넘기는 자릿수)
-local TURN_BACK_S = 12       -- 다시 퍼진 뒤 이 시간에 걸쳐 되돌린다. 짧으면 그동안 쥐가 느려 보인다
+local TURN_MAX    = 63.9     -- 모여 있던 시간의 한계 (초, 셰이더에 넘기는 자릿수)
+local TURN_BACK   = 0.015    -- 다시 퍼진 뒤 1초마다 이만큼씩 되돌린다. 크면 그동안 쥐가 느려 보인다
 local SPIN_CAST   = 1 / 1.5  -- 쥐기둥 자리가 정해지기 전(0.3초)에는 휘두르는 쪽 1칸 앞을 향해 옮기기 시작한다
 local SPIN_CAST_MS = 800     -- 자리가 이만큼 안 정해지면 스킬이 끊긴 것으로 본다
 local _waves = {}    -- 배열: { z, zid, x, y, h, s0, ang, dx, dy, few, hit }  랫스웜 파도. 장판과 따로 그린다
@@ -416,7 +416,7 @@ local function stepCenter(f, now)
     local am = (s.vm + SPIN_W * om) * dt
     s.m = math.max(0, math.min(1, tm + (om + am) * e))
     s.vm = (s.vm - SPIN_W * am) * e
-    s.turn = math.min(TURN_MAX, s.turn + s.m * dt - s.turn * (1 - s.m) * dt / TURN_BACK_S)
+    s.turn = math.min(TURN_MAX, math.max(0, s.turn + s.m * dt - (1 - s.m) * TURN_BACK * dt))
     if tm == 1 then s.back = nil end
     if tm == 0 and not s.back and s.m < 0.01 then
         s.back = true
@@ -437,8 +437,11 @@ end
 function F.freezeCenter(f)
     local s = f.spin
     f.spin, f.cast = nil, nil
-    f.pack = s and pack(s.x, s.y, 3.2, 126, 128) or nil
-    f.pack2 = s and (step(s.turn, 0, 255 / 32, 255) + step(s.m, 0, 1, 15) * 256) * 4096 or nil
+    f.pack, f.pack2 = nil, nil
+    if not s then return end
+    local turn = step(s.turn, 0, 4095 / 32, 4095)
+    f.pack = pack(s.x, s.y, 2.2, 62, 64) + math.floor(turn / 512) * 2097152
+    f.pack2 = (turn % 512 + step(s.m, 0, 1, 7) * 512) * 4096
 end
 
 local function render()
@@ -523,12 +526,13 @@ local function render()
                         local s = f.spin
                         if s then
                             local d = math.max(0.02, math.sqrt(s.x * s.x + s.y * s.y))
+                            local turn = step(s.turn, 0, 65535 / 1024, 65535)
                             local out = (s.vx * s.x + s.vy * s.y) / d
-                            green = (step(out, -4, 4, 126) + (step(s.turn, 0, 2047 / 256, 2047) + step(s.m, 0, 1, 63) * 2048) * 128 + 1) / 16777216
-                            blue = -pack(s.x, s.y, 4, 4094, 4096)
+                            green = (step(out, -4, 4, 62) + (turn % 1024 + step(s.m, 0, 1, 254) * 1024) * 64 + 1) / 16777216
+                            blue = -(pack(s.x, s.y, 2.2, 510, 512) + math.floor(turn / 1024) * 262144)
                         end
                     elseif f.pack and not f.rise0 then
-                        blue = -(math.floor(f.ang / (2 * math.pi) * 1024 + 0.5) % 1024 * 16384 + f.pack) - 2
+                        blue = -(math.floor(f.ang / (2 * math.pi) * 512 + 0.5) % 512 * 4096 + f.pack) - 2
                         green = -1000 - (f.pack2 + (f.col0 and 2048 or 0) + math.min(2047, math.floor((f.col0 and S - 100 or S) * 512 + 0.5)))
                     end
                     item:setColorRed(-T)
