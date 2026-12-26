@@ -225,6 +225,36 @@ function S.sweep(x, y, z)
     log("sweep removed corpses=" .. n .. string.format(" around %.0f,%.0f,%d", x, y, math.floor(z)))
 end
 
+--- 반경 안의 살아있는 역병생쥐를 전부 없앤다 (죽이지 않고 지움 -> 시체가 안 남는다).
+--- 퐁듀 강령술(server.lua RiseUp)이 부른다. 시체는 부르는 쪽이 치운다. 지운 수를 돌려준다.
+function S.purgeLive(x, y, radius, why)
+    local objs = getCell():getObjectListForLua()
+    local r2 = radius * radius
+    local gone = {}
+    for i = 0, objs:size() - 1 do
+        local o = objs:get(i)
+        if instanceof(o, "IsoAnimal") and o:getAnimalType() == P.TYPE and not o:isDead() then
+            local dx, dy = o:getX() - x, o:getY() - y
+            if dx * dx + dy * dy < r2 then gone[#gone + 1] = o end
+        end
+    end
+    local n, failed = 0, 0
+    for i = 1, #gone do
+        local a = gone[i]
+        _rats[a] = nil
+        local ok, err = pcall(function() a:remove() end)
+        if ok then
+            n = n + 1
+        else
+            failed = failed + 1
+            if failed == 1 then log("ERROR purgeLive remove: " .. tostring(err)) end
+        end
+    end
+    log("purgeLive removed rats=" .. n .. " failed=" .. failed .. " why=" .. tostring(why)
+        .. string.format(" around %.0f,%.0f r=%.0f", x, y, radius))
+    return n
+end
+
 local function burst(e, t)
     local base = ZombRand(360)
     local list, short = {}, 0
