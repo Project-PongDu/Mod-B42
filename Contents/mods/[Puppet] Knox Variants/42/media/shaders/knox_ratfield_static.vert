@@ -1,7 +1,7 @@
 #version 330
 
 // Knox cultist rat field: one static mesh holding 300 rats, animated entirely here.
-// TintColour = (-T, -S, facing/pi). Meaning of T and S: see lua/client/KnoxVariants/cultist_ratfield.lua
+// TintColour = (-T, -S, facing/pi), or with a moved orbit center: green in (0,1) + blue (plain field), blue < -1.5 (S >= 0). See packing in cultist_ratfield.lua. Meaning of T and S: see lua/client/KnoxVariants/cultist_ratfield.lua
 // vertex = rat pose A, normal = pose B - pose A, floor(uv.x) = rat index. 1 unit = 1.5 tiles.
 // Clip timings/poses of VanishCollapse and VanishRise are baked into bodyLine/bodySpot/towerCut/armSpot. Keep them in sync.
 // Comments are ASCII on purpose (some GL drivers choke on UTF-8). Commented source is kept with the clip viewer.
@@ -47,6 +47,9 @@ bool riseKey(float i, out float hT, out float ph, out float lv, out float lt, ou
 	return arm;
 }
 
+const float RMAX = 3.15;
+const float GATHER = 1.5;
+float gM = 0.0;    // time spent gathered: rats on tightened circles have to go round faster to keep their running speed
 void fieldPos(float i, float ta, out vec2 pos, out vec2 dir) {
 	float s = 0.7 + 0.3 * hsh(i, 1.0);
 	float rho = sqrt(0.2025 + (9.9225 - 0.2025) * (i + hsh(i, 2.0)) / RN);
@@ -70,6 +73,7 @@ void fieldPos(float i, float ta, out vec2 pos, out vec2 dir) {
 			float te = 0.255 + 1.7 * mod(i * 73.0, RN) / (RN - 1.0);
 			th = ph + 0.35 + (v / rho) * (ta + te - 1000.0 - J);
 		}
+		th += gM * clamp(ta - tq, 0.0, 1.0) * (v / rho) * (min(pow(rho / RMAX, -GATHER), 3.0) - 1.0);
 		float amp = (0.02 + 0.05 * hsh(i, 3.0)) * clamp(ta - tq, 0.0, 1.0);
 		float rr = rho + amp * sin((2.0 + floor(3.0 * hsh(i, 4.0))) * th + TAU * hsh(i, 5.0));
 		vec2 e = vec2(cos(th), sin(th));
@@ -77,6 +81,20 @@ void fieldPos(float i, float ta, out vec2 pos, out vec2 dir) {
 		dir = vec2(-e.y, e.x);
 	}
 }
+
+// Orbit center moved to c while the outer edge of the field stays put: nested circles, inner rats move the most. cv = velocity of c.
+// m (0..1) also pulls every rat to an inner circle, so the field gets dense around c and thin at the edge. md = speed of m.
+void recenter(float i, vec2 c, vec2 cv, float m, float md, inout vec2 pos, inout vec2 dir) {
+	float r = max(length(pos), 0.0001);
+	float u = min(r / RMAX, 1.0);
+	float k = pow(u, GATHER * m);
+	float w = 1.0 - u * k;
+	vec2 e = pos / r;
+	pos = pos * k + c * w;
+	dir = normalize(dir * SPD * (0.7 + 0.3 * hsh(i, 1.0)) + cv * w + e * (r * k * log(u) * GATHER * md) + vec2(0.00001, 0.0));
+}
+float backK(float t) { return 1.0 - smoothstep(0.0, 0.6, t); }
+float backV(float t) { float x = clamp(t / 0.6, 0.0, 1.0); return -10.0 * x * (1.0 - x); }
 
 vec4 bodyLine(float q, float w) {
 	vec4 a = vec4(0.08, 0.02, 0.15, 0.16);
@@ -377,6 +395,41 @@ void main()
 {
 	float T = -TintColour.x;
 	float S = -TintColour.y;
+	vec2 cc = vec2(0.0);
+	vec2 cv = vec2(0.0);
+	float cm = 0.0;
+	float cd = 0.0;
+	float pa = -100.0;
+	if (TintColour.y > 0.0 && TintColour.y < 0.9999999) {
+		float a = -TintColour.z;
+		float ah = floor(a / 4096.0);
+		cc = vec2(a - ah * 4096.0, ah) / 4094.0 * 8.0 - 4.0;
+		float b = TintColour.y * 16777216.0 - 1.0;
+		float bh = floor(b / 128.0);
+		float bt = floor(bh / 2048.0);
+		float sp = (b - bh * 128.0) / 126.0 * 8.0 - 4.0;
+		float cl = max(length(cc), 0.02);
+		cv = cc / cl * sp;
+		gM = (bh - bt * 2048.0) / 256.0;
+		cm = bt / 63.0;
+		cd = sp / cl * cm;
+		pa = 0.0;
+	} else if (TintColour.z < -1.5 && TintColour.y < -999.0) {
+		float a = -TintColour.z - 2.0;
+		float ah = floor(a / 16384.0);
+		float b = a - ah * 16384.0;
+		float bh = floor(b / 128.0);
+		pa = ah / 1024.0 * TAU;
+		cc = vec2(b - bh * 128.0, bh) / 126.0 * 6.4 - 3.2;
+		float g = -TintColour.y - 1000.0;
+		float gh = floor(g / 2048.0);
+		S = (g - gh * 2048.0) / 512.0;
+		float g2 = floor(gh / 2.0);
+		S += (gh - g2 * 2.0) * 100.0;
+		float g3 = floor(g2 / 256.0);
+		gM = (g2 - g3 * 256.0) / 32.0;
+		cm = g3 / 15.0;
+	}
 	bool cs = S > 450.0;
 	if (cs) S -= 500.0;
 	bool few = !cs && S > 350.0;
@@ -386,6 +439,7 @@ void main()
 	bool gs = !cs && S > 250.0;
 	if (vn) S -= gs ? 300.0 : (rs ? 200.0 : 100.0);
 	float fa = TintColour.z * 3.14159265;
+	if (pa > -50.0) fa = pa;
 	vec2 F = vec2(cos(fa), sin(fa));
 	vec2 R = vec2(F.y, -F.x);
 
@@ -413,16 +467,29 @@ void main()
 		fieldPos(i, ta, pos, dir);
 		if (rs) {
 			rise(i, S, ta, F, pos, y, dir, up3, fw3, gait, sc, wd, hide);
+		} else if (S < 0.0) {
+			recenter(i, cc, cv, cm, cd, pos, dir);
 		} else if (S >= 0.0) {
 			float rho = length(pos);
+			recenter(i, cc * backK(S), cc * backV(S), cm * backK(S), cm * backV(S), pos, dir);
 			float hit = 0.5 + (vn ? 2.45 * sqrt(i / (RN - 1.0)) : 0.97 * i / (RN - 1.0));
 			float off = hit - 0.30;
 			float lr = 0.40 + 0.13 * mod(i * 7.0, 5.0) / 4.0;
 			float st = off - clamp((rho - lr) / RUNV, 0.18, off);
+			if (dot(cc, cc) > 0.0) {
+				vec2 A0; vec2 t0;
+				fieldPos(i, ta - (S - st), A0, t0);
+				recenter(i, cc * backK(st), vec2(0.0), cm * backK(st), 0.0, A0, t0);
+				rho = length(A0);
+				hit = max(hit, 0.30 + max(rho - lr, 0.0) / (RUNV * 1.5));
+				off = hit - 0.30;
+				st = off - clamp((rho - lr) / RUNV, 0.18, off);
+			}
 			float outT = 2.03 + 0.67 / DSH * mod(i * 29.0, RN) / (RN - 1.0);
 			if (S >= st) {
 				vec2 A; vec2 tg;
 				fieldPos(i, ta - (S - st), A, tg);
+				recenter(i, cc * backK(st), cc * backV(st), cm * backK(st), cm * backV(st), A, tg);
 				float r = max(length(A), 0.001);
 				vec2 ux = A / r;
 				vec2 C = ux * min(lr, max(r * 0.85, 0.25));

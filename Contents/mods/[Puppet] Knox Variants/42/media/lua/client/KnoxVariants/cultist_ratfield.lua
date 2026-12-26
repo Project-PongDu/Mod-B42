@@ -13,6 +13,11 @@
 --   파랑 = 방향/pi  랫스웜에서 컬티스트가 보는 방향. 모델 좌표 (x, z) = 타일 (x, -y) / 1.5
 -- 색 값은 엔진이 1 보다 큰 값만 자르므로(ImmutableColor) 음수로 넘긴다.
 --
+--   회전 중심 옮기기 (랫 스파우트 동안): 장판의 바깥 테두리는 그대로 두고, 쥐를 안쪽 고리로 끌어모으면서(m) 회전 중심을 쥐기둥 쪽으로 옮긴다
+--        중심(x, y)과 m 은 스프링처럼 따라간다 (stepCenter). turn = 모여 있던 시간: 작은 고리에서도 달리는 빠르기가 유지되게 그만큼 더 돌린다
+--        보통 장판  : 파랑 = -(중심 x, y 각 12비트), 초록 = (m 6비트, turn 11비트, 중심이 멀어지는 속도 7비트, + 1) / 2^24. 초록이 1 이면 안 옮긴 것
+--        회수·콜랩스: 파랑 = -(방향 10비트, 중심 x, y 각 7비트) - 2, 초록 = -1000 - (m 4비트, turn 8비트, 콜랩스면 1, S 11비트). 셰이더가 0.6초 동안 되돌린다
+--
 --   F.onPlay(z, seq, opts)  : cultist.lua M.play 가 동작 클립을 시작할 때 부른다
 --        release = 쥐 풀기 / swarm = 파도만 돌진 (장판은 그대로) / recall = 회수하고 장판을 끈다 / swarmOnly = 즉발 스웜: 쥐 50마리를 바로 돌진시킨다
 --        vanish = 쥐가 눕는 몸을 덮고 같이 땅속으로 사라진 뒤, 목적지(opts.dest, 없으면 제자리)에서 쥐탑을 쌓았다가 흩어져 다시 장판이 된다
@@ -45,6 +50,12 @@ local LOST_MS     = 3000     -- 칸을 이만큼 못 얻으면 언로드로 본�
 local _fields = {}   -- [키] = { z = 좀비 | nil, x, y, h, t0, s0, ang }
 local SPOUT_END_S = 2.0      -- 마지막 쥐가 땅속으로 사라지는 때는 약 1.8초
 local SPOUT_PUSH  = 2.0      -- 밀어낼 거리 3칸 / 1.5. 셰이더 geyAx 의 LAND 와 짝이다
+local SPIN_W      = 4.0      -- 회전 중심이 따라가는 빠르기 (1/초). 약 1초에 90%
+local SPIN_MAX    = 2.1      -- 중심이 컬티스트에게서 가장 멀리 가는 거리 (모델 길이, 약 3.2칸). 장판 반지름 3.15 에 가까우면 쥐가 한쪽에 몰린다
+local TURN_MAX    = 7.9      -- 모여 있던 시간의 한계 (초, 셰이더에 넘기는 자릿수)
+local TURN_BACK_S = 12       -- 다시 퍼진 뒤 이 시간에 걸쳐 되돌린다. 짧으면 그동안 쥐가 느려 보인다
+local SPIN_CAST   = 1 / 1.5  -- 쥐기둥 자리가 정해지기 전(0.3초)에는 휘두르는 쪽 1칸 앞을 향해 옮기기 시작한다
+local SPIN_CAST_MS = 800     -- 자리가 이만큼 안 정해지면 스킬이 끊긴 것으로 본다
 local _waves = {}    -- 배열: { z, zid, x, y, h, s0, ang, dx, dy, few, hit }  랫스웜 파도. 장판과 따로 그린다
 local _spouts = {}   -- 배열: { x, y, h, t0, ang }
 local LITTER_R    = 3        -- 흩뿌려지는 반경(칸). KnoxPlagueRat.CORPSE_R 과 같다
@@ -134,6 +145,7 @@ end
 function F.recall(k, quiet)
     local f = _fields[k]
     if not f then return end
+    F.freezeCenter(f)
     f.s0 = KnoxClock.now()
     f.quiet = quiet
     f.rise0 = nil
@@ -160,6 +172,7 @@ end
 function F.collapse(k, dx, dy, dest)
     local f = _fields[k]
     if not f then return false end
+    if not f.s0 then F.freezeCenter(f) end
     f.s0 = nil
     f.col0 = KnoxClock.now()
     f.ang = angleOf(dx, dy)
@@ -180,6 +193,8 @@ end
 --- 아직 안 솟은 쥐기둥을 취소한다: 모이던 쥐가 왔던 길로 흩어진다. 반환: 취소한 것이 있으면 true
 function F.cancelSpout(z)
     local now, any = KnoxClock.now(), false
+    local f = _fields[keyOf(z)]
+    if f then f.cast = nil end
     for i = 1, #_spouts do
         local e = _spouts[i]
         local mine = (e.zobj ~= nil and e.zobj == z) or (e.zobj == nil and e.zid == z:getOnlineID())
@@ -258,6 +273,12 @@ function F.onPlay(z, seq, opts)
         F.release(k, z, z:getX(), z:getY(), z:getZ(), C.CLIP_MS.PrayStart)
     elseif seq == "recall" then
         F.recall(k)
+    elseif seq == "strike" then
+        local f = _fields[k]
+        if f and opts and tonumber(opts.dx) and tonumber(opts.dy) then
+            f.cast = { x = tonumber(opts.dx) * SPIN_CAST, y = -tonumber(opts.dy) * SPIN_CAST, t0 = KnoxClock.now() }
+            print(LOG .. "orbit center moves to spout zid=" .. tostring(f.zid))
+        end
     elseif seq == "swarm" or seq == "swarmOnly" then
         local dx, dy = opts and tonumber(opts.dx), opts and tonumber(opts.dy)
         if not dx or not dy then
@@ -354,6 +375,72 @@ local function renderWaves(now)
     _waves = keep
 end
 
+-- 회전 중심이 가야 할 자리 (모델 좌표)와 모이는 정도(0 | 1). 이 컬티스트의 쥐기둥이 살아 있으면 그 자리, 아니면 0, 0, 0
+local function spinTarget(f, now)
+    for i = #_spouts, 1, -1 do
+        local e = _spouts[i]
+        if ((e.zobj ~= nil and e.zobj == f.z) or (e.zobj == nil and e.zid == f.zid)) and not e.back then
+            f.cast = nil
+            if (now - e.t0) >= C.seqMs("strike") - C.SPOUT_AIM_MS then return 0, 0, 0 end   -- 동작이 끝났다
+            local x, y = (e.x - f.x) / 1.5, -(e.y - f.y) / 1.5
+            local d = math.sqrt(x * x + y * y)
+            if d > SPIN_MAX then x, y = x * SPIN_MAX / d, y * SPIN_MAX / d end
+            return x, y, 1
+        end
+    end
+    local c = f.cast
+    if c then
+        if now - c.t0 < SPIN_CAST_MS then return c.x, c.y, 1 end
+        f.cast = nil
+    end
+    return 0, 0, 0
+end
+
+-- 중심을 한 걸음 옮긴다 (임계 감쇠 스프링: 출렁이지 않고, 도중에 목표가 바뀌어도 안 튄다)
+local function stepCenter(f, now)
+    local tx, ty, tm = spinTarget(f, now)
+    local s = f.spin
+    if not s then
+        if tm == 0 then return end
+        s = { x = 0, y = 0, vx = 0, vy = 0, m = 0, vm = 0, turn = 0, t = now }
+        f.spin = s
+    end
+    local dt = math.max(0, math.min(now - s.t, 100)) / 1000
+    s.t = now
+    local e = math.exp(-SPIN_W * dt)
+    local ox, oy = s.x - tx, s.y - ty
+    local ax, ay = (s.vx + SPIN_W * ox) * dt, (s.vy + SPIN_W * oy) * dt
+    s.x, s.y = tx + (ox + ax) * e, ty + (oy + ay) * e
+    s.vx, s.vy = (s.vx - SPIN_W * ax) * e, (s.vy - SPIN_W * ay) * e
+    local om = s.m - tm
+    local am = (s.vm + SPIN_W * om) * dt
+    s.m = math.max(0, math.min(1, tm + (om + am) * e))
+    s.vm = (s.vm - SPIN_W * am) * e
+    s.turn = math.min(TURN_MAX, s.turn + s.m * dt - s.turn * (1 - s.m) * dt / TURN_BACK_S)
+    if tm == 1 then s.back = nil end
+    if tm == 0 and not s.back and s.m < 0.01 then
+        s.back = true
+        print(LOG .. "orbit center back zid=" .. tostring(f.zid) .. string.format(" turn=%.1f", s.turn))
+    end
+    if s.back and s.turn < 0.004 then f.spin = nil end
+end
+
+-- 두 값을 정수 하나로 (셰이더가 푼다). r = 값의 범위 +-r, n = 가장 큰 칸 번호
+local function step(v, lo, hi, n)
+    return math.floor(math.max(0, math.min(1, (v - lo) / (hi - lo))) * n + 0.5)
+end
+local function pack(x, y, r, n, base)
+    return step(x, -r, r, n) + step(y, -r, r, n) * base
+end
+
+--- 회수나 콜랩스가 시작된다: 지금 중심을 적어 두고, 가운데로 되돌리는 건 셰이더에 맡긴다
+function F.freezeCenter(f)
+    local s = f.spin
+    f.spin, f.cast = nil, nil
+    f.pack = s and pack(s.x, s.y, 3.2, 126, 128) or nil
+    f.pack2 = s and (step(s.turn, 0, 255 / 32, 255) + step(s.m, 0, 1, 15) * 256) * 4096 or nil
+end
+
 local function render()
     local now = KnoxClock.now()
     renderWaves(now)
@@ -430,9 +517,23 @@ local function render()
                         print(LOG .. "skipped: display option '3D ground items' is off")
                     end
                 else
+                    local green, blue = -S, f.ang / math.pi
+                    if S < 0 then
+                        stepCenter(f, now)
+                        local s = f.spin
+                        if s then
+                            local d = math.max(0.02, math.sqrt(s.x * s.x + s.y * s.y))
+                            local out = (s.vx * s.x + s.vy * s.y) / d
+                            green = (step(out, -4, 4, 126) + (step(s.turn, 0, 2047 / 256, 2047) + step(s.m, 0, 1, 63) * 2048) * 128 + 1) / 16777216
+                            blue = -pack(s.x, s.y, 4, 4094, 4096)
+                        end
+                    elseif f.pack and not f.rise0 then
+                        blue = -(math.floor(f.ang / (2 * math.pi) * 1024 + 0.5) % 1024 * 16384 + f.pack) - 2
+                        green = -1000 - (f.pack2 + (f.col0 and 2048 or 0) + math.min(2047, math.floor((f.col0 and S - 100 or S) * 512 + 0.5)))
+                    end
                     item:setColorRed(-T)
-                    item:setColorGreen(-S)
-                    item:setColorBlue(f.ang / math.pi)
+                    item:setColorGreen(green)
+                    item:setColorBlue(blue)
                     Render3DItem(item, sq, f.x, f.y, f.h, 0)
                     if not f.drawn then
                         f.drawn = true
