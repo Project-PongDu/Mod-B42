@@ -21,7 +21,7 @@ module Base
         scale = 0.6,
         attachment world
         {
-            offset = 0.0189 0.0341 -0.0020,
+            offset = 0.0312 -0.0090 -0.0020,
             rotate = 0.0 0.0 90.0,
         }
     }
