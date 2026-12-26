@@ -51,8 +51,10 @@ const float RMAX = 3.15;
 const float GATHER = 1.5;
 const float RUSH_IN = 3.0;     // running speed while gathered: next to the spout
 const float RUSH_OUT = 1.5;    // and at the edge of the field
-// rho = the rat's own orbit radius; it is pulled in to RMAX * (rho / RMAX)^(1 + GATHER)
-float rushK(float rho) { return mix(RUSH_IN, RUSH_OUT, smoothstep(0.35, 1.9, RMAX * pow(min(rho / RMAX, 1.0), 1.0 + GATHER))); }
+const float HOLE = 0.44;       // empty circle left around the spout: outer rim of the foot of the rat column (geyR(0) + lay)
+// Orbit radius of a rat while gathered. rho = its own orbit radius
+float pullR(float rho) { float g = pow(min(rho / RMAX, 1.0), 1.0 + GATHER); return HOLE + (RMAX - HOLE) * g; }
+float rushK(float rho) { return mix(RUSH_IN, RUSH_OUT, smoothstep(0.45, 1.9, pullR(rho))); }
 float gM = 0.0;    // time spent gathered: rats on tightened circles have to go round faster to keep their running speed
 void fieldPos(float i, float ta, out vec2 pos, out vec2 dir) {
 	float s = 0.7 + 0.3 * hsh(i, 1.0);
@@ -77,7 +79,7 @@ void fieldPos(float i, float ta, out vec2 pos, out vec2 dir) {
 			float te = 0.255 + 1.7 * mod(i * 73.0, RN) / (RN - 1.0);
 			th = ph + 0.35 + (v / rho) * (ta + te - 1000.0 - J);
 		}
-		th += gM * clamp(ta - tq, 0.0, 1.0) * (v / rho) * (rushK(rho) * min(pow(rho / RMAX, -GATHER), 5.0) - 1.0);
+		th += gM * clamp(ta - tq, 0.0, 1.0) * (v / rho) * (rushK(rho) * (rho / pullR(rho)) - 1.0);
 		float amp = (0.02 + 0.05 * hsh(i, 3.0)) * clamp(ta - tq, 0.0, 1.0);
 		float rr = rho + amp * sin((2.0 + floor(3.0 * hsh(i, 4.0))) * th + TAU * hsh(i, 5.0));
 		vec2 e = vec2(cos(th), sin(th));
@@ -93,9 +95,10 @@ void recenter(float i, vec2 c, vec2 cv, float m, float md, inout vec2 pos, inout
 	float u = min(r / RMAX, 1.0);
 	float k = pow(u, GATHER * m);
 	float w = 1.0 - u * k;
+	float h = HOLE * m;
 	vec2 e = pos / r;
-	pos = pos * k + c * w;
-	dir = normalize(dir * SPD * (0.7 + 0.3 * hsh(i, 1.0)) * mix(1.0, rushK(r), m) + cv * w + e * (r * k * log(u) * GATHER * md) + vec2(0.00001, 0.0));
+	pos = e * (r * k + h * w) + c * w;
+	dir = normalize(dir * SPD * (0.7 + 0.3 * hsh(i, 1.0)) * mix(1.0, rushK(r), m) + cv * w + e * ((r - h * u) * k * log(u) * GATHER + HOLE * w) * md + vec2(0.00001, 0.0));
 }
 float backK(float t) { return 1.0 - smoothstep(0.0, 0.6, t); }
 float backV(float t) { float x = clamp(t / 0.6, 0.0, 1.0); return -10.0 * x * (1.0 - x); }
