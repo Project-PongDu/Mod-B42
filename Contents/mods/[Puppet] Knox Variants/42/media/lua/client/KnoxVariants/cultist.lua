@@ -28,6 +28,7 @@ local M = {}
 local _seq = {}   -- [키] = { z, name, list, i, t0, held, dx, dy, dest }  재생 중인 동작
 local _sense = {} -- [키] = 다음 감각 판정 시각
 local _aggro = {} -- [키] = { p, untilMs }  소유 클라가 아는 표적. 엔진은 강제로 찾은 표적을 바로 버리므로(기억 시간이 안 늘어난다) 따로 기억한다
+local _wallNext = {} -- [키] = 두드리기 대신 쓰는 스파우트를 다시 시작할 수 있는 시각 (서버가 앞의 것을 끝낸 뒤)
 local _noStrike = {} -- [키] = 이때까지 스파우트를 새로 시작하지 않는다 (맞아서 끊긴 뒤)
 local _ready = {} -- [키] = 배니시를 다시 쓸 수 있는 시각 (서버 쿨타임의 사본. 없으면 쓸 수 있다)
 local _struck = {} -- [키] = { p, dest }  방금 맞았다: 다음 업데이트에서 비틀거림 대신 배니시로 바꾼다
@@ -204,6 +205,17 @@ local function startWait(z, k, p, untilMs)
 end
 
 local function stepWait(z, k, e)
+    if e.wall then
+        -- 두드리기(thump) 대신 서 있는 중: 상대가 없다. 다음 스파우트를 쓸 수 있을 때까지 보던 쪽을 본다
+        if KnoxClock.now() >= e.untilMs or not isOwner(z) or z:isOnFloor() or z:isKnockedDown() or stateOf(z) ~= "thump" then
+            finish(k, e, "done")
+            return
+        end
+        z:setVariable(C.progressVar("Strike"), 1)
+        if z:getVariableString(C.VAR_ANIM) ~= "Strike" then z:setVariable(C.VAR_ANIM, "Strike") end
+        if SLAM.holdAI and SLAM.holdAI(z) then e.held = true end
+        return
+    end
     local p, st = e.target, stateOf(z)
     local dx, dy = p:getX() - z:getX(), p:getY() - z:getY()
     local d = math.sqrt(dx * dx + dy * dy)
@@ -444,11 +456,11 @@ local function chasingSound(z)
     return pfb ~= nil and pfb:isGoalSound()
 end
 
-local function tellStarted(z, seq, p)
+local function tellStarted(z, seq, p, dx, dy)
     if isClient() then
-        sendClientCommand(getPlayer(), C.NET, "Started", { zid = z:getOnlineID(), seq = seq, pid = p and p:getOnlineID() or -1 })
+        sendClientCommand(getPlayer(), C.NET, "Started", { zid = z:getOnlineID(), seq = seq, pid = p and p:getOnlineID() or -1, dx = dx, dy = dy })
     elseif KnoxCultistServer then
-        KnoxCultistServer.started(z, seq, p)
+        KnoxCultistServer.started(z, seq, p, dx, dy)
     end
 end
 
@@ -461,6 +473,27 @@ local function startOwn(z, k, seq, p)
         if d > 0.01 then opts = { dx = dx / d, dy = dy / d } end
     end
     if M.play(z, seq, opts) then tellStarted(z, seq, p) end
+end
+
+-- 두드리기(thump) 대신 랫 스파우트 (12-27 사용자: 손·머리로 두드리는 동작은 아예 나오지 않는다. 물기를 스파우트로 바꾼 것과 같다).
+-- 표적이 없어도 쓴다. 서버가 보는 쪽 면을 부순다 (KnoxCultistServer.S.started -> startWallSpout).
+-- 서버가 앞의 스파우트를 끝낼 때까지는 휘두른 끝 자세로 서 있는다
+local function startOwnWall(z, k)
+    local t = KnoxClock.now()
+    local at = math.max(_noStrike[k] or 0, _wallNext[k] or 0)
+    if t < at then
+        _seq[k] = { z = z, name = "wait", list = C.SEQ.strike, i = 1, t0 = t, held = false, wall = true, untilMs = at }
+        z:setVariable(C.progressVar("Strike"), 1)
+        z:setVariable(C.VAR_ANIM, "Strike")
+        return
+    end
+    local v = z:getForwardDirection()
+    local dx, dy = v:getX(), v:getY()
+    if not M.play(z, "strike", { dx = dx, dy = dy }) then return end
+    _wallNext[k] = t + C.seqMs("strike") + C.BUSY_PAD_MS + 50
+    tellStarted(z, "strike", nil, dx, dy)
+    print(LOG .. "thump replaced by spout zid=" .. tostring(z:getOnlineID()) .. string.format(" dir=%.2f,%.2f", dx, dy)
+        .. " target=" .. tostring(z:getTarget() ~= nil) .. " field=" .. tostring(KnoxCultistRatField.has(z)))
 end
 
 -- 맞은 순간 (피해가 들어가기 전). 배니시를 쓸 수 있으면 적어만 두고, 피해와 맞은 반응이 정해진 뒤 다음 업데이트에서 바꾼다
@@ -511,12 +544,14 @@ local function cancelStrike(z, why)
 end
 
 -- 바닐라 동작을 대체한다 (소유 클라, 매 업데이트)
---   어그로가 끌렸는데 장판이 없다 -> 바로 기도 / 물기 상태(attack) -> 랫 스파우트
+--   어그로가 끌렸는데 장판이 없다 -> 바로 기도 / 물기 상태(attack) -> 랫 스파우트 / 두드리기 상태(thump) -> 그 면에 랫 스파우트
 local function replaceVanilla(z, k, st, tg, heard)
     if _seq[k] or not C.HOLD_STATES[st or ""] or z:isOnFloor() or z:isKnockedDown() then return end
-    if not KnoxCultistRatField.has(z) then
-        if tg or heard then startOwn(z, k, "release", nil) end
-    elseif st == "attack" and tg then
+    if not KnoxCultistRatField.has(z) and (tg or heard) then
+        startOwn(z, k, "release", nil)
+    elseif st == "thump" then
+        startOwnWall(z, k)
+    elseif KnoxCultistRatField.has(z) and st == "attack" and tg then
         local at = math.max(_noStrike[k] or 0, KnoxCultistThrow.safeUntil(tg))
         if KnoxClock.now() >= at then startOwn(z, k, "strike", tg) else startWait(z, k, tg, at) end
     end
@@ -592,6 +627,7 @@ Events.OnZombieDead.Add(function(z)
     local k = zkey(z)
     local e = _seq[k]
     _sense[k], _aggro[k], _sound[k], _noStrike[k], _ready[k], _struck[k] = nil, nil, nil, nil, nil, nil
+    _wallNext[k] = nil
     if not e then return end
     _seq[k] = nil
     if e.name ~= "death" then KnoxCultistSound.skillCut(e) end

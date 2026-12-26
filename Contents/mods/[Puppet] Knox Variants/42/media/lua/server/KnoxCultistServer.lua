@@ -9,6 +9,7 @@
 --            2칸 안으로 다가온 사람    -> 배니시 (스파우트보다 먼저, 쿨타임이면 스파우트)
 --            밀치기·근접 무기에 맞음  -> 배니시 (쿨타임이 아니면. 하던 스킬도 끊는다)
 --            경계 풀림 + 장판 있음    -> 리콜
+--            두드리는 중(thump)        -> 그 면에 랫 스파우트 (표적·장판이 없어도. 두드리는 동작은 나오지 않는다)
 --   step   체력이 C.HP_BUFFER 이하        -> 너바나 (startDeath / stepDeath, 쥐는 KnoxPlagueRatServer.lua)
 --   소유 클라가 동작을 시작하지 못하면 Rejected 로 알려 오고, 서버는 그 스킬을 되돌린다 (S.rejected)
 --   클라에 보내는 명령: Play { zid, seq, dx, dy, x2, y2, z2, dx2, dy2 } / VanishDest / Field(장판 유지 알림) / FieldOff
@@ -25,6 +26,7 @@ if isClient() then return end
 require "KnoxClock"
 require "KnoxVariantId"
 require "KnoxCultist"
+require "KnoxSlammer"
 require "KnoxCultistThrow"
 require "KnoxPlagueRat"
 local C = KnoxCultist
@@ -343,10 +345,12 @@ end
 
 -- 뭔가를 두드리는 중(thump)일 때 쓰는 스파우트 (12-27 사용자: 두드리는 대상이 무엇이든 스파우트로 부순다).
 -- 사람 대신 보는 쪽 바로 앞에 쥐기둥을 세우고, 솟는 순간 슬래머 돌진과 같은 함수로 그 면을 부순다 (건물 벽은 제외)
-local function startWallSpout(rec, t)
+-- (ox, oy) = 소유 클라가 알려 온 보는 방향 (S.started). 없으면 서버가 아는 방향
+local function startWallSpout(rec, t, ox, oy)
     local z = rec.z
     local fwd = z:getForwardDirection()
-    local dx, dy = dirTo(0, 0, fwd:getX(), fwd:getY())
+    local dx, dy
+    if ox and oy then dx, dy = dirTo(0, 0, ox, oy) else dx, dy = dirTo(0, 0, fwd:getX(), fwd:getY()) end
     rec.busyUntil = t + C.seqMs("strike") + BUSY_PAD_MS
     rec.seq, rec.beganAt = "strike", t
     rec.spout = { t0 = t, wall = true, dx = dx, dy = dy }
@@ -356,7 +360,8 @@ local function startWallSpout(rec, t)
     send("Play", a)
     local tt = z:getThumpTarget()
     log("wall spout start zid=" .. tostring(z:getOnlineID()) .. string.format(" dir=%.2f,%.2f", dx, dy)
-        .. " thumpTarget=" .. tostring(tt and tt:getObjectName()) .. " field=" .. tostring(rec.field))
+        .. " thumpTarget=" .. tostring(tt and tt:getObjectName()) .. " field=" .. tostring(rec.field)
+        .. " by=" .. ((ox and oy) and "owner" or "server"))
 end
 
 local function stepWallSpout(rec, e, t)
@@ -380,7 +385,7 @@ local function stepWallSpout(rec, e, t)
             faces[1] = fy
             if ax > 0.35 then faces[2] = fx end
         end
-        local SL = KnoxSlammerServer
+        local SL = KnoxSlammer   -- breakObstacles is published on the shared table by server/KnoxSlammerServer.lua
         local n, used = 0, "-"
         if SL and SL.breakObstacles then
             for i = 1, #faces do
@@ -455,7 +460,7 @@ end
 -- 건물 벽은 안 부순다. 그래서 건물 안팎을 가르는 면은 문·창문·건축물이 있을 때만 건드린다 (벽 너머 가구까지 지우지 않게).
 local WAVE_FACES = { N = { 0, -1 }, S = { 0, 1 }, E = { 1, 0 }, W = { -1, 0 } }
 local function breakSquare(rec, d, sq, x, y)
-    local SL = KnoxSlammerServer
+    local SL = KnoxSlammer   -- breakObstacles is published on the shared table by server/KnoxSlammerServer.lua
     if not SL or not SL.breakObstacles then return 0 end
     local cell = getCell()
     local n = 0
@@ -757,6 +762,12 @@ local function think(rec, t)
     local tg = targetOf(rec, t)
     local alert = tg ~= nil or t < rec.heardUntil
     if not alert then
+        -- 표적도 소리도 없이 두드리는 중 (예: 좀비가 공격하지 않음 상태의 플레이어 앞 담장): 두드리는 동작 대신 스파우트.
+        -- 보통은 소유 클라가 먼저 시작해 알려 온다 (S.started). 여기는 그게 안 됐을 때를 위한 것
+        if stateOf(z) == "thump" and canAct(z) then
+            startWallSpout(rec, t)
+            return
+        end
         if not rec.field then return end
         rec.calmAt = rec.calmAt or t
         if t - rec.calmAt >= C.CALM_MS and canAct(z) then
@@ -936,7 +947,7 @@ function S.aggro(z, p)
 end
 
 --- 소유 클라가 알림: 동작을 먼저 시작했다 (두리번거리기 대신 기도, 물기 대신 랫 스파우트). 서버가 뒤따라 진행하고 모두에게 방송한다
-function S.started(z, seq, p)
+function S.started(z, seq, p, dx, dy)
     if not z or z:isDead() or not C.isCultist(z) then return end
     local t = now()
     local rec = _cult[z] or newRec(z, t)
@@ -981,6 +992,10 @@ function S.started(z, seq, p)
         local c = rec.field and t >= rec.nextVanish and closePlayer(z)
         if c and startVanish(rec, c, t, "near", true) then return end
         startSpout(rec, p, t, "bite")
+    elseif seq == "strike" then
+        -- 두드리기(thump) 대신 시작한 스파우트: 상대가 없다. 보는 쪽 면을 부순다
+        if rec.seq == "strike" and rec.spout and rec.spout.wall and t - rec.beganAt <= OWN_GRACE_MS then return end   -- 서버가 방금 같은 것을 시작했다
+        startWallSpout(rec, t, dx, dy)
     end
 end
 
@@ -1058,7 +1073,7 @@ if MP then
                 end
             end
         elseif command == "Started" then
-            S.started(findZombie(zid), tostring(args["seq"]), getPlayerByOnlineID(tonumber(args["pid"])))
+            S.started(findZombie(zid), tostring(args["seq"]), getPlayerByOnlineID(tonumber(args["pid"])), tonumber(args["dx"]), tonumber(args["dy"]))
         elseif command == "Rejected" then
             -- 소유 클라만 보낸다 (client/KnoxVariants/cultist.lua onPlay)
             for z, _ in pairs(_cult) do
