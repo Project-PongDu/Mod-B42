@@ -3,6 +3,7 @@ local _a = {}
 local banshee = require("KnoxVariants/banshee")
 local cultist = require("KnoxVariants/cultist")
 require("KnoxVariants/plague_rat")
+require "KnoxVariants/view"
 require "KnoxRumbler"
 local RUMB = KnoxRumbler
 
@@ -3476,8 +3477,19 @@ Events.OnWeaponHitCharacter.Add(function(attacker, target, _weapon, _damage)
 end)
 
 -- 렌더: OnTick에서 배치드로우, ttl로 페이드아웃
+-- Viewpoint 1·3인칭에서는 screenXY(아이소 화면 좌표)가 3D 화면과 안 맞는다. 띄울 자리를 KnoxVariantsVP.tagAsk 로 내놓고,
+-- 호환 모드의 자바가 KnoxVariantsVP.tagPos 에 화면 좌표를 채워 주면 그 자리에 그린다. 좌표가 없으면(호환 모드 없음) 그리지 않는다.
+local TAG_POS_FRESH_MS = 250
 local function renderTags()
     local player = getPlayer()
+    local persp = KnoxVariantsView.isPerspective()
+    local ask, pos, nowMs = nil, nil, nil
+    if persp then
+        ask, pos, nowMs = {}, KnoxVariantsVP.tagPos, getTimestampMs()
+        if pos and (not pos.at or nowMs - pos.at > TAG_POS_FRESH_MS) then pos = nil end
+    elseif KnoxVariantsVP.tagAsk then
+        KnoxVariantsVP.tagAsk = nil
+    end
     for zid, t in pairs(_showTags) do
         local zombie = t.zombie
         local kind, summoner = nil, nil
@@ -3487,19 +3499,30 @@ local function renderTags()
             summoner = zombie:getModData()["KVVariantSummoner"]
         end
         if kind then
-            local sx, sy = screenXY(zombie, 190)
-            t.tdo = t.tdo or TextDrawObject.new()
-            local c = TAG_COLOR[kind] or {255, 255, 255}
-            local a = t.ttl / TAG_TTL
-            t.tdo:setDefaultColors(c[1] / 255, c[2] / 255, c[3] / 255, a)
-            t.tdo:setOutlineColors(0, 0, 0, a)
-            t.tdo:ReadString(UIFont.Medium, tagText(kind, summoner), -1)
-            t.tdo:AddBatchedDraw(sx, sy - t.tdo:getHeight(), true)
+            local sx, sy = nil, nil
+            if persp then
+                local id = tostring(zid)
+                ask[#ask + 1] = { id = id, x = zombie:getX(), y = zombie:getY(), z = zombie:getZ() }
+                local p = pos and pos[id]
+                if p then sx, sy = p.sx, p.sy end
+            else
+                sx, sy = screenXY(zombie, 190)
+            end
+            if sx and sy then
+                t.tdo = t.tdo or TextDrawObject.new()
+                local c = TAG_COLOR[kind] or {255, 255, 255}
+                local a = t.ttl / TAG_TTL
+                t.tdo:setDefaultColors(c[1] / 255, c[2] / 255, c[3] / 255, a)
+                t.tdo:setOutlineColors(0, 0, 0, a)
+                t.tdo:ReadString(UIFont.Medium, tagText(kind, summoner), -1)
+                t.tdo:AddBatchedDraw(sx, sy - t.tdo:getHeight(), true)
+            end
             t.ttl = t.ttl - 1
         else
             _showTags[zid] = nil
         end
     end
+    if persp then KnoxVariantsVP.tagAsk = { at = nowMs, n = #ask, list = ask } end
 end
 Events.OnTick.Add(renderTags)
 

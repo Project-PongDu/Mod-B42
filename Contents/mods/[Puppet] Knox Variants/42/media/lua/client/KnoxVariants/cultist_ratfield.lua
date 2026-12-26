@@ -31,10 +31,12 @@ require "KnoxClock"
 require "KnoxCultist"
 require "KnoxPlagueRat"
 require "KnoxCultistThrow"
+require "KnoxVariants/view"
 KnoxCultistRatField = KnoxCultistRatField or {}
 local F   = KnoxCultistRatField
 local C   = KnoxCultist
 local THROW = KnoxCultistThrow
+local VIEW  = KnoxVariantsView
 local LOG = "[KnoxVariants][RatField] "
 
 local ITEM_TYPE   = "Base.KnoxCultistRatField"
@@ -68,6 +70,9 @@ local _litters = {}  -- 배열: { x, y, h, t0, lim0, lim1, base, real, nextCount
 local _item = nil
 local _itemFailed = false
 local _warned3d = false
+-- Viewpoint 1·3인칭: 그리지 않고 그릴 값만 모은다 (nil = 아이소, 평소처럼 그린다). 맨 아래 OnTick 참고
+local _vpDraws = nil
+local _vpLogged = false
 
 local function keyOf(z)
     if isClient() then return "z" .. tostring(z:getOnlineID()) end
@@ -84,6 +89,18 @@ local function getItem()
         print(LOG .. "item ready type=" .. ITEM_TYPE .. " worldStaticModel=" .. tostring(_item:getWorldStaticItem()))
     end
     return _item
+end
+
+-- 쥐 메시를 한 번 그린다. r·g·b = 셰이더에 넘길 색 값
+local function emit(item, sq, x, y, h, r, g, b)
+    if _vpDraws then
+        _vpDraws[#_vpDraws + 1] = { x = x, y = y, h = h, r = r, g = g, b = b }
+        return
+    end
+    item:setColorRed(r)
+    item:setColorGreen(g)
+    item:setColorBlue(b)
+    Render3DItem(item, sq, x, y, h, 0)
 end
 
 -- 타일 방향 (dx, dy) -> 셰이더에 넘길 각 (모델 좌표는 y 가 뒤집힌다)
@@ -332,7 +349,7 @@ end
 
 local function renderLitters(now)
     if #_litters == 0 then return end
-    local item = getCore():isOption3DGroundItem() and getItem()
+    local item = _vpDraws and true or (getCore():isOption3DGroundItem() and getItem())
     local keep = {}
     for i = 1, #_litters do
         local e = _litters[i]
@@ -349,10 +366,7 @@ local function renderLitters(now)
             keep[#keep + 1] = e
             local sq = getCell():getGridSquare(math.floor(e.x), math.floor(e.y), e.h)
             if item and sq then
-                item:setColorRed(-e.lim0)
-                item:setColorGreen(-S)
-                item:setColorBlue(-e.lim1)
-                Render3DItem(item, sq, e.x, e.y, e.h, 0)
+                emit(item, sq, e.x, e.y, e.h, -e.lim0, -S, -e.lim1)
             end
         end
     end
@@ -362,7 +376,7 @@ end
 -- 쥐기둥: 장판과 같은 메시를 솟는 자리에 한 번 더 그린다
 local function renderSpouts(now)
     if #_spouts == 0 then return end
-    local item = getCore():isOption3DGroundItem() and getItem()
+    local item = _vpDraws and true or (getCore():isOption3DGroundItem() and getItem())
     local keep = {}
     for i = 1, #_spouts do
         local e = _spouts[i]
@@ -372,10 +386,7 @@ local function renderSpouts(now)
             keep[#keep + 1] = e
             local sq = getCell():getGridSquare(math.floor(e.x), math.floor(e.y), e.h)
             if item and sq then
-                item:setColorRed(-SPOUT_PUSH)
-                item:setColorGreen(-(300 + g))
-                item:setColorBlue(e.ang / math.pi)
-                Render3DItem(item, sq, e.x, e.y, e.h, 0)
+                emit(item, sq, e.x, e.y, e.h, -SPOUT_PUSH, -(300 + g), e.ang / math.pi)
             end
         end
     end
@@ -384,7 +395,7 @@ end
 
 local function renderWaves(now)
     if #_waves == 0 then return end
-    local item = getCore():isOption3DGroundItem() and getItem()
+    local item = _vpDraws and true or (getCore():isOption3DGroundItem() and getItem())
     local keep = {}
     for i = 1, #_waves do
         local w = _waves[i]
@@ -395,10 +406,8 @@ local function renderWaves(now)
             if z and not w.pinned and S < C.DASH_OUT_A_S and z:getCurrentSquare() then w.x, w.y, w.h = z:getX(), z:getY(), z:getZ() end
             local sq = getCell():getGridSquare(math.floor(w.x), math.floor(w.y), math.floor(w.h))
             if item and sq and S >= WAVE_S_MIN then
-                item:setColorRed(-60)   -- T: 다 풀린 장판과 같은 값
-                item:setColorGreen(-(w.few and 400 + S or S))
-                item:setColorBlue(w.ang / math.pi)
-                Render3DItem(item, sq, w.x, w.y, w.h, 0)
+                -- 빨강 -60 = T: 다 풀린 장판과 같은 값
+                emit(item, sq, w.x, w.y, w.h, -60, -(w.few and 400 + S or S), w.ang / math.pi)
             end
         else
             print(LOG .. "wave end zid=" .. tostring(w.zid))
@@ -560,10 +569,10 @@ local function render()
             dead = dead or {}
             dead[#dead + 1] = { k, gone }   -- 도는 표에서 바로 지우지 않는다
         else
-            local item = getItem()
+            local item = _vpDraws and true or getItem()
             local sq = getCell():getGridSquare(math.floor(f.x), math.floor(f.y), math.floor(f.h))
             if item and sq and not inCoat then
-                if not getCore():isOption3DGroundItem() then
+                if not _vpDraws and not getCore():isOption3DGroundItem() then
                     if not _warned3d then
                         _warned3d = true
                         print(LOG .. "skipped: display option '3D ground items' is off")
@@ -585,10 +594,7 @@ local function render()
                         blue = -(math.floor(f.ang / (2 * math.pi) * 512 + 512.5) % 512 * 4096 + f.pack) - 2
                         green = -1000 - (f.pack2 + (f.col0 and 2048 or 0) + math.min(2047, math.floor((f.col0 and S - 100 or S) * 512 + 0.5)))
                     end
-                    item:setColorRed(-T)
-                    item:setColorGreen(green)
-                    item:setColorBlue(blue)
-                    Render3DItem(item, sq, f.x, f.y, f.h, 0)
+                    emit(item, sq, f.x, f.y, f.h, -T, green, blue)
                     if not f.drawn then
                         f.drawn = true
                         print(LOG .. "first draw zid=" .. tostring(f.zid) .. string.format(" T=%.2f S=%.2f", T, S))
@@ -601,7 +607,33 @@ local function render()
         for i = 1, #dead do drop(dead[i][1], dead[i][2]) end
     end
 end
-Events.RenderOpaqueObjectsInWorld.Add(render)
+-- render 는 그리기와 함께 장판의 진행(콜랩스 -> 라이즈, 다시 풀림, 끄기, 회전 중심)도 맡는다.
+-- 아이소: 바닐라 월드 렌더가 부른다. Viewpoint 1·3인칭: 이 이벤트가 평소 발화하지 않으므로(건축 커서 때만) OnTick 에서 돌린다.
+Events.RenderOpaqueObjectsInWorld.Add(function()
+    if VIEW.isPerspective() then return end
+    render()
+end)
+
+Events.OnTick.Add(function()
+    if not VIEW.isPerspective() then
+        if KnoxVariantsVP.rat then KnoxVariantsVP.rat = nil end
+        return
+    end
+    _vpDraws = {}
+    local ok, err = pcall(render)
+    local draws = _vpDraws
+    _vpDraws = nil
+    if not ok then
+        print(LOG .. "perspective update failed err=" .. tostring(err))
+        return
+    end
+    KnoxVariantsVP.rat = { at = getTimestampMs(), n = #draws, list = draws }
+    if not _vpLogged and #draws > 0 then
+        _vpLogged = true
+        print(LOG .. "perspective view: rat meshes handed to the Viewpoint compat mod n=" .. tostring(#draws)
+            .. " javaSeen=" .. tostring(KnoxVariantsVP.javaAt ~= nil))
+    end
+end)
 
 -- ───────── 명중 판정 (이 클라의 플레이어만) ─────────
 -- 화면에 보이는 쥐와 내 실제 위치로 정한다. 맞았으면 바로 날아가면서 서버에 알리고, 서버가 확인해 물림 피해를 넣고 남들에게 Throw 를 방송한다.

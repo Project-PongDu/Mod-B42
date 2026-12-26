@@ -9,10 +9,12 @@
 --     자기 로컬 플레이어의 달리기만 막는다.
 
 require "KnoxRumbler"
+require "KnoxVariants/view"
 
 local R   = KnoxRumbler
 local S   = KnoxSlammer
 local PH  = R.PH
+local VIEW = KnoxVariantsView
 local LOG = "[KnoxVariants][Rumbler] "
 
 local SAFETY_MS    = 15000    -- 단계 통지가 끊겼을 때 스스로 풀리는 시간 (서버가 2초마다 다시 보낸다)
@@ -880,7 +882,8 @@ local function lightOf(sq)
 end
 
 -- scale = isoToScreenX/Y 값에 곱할 배율 (월드 패스 = 확대 배율, UI 패스 = 1)
-local function drawGibs(scale)
+-- draw = false 면 그리지 않고 진행만 시킨다 (Viewpoint 1·3인칭: 아이소 화면 좌표가 3D 화면과 안 맞는다). 떨어진 자리의 피는 그대로 묻는다
+local function drawGibs(scale, draw)
     if #_gibs == 0 and #_mist == 0 then return end
     local tnow, cell, rdr = getTimestampMs(), getCell(), getRenderer()
     if not cell then
@@ -889,7 +892,7 @@ local function drawGibs(scale)
     end
     local ref = _gibs[1] or _mist[1]
     -- 화면에서 한 칸 마름모의 폭 (확대 배율이 같으니 프레임마다 한 번만 잰다)
-    local tileW = 2 * scale * math.abs(isoToScreenX(0, ref.x0 + 1, ref.y0, ref.z) - isoToScreenX(0, ref.x0, ref.y0, ref.z))
+    local tileW = draw and 2 * scale * math.abs(isoToScreenX(0, ref.x0 + 1, ref.y0, ref.z) - isoToScreenX(0, ref.x0, ref.y0, ref.z)) or 0
     for i = #_gibs, 1, -1 do
         local g = _gibs[i]
         local el = tnow - g.t0
@@ -908,7 +911,7 @@ local function drawGibs(scale)
                     if sq and g.splat > 0 then addBloodSplat(sq, g.splat) end
                 end
             end
-            local tex = g.see and gibTex(g.tex)
+            local tex = draw and g.see and gibTex(g.tex)
             if tex then
                 local pz = g.z + g.h * 4 * t * (1 - t)
                 local half = 0.21 * tileW * g.size
@@ -931,7 +934,7 @@ local function drawGibs(scale)
             local e = 1 - (1 - t) * (1 - t)                 -- 처음에 확 퍼지고 느려진다
             local px, py, pz = m.x0 + m.dx * e, m.y0 + m.dy * e, m.z + 0.2 + 0.12 * e
             local sq = cell:getGridSquare(math.floor(px), math.floor(py), m.z)
-            local tex = sq and sq:isCanSee(0) and gibTex("Mist")
+            local tex = draw and sq and sq:isCanSee(0) and gibTex("Mist")
             if tex then
                 local half, lv = tileW * m.size * (0.25 + 0.6 * e), lightOf(sq)
                 drawQuad(rdr, tex, isoToScreenX(0, px, py, pz) * scale, isoToScreenY(0, px, py, pz) * scale, half, half,
@@ -942,15 +945,27 @@ local function drawGibs(scale)
 end
 
 local _gibPassLogged = false
+local _gibPerspLogged = false
 local function gibPass(world)
-    if world ~= R.GIB_WORLD_PASS then return end
+    -- Viewpoint 1·3인칭에서는 UI 패스에서 진행만 시킨다 (월드 패스가 불리는지와 무관하게 돌도록)
+    local persp = VIEW.isPerspective()
+    if persp then
+        if world then return end
+    elseif world ~= R.GIB_WORLD_PASS then
+        return
+    end
     if #_gibs == 0 and #_mist == 0 then return end
-    local scale = world and getCore():getZoom(0) or 1
-    if not _gibPassLogged then
+    local scale = (world and not persp) and getCore():getZoom(0) or 1
+    if persp then
+        if not _gibPerspLogged then
+            _gibPerspLogged = true
+            print(LOG .. "gib draw skipped in perspective view (2D quads use isometric screen coords), gibs=" .. tostring(#_gibs))
+        end
+    elseif not _gibPassLogged then
         _gibPassLogged = true
         print(LOG .. "gib draw pass=" .. (world and "world(OnPostRender)" or "ui(OnPreUIDraw)") .. " zoom=" .. tostring(scale))
     end
-    local ok, err = pcall(drawGibs, scale)
+    local ok, err = pcall(drawGibs, scale, not persp)
     if not ok then
         print(LOG .. "gib draw failed, gibs dropped err=" .. tostring(err))
         _gibs, _mist = {}, {}
