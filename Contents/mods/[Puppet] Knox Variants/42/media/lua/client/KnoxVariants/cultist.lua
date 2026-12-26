@@ -28,6 +28,8 @@ local _seq = {}   -- [키] = { z, name, list, i, t0, held, dx, dy, dest }  재�
 local _sense = {} -- [키] = 다음 감각 판정 시각
 local _aggro = {} -- [키] = { p, untilMs }  소유 클라가 아는 표적. 엔진은 강제로 찾은 표적을 바로 버리므로(기억 시간이 안 늘어난다) 따로 기억한다
 local _noStrike = {} -- [키] = 이때까지 스파우트를 새로 시작하지 않는다 (맞아서 끊긴 뒤)
+local _ready = {} -- [키] = 배니시를 다시 쓸 수 있는 시각 (서버 쿨타임의 사본. 없으면 쓸 수 있다)
+local _struck = {} -- [키] = { p, dest }  방금 맞았다: 다음 업데이트에서 비틀거림 대신 배니시로 바꾼다
 local _sound = {} -- [키] = { x, y, z }  소리가 난 자리. 기도하는 동안 길이 지워지므로 끝난 뒤 다시 간다
 
 local function zkey(z)
@@ -227,6 +229,8 @@ function M.play(z, name, opts)
         if opts and tonumber(opts.x2) then e.dest = opts end
         if e.dest and isOwner(z) then e.target = opts.pobj or (opts.pid and getPlayerByOnlineID(tonumber(opts.pid))) end
         if C.STAGGER_STATES[st or ""] then endStagger(z) end
+        _ready[k] = e.t0 + C.seqMs("vanish") + C.BUSY_PAD_MS + C.VANISH_COOLDOWN_MS
+        if force then e.pinX, e.pinY = z:getX(), z:getY() end
     end
     if name == "vanish" and not (e.dx and e.dy) then
         -- 배니시: 쥐가 몸 모양에 맞춰 붙으므로 재생하는 동안 보는 방향이 바뀌면 안 된다
@@ -275,6 +279,14 @@ local function tick(z, k)
     local len = C.CLIP_MS[clip]
     local el = KnoxClock.now() - e.t0
     if e.immune then C.keepImmune(z) end
+    if e.pinX and e.i == 1 and el < C.STRUCK_PIN_MS then
+        z:setX(e.pinX)
+        z:setY(e.pinY)
+        z:setNextX(e.pinX)
+        z:setNextY(e.pinY)
+        z:setLastX(e.pinX)
+        z:setLastY(e.pinY)
+    end
     aimWave(e)
     aimVanish(e, el)
     while el >= len do
@@ -379,6 +391,14 @@ local function chasingSound(z)
     return pfb ~= nil and pfb:isGoalSound()
 end
 
+local function tellStarted(z, seq, p)
+    if isClient() then
+        sendClientCommand(getPlayer(), C.NET, "Started", { zid = z:getOnlineID(), seq = seq, pid = p and p:getOnlineID() or -1 })
+    elseif KnoxCultistServer then
+        KnoxCultistServer.started(z, seq, p)
+    end
+end
+
 -- 소유 클라가 스스로 동작을 시작하고 서버에 알린다. 서버를 기다리면 그동안 바닐라 동작(두리번·물기)이 보인다
 local function startOwn(z, k, seq, p)
     local opts = nil
@@ -387,12 +407,43 @@ local function startOwn(z, k, seq, p)
         local d = math.sqrt(dx * dx + dy * dy)
         if d > 0.01 then opts = { dx = dx / d, dy = dy / d } end
     end
-    if not M.play(z, seq, opts) then return end
-    if isClient() then
-        sendClientCommand(getPlayer(), C.NET, "Started", { zid = z:getOnlineID(), seq = seq, pid = p and p:getOnlineID() or -1 })
-    elseif KnoxCultistServer then
-        KnoxCultistServer.started(z, seq, p)
+    if M.play(z, seq, opts) then tellStarted(z, seq, p) end
+end
+
+-- 맞은 순간 (피해가 들어가기 전). 배니시를 쓸 수 있으면 적어만 두고, 피해와 맞은 반응이 정해진 뒤 다음 업데이트에서 바꾼다
+local function noteStruck(z, k, p)
+    local t = KnoxClock.now()
+    if _struck[k] or t < (_ready[k] or 0) or not C.validPlayer(p) then return end
+    if z:isDead() or z:isOnFloor() or z:isKnockedDown() then return end
+    local st = stateOf(z) or ""
+    if not C.HOLD_STATES[st] and not C.STAGGER_STATES[st] then return end
+    local w = { p = p }
+    if isOwner(z) then
+        local x, y = p:getX(), p:getY()
+        local d = C.pickDest(z:getX(), z:getY(), z:getZ(), x, y, p:getZ(), x, y)
+        if not d then
+            _ready[k] = t + C.VANISH_RETRY_MS   -- 갈 자리가 없으면 그냥 비틀거린다
+            return
+        end
+        local n = math.max(math.sqrt((x - d.x) ^ 2 + (y - d.y) ^ 2), 0.01)
+        w.dest = { force = 1, pobj = p, x2 = d.x, y2 = d.y, z2 = d.z, dx2 = (x - d.x) / n, dy2 = (y - d.y) / n }
     end
+    _struck[k] = w
+end
+
+-- 맞은 반응을 지우고 그 자리에 배니시를 튼다. 엔진이 비틀거림·넘어짐 상태로 넘기는 판정은 이 업데이트보다 뒤에 온다
+-- (IsoZombie.update: OnZombieUpdate -> super.update). 다른 클라는 반응만 지우고 서버의 Play 를 기다린다
+local function replaceStagger(z, k, w)
+    local e = _seq[k]
+    if z:isDead() or z:isOnFloor() or (e and e.immune) then return end
+    z:setStaggerBack(false)
+    z:setKnockedDown(false)
+    z:setHitReaction("")
+    if not w.dest then return end
+    local st = stateOf(z)
+    local ok = M.play(z, "vanish", w.dest)
+    print(LOG .. "struck: stagger replaced by vanish zid=" .. tostring(z:getOnlineID()) .. " ok=" .. tostring(ok) .. " state=" .. tostring(st))
+    if ok then tellStarted(z, "vanish", w.p) end
 end
 
 -- 스파우트가 솟기 전에 끊는다: 쥐기둥을 취소하고 휘두르던 동작도 멈춘다
@@ -427,6 +478,11 @@ end
 
 function M.update(z)
     local k = zkey(z)
+    local w = _struck[k]
+    if w then
+        _struck[k] = nil
+        replaceStagger(z, k, w)
+    end
     tick(z, k)
     if z:isDead() then return end
     local e = _seq[k]
@@ -475,7 +531,7 @@ end
 Events.OnZombieDead.Add(function(z)
     local k = zkey(z)
     local e = _seq[k]
-    _sense[k], _aggro[k], _sound[k], _noStrike[k] = nil, nil, nil, nil
+    _sense[k], _aggro[k], _sound[k], _noStrike[k], _ready[k], _struck[k] = nil, nil, nil, nil, nil, nil
     if not e then return end
     _seq[k] = nil
     clearAnim(z)   -- 동작 도중 죽었다: 바닐라 쓰러지는 동작이 나오게
@@ -521,15 +577,18 @@ end
 
 -- 한 틱에 여러 번 맞아도 무적이 풀리지 않게, 맞는 순간 다시 세운다 (피해 계산보다 먼저 불린다)
 -- 때린 사람의 클라는 스파우트도 여기서 바로 끊는다 (서버도 같은 이벤트로 끊고 SpoutCancel 을 방송한다)
+-- 밀치기·근접 무기면 비틀거림을 배니시로 바꿀 준비를 한다 (noteStruck -> 다음 업데이트의 replaceStagger)
 Events.OnWeaponHitCharacter.Add(function(attacker, target, weapon, _damage)
     if not instanceof(target, "IsoZombie") then return end
-    local e = _seq[zkey(target)]
-    if not e then return end
-    if e.immune then
+    local k = zkey(target)
+    local e = _seq[k]
+    if e and e.immune then
         target:setAvoidDamage(true)
-    elseif e.name == "strike" and C.isMeleeHit(attacker, weapon) then
-        cancelStrike(target, "hit")
+        return
     end
+    if not C.isMeleeHit(attacker, weapon) or not C.isCultist(target) then return end
+    if e and e.name == "strike" then cancelStrike(target, "hit") end
+    noteStruck(target, k, attacker)
 end)
 
 local function onPlay(args)
@@ -584,9 +643,11 @@ local function onCancel(args)
     if seq == "death" then
         KnoxCultistRatField.disarm(z)
         KnoxCultistRatField.cancelSpout(z)
+        KnoxCultistRatField.abortVanish(z)
         return
     end
-    if isOwner(z) then return end   -- 소유 클라는 시작하지 않았거나 이미 끊었다
+    if seq == "vanish" then _ready[zkey(z)] = KnoxClock.now() + (tonumber(args.vl) or 1000) end
+    if isOwner(z) and not args.own then return end   -- 소유 클라는 시작하지 않았거나 이미 끊었다
     local k = zkey(z)
     local e = _seq[k]
     if seq == "swarm" or seq == "swarmOnly" then KnoxCultistRatField.disarm(z)
@@ -599,6 +660,9 @@ end
 local function onField(args, on)
     local z = args.zobj or findZombie(tonumber(args.zid))
     if not z or not KnoxCultistRatField then return end
+    local k = zkey(z)
+    local e = _seq[k]
+    if on and tonumber(args.vl) and not (e and e.name == "vanish") then _ready[k] = KnoxClock.now() + tonumber(args.vl) end
     if on then KnoxCultistRatField.keep(z) else KnoxCultistRatField.stop(z) end
 end
 

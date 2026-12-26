@@ -41,7 +41,7 @@ local FIELD_BEAT_MS = 4000   -- 장판이 켜져 있다고 다시 알리는 간�
 local HIT_GRACE_MS  = 800    -- 스파우트가 때리는 시각을 지나 이만큼까지 클라의 명중 알림을 받는다
 local HIT_DRIFT     = 8      -- 알려 온 자리가 서버가 아는 자리와 이만큼 넘게 다르면 무시한다 (칸)
 local LOST_MS       = 3000   -- 칸을 이만큼 못 얻으면 언로드로 본다 (순간이동 직후 잠깐 칸이 비는 것은 봐준다)
-local BUSY_PAD_MS   = 250    -- 클라의 동작이 통신 지연만큼 늦게 끝나므로 다음 스킬까지 두는 여유
+local BUSY_PAD_MS   = C.BUSY_PAD_MS
 local IMMUNE_PAD_MS = 700    -- 같은 이유로 서버 무적을 더 유지하는 시간
 local AGGRO_MS      = 1500   -- 소유 클라가 알린 표적·소리가 유효한 시간 (0.5초마다 온다)
 local OWN_GRACE_MS  = 600    -- 소유 클라가 먼저 시작한 동작을 받아 줄 때 봐주는 시간차
@@ -144,6 +144,13 @@ local function drop(rec, why)
         C.endImmune(rec.z)
     end
     log("cultist dropped why=" .. tostring(why) .. " field=" .. tostring(rec.field))
+end
+
+-- 장판 유지 알림. 배니시가 남은 쿨타임(vl)을 같이 보낸다: 맞는 순간 클라가 비틀거림 대신 배니시를 틀지 정한다
+local function sendField(rec, t)
+    local a = argsFor(rec.z)
+    a.vl = math.max(0, rec.nextVanish - t)
+    send("Field", a)
 end
 
 -- ── 스킬 ────────────────────────────────────────────────────────────────────
@@ -614,7 +621,7 @@ local function noteStruck(rec, p, t)
         .. " state=" .. stateOf(rec.z))
 end
 
--- 넘어졌거나 담장을 넘는 중이면 끝날 때까지 기다린다. 비틀거리는 중이면 클라가 끊고 시작한다
+-- 보통은 소유 클라가 맞는 순간 먼저 시작한다(S.started). 여기는 넘어져 있었거나 담장을 넘는 중에 맞아 기다려야 할 때와 그게 안 됐을 때다
 local function stepStruck(rec, t)
     local e, z = rec.struck, rec.z
     if t > e.untilMs or not C.validPlayer(e.p) then
@@ -820,7 +827,7 @@ local function stepCultist(rec, t)
     -- 스파우트가 쉬지 않고 이어져도 보낸다. 릴리즈·배니시는 beatAt 을 동작 뒤로 미뤄 둔다
     if rec.field and t >= (rec.beatAt or 0) then
         rec.beatAt = t + FIELD_BEAT_MS
-        send("Field", argsFor(z))
+        sendField(rec, t)
     end
 end
 
@@ -906,6 +913,18 @@ function S.started(z, seq, p)
     local t = now()
     local rec = _cult[z] or newRec(z, t)
     if rec.dying then return end
+    if seq == "vanish" then
+        -- 맞은 순간 비틀거림 대신 배니시를 틀었다. 보통은 서버도 같은 타격으로 이미 시작했다
+        rec.struck = nil
+        if rec.seq == "vanish" and t < rec.busyUntil then return end
+        if t >= rec.nextVanish and C.validPlayer(p) and startVanish(rec, p, t, "struck", true) then return end
+        local a = argsFor(z)
+        a.seq, a.own, a.vl = "vanish", 1, math.max(1000, rec.nextVanish - t)
+        send("Cancel", a)
+        if rec.field then sendField(rec, t) end
+        log("own vanish refused zid=" .. tostring(z:getOnlineID()) .. string.format(" cooldownLeft=%d", rec.nextVanish - t))
+        return
+    end
     if t < rec.busyUntil - OWN_GRACE_MS then
         if t - rec.beganAt > OWN_GRACE_MS then
             log("own start ignored: busy seq=" .. tostring(rec.seq) .. " wanted=" .. tostring(seq) .. " zid=" .. tostring(z:getOnlineID()))
@@ -925,7 +944,7 @@ function S.started(z, seq, p)
         if rec.field then
             -- 막 다가와 장판을 아직 못 받은 클라가 소유자가 됐다. 기도하는 동안 다른 스킬을 걸지 않는다
             rec.seq, rec.beganAt, rec.busyUntil = "release", t, t + C.seqMs("release") + BUSY_PAD_MS
-            send("Field", argsFor(z))
+            sendField(rec, t)
         else
             startRelease(rec, t, "aggro")
         end
