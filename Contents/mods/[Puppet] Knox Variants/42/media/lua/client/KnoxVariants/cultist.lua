@@ -487,6 +487,12 @@ function M.update(z)
         _struck[k] = nil
         replaceStagger(z, k, w)
     end
+    -- 배니시를 못 쓸 때도 맞아서 넘어지지는 않는다. 비틀거리기만 한다 (브루트·럼블러와 같은 방식).
+    -- 밀치기 크리티컬은 variants.lua 의 OnWeaponHitCharacter 가 판정 전에 끈다
+    if z:isKnockedDown() and not z:isOnFloor() and not z:isDead() then
+        z:setKnockedDown(false)
+        print(LOG .. "knockdown cancelled zid=" .. tostring(z:getOnlineID()) .. " state=" .. tostring(stateOf(z)))
+    end
     tick(z, k)
     if z:isDead() then return end
     local e = _seq[k]

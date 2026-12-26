@@ -541,7 +541,8 @@ Events.OnTick.Add(function()
     end
 end)
 
--- 브루트·트레이서·슬래머·럼블러 밀치기 넉다운 면역.
+-- 브루트·트레이서·슬래머·럼블러·컬티스트 밀치기 넉다운 면역.
+-- 컬티스트(12-26): 배니시를 못 쓸 때 밀쳐져도 비틀거리기만 한다. 무기 크리티컬은 cultist.lua 가 매 틱 해제한다.
 -- 슬래머(12-09): 브루트처럼 밀치기에 넘어지지 않는다(비틀거림은 그대로). 크리티컬 끄기만 쓰고 브루트의
 -- 매 틱 setKnockedDown(false) 는 안 쓴다: 돌진 충돌 넘어짐(slammer.lua knockDownNow -> z:knockDown)까지 지워지기 때문.
 -- updateBrute/updateTracer 의 매 틱 setKnockedDown(false) 만으로는 막히지 않는 경우가 있다:
@@ -558,7 +559,7 @@ Events.OnWeaponHitCharacter.Add(function(attacker, target, _weapon, _damage)
     if not (attacker and instanceof(attacker, "IsoPlayer") and attacker:isLocalPlayer()) then return end
     if not attacker:isDoShove() then return end
     local kind = KnoxVariantId.kindOf(target)
-    if kind ~= "brute" and kind ~= "tracer" and kind ~= "slammer" and kind ~= "rumbler" then return end
+    if kind ~= "brute" and kind ~= "tracer" and kind ~= "slammer" and kind ~= "rumbler" and kind ~= "cultist" then return end
     -- 엔진의 밀치기 넘어짐 판정 = 공격자 크리티컬(IsoZombie.hitConsequences: knockedDown = isCriticalHit ...).
     -- 밀치기 크리티컬 확률은 IsoPlayer.calculateCritChance: 기본 35% + 근력 레벨 x2 - 지침·과적·공포 무들, 뒤에서 치면 가산.
     local crit = attacker:isCriticalHit()
