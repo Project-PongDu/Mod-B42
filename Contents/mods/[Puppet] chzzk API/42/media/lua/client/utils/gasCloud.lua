@@ -41,7 +41,7 @@ local SC_MAX      = SC_MIN + SC_JITTER / 100
 -- 결정하므로, 텍스처를 다시 만들면 이 값도 같이 재봐야 한다.
 local TEX_EDGE    = 0.73
 local PUFF_MIN    = 6
-local PUFF_MAX    = 40     -- 프레임당 renderPoly 호출 상한. 반경 60에서도 이 값
+local PUFF_MAX    = 40     -- 퍼프 수 상한. 반경 60에서도 이 값 (프레임을 겹쳐 넘기므로 renderPoly 는 최대 이 값의 2배)
 local PUFF_IN_MS  = 400    -- 퍼프 하나가 나타나는 시간
 local SPREAD_CAP  = 1500   -- 중앙 -> 가장자리 확산 시간 상한(ms)
 local FADE_CAP    = 2000   -- 소산 시간 상한(ms)
@@ -282,14 +282,27 @@ local function drawClouds()
                             local wx2, wy2 = p.x + ax + rx, p.y + ay + ry
                             local wx3, wy3 = p.x - ax + rx, p.y - ay + ry
                             local wx4, wy4 = p.x - ax - rx, p.y - ay - ry
-                            local fi = math.floor(pa / FRAME_MS) + p.ph
-                            local tex = TEX[fi % FRAME_COUNT + 1]
-                            renderer:renderPoly(tex,
-                                (wx1 - wy1) * bx - offX, (wx1 + wy1) * by - offY,
-                                (wx2 - wy2) * bx - offX, (wx2 + wy2) * by - offY,
-                                (wx3 - wy3) * bx - offX, (wx3 + wy3) * by - offY,
-                                (wx4 - wy4) * bx - offX, (wx4 + wy4) * by - offY,
-                                c.tr, c.tg, c.tb, a)
+                            -- 프레임을 90ms 마다 뚝뚝 갈아 끼우면 초당 11장짜리 그림으로 보인다(게임이 120fps 여도).
+                            -- 지금 프레임과 다음 프레임을 겹쳐 그려 서서히 넘긴다. 두 장을 겹친 불투명도가
+                            -- a 로 유지되게 둘째 장의 알파를 보정한다: a1 + a2 * (1 - a1) = a
+                            local ft = pa / FRAME_MS
+                            local fi = math.floor(ft)
+                            local mix = ft - fi
+                            fi = fi + p.ph
+                            local sx1, sy1 = (wx1 - wy1) * bx - offX, (wx1 + wy1) * by - offY
+                            local sx2, sy2 = (wx2 - wy2) * bx - offX, (wx2 + wy2) * by - offY
+                            local sx3, sy3 = (wx3 - wy3) * bx - offX, (wx3 + wy3) * by - offY
+                            local sx4, sy4 = (wx4 - wy4) * bx - offX, (wx4 + wy4) * by - offY
+                            local a1 = a * (1 - mix)
+                            local a2 = (a - a1) / (1 - a1)
+                            if a1 > 0.004 then
+                                renderer:renderPoly(TEX[fi % FRAME_COUNT + 1],
+                                    sx1, sy1, sx2, sy2, sx3, sy3, sx4, sy4, c.tr, c.tg, c.tb, a1)
+                            end
+                            if a2 > 0.004 then
+                                renderer:renderPoly(TEX[(fi + 1) % FRAME_COUNT + 1],
+                                    sx1, sy1, sx2, sy2, sx3, sy3, sx4, sy4, c.tr, c.tg, c.tb, a2)
+                            end
                         end
                     end
                 end
