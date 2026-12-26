@@ -51,7 +51,7 @@ const float RMAX = 3.15;
 const float GATHER = 1.5;
 const float RUSH_IN = 3.0;     // running speed while gathered: next to the spout
 const float RUSH_OUT = 1.5;    // and at the edge of the field
-const float HOLE = 0.44;       // empty circle left around the spout: outer rim of the foot of the rat column (geyR(0) + lay)
+const float HOLE = 0.352;      // empty circle left around the spout: 0.8 x the outer rim of the foot of the rat column (geyR(0) + lay)
 // Orbit radius of a rat while gathered. rho = its own orbit radius
 float pullR(float rho) { float g = pow(min(rho / RMAX, 1.0), 1.0 + GATHER); return HOLE + (RMAX - HOLE) * g; }
 float rushK(float rho) { return mix(RUSH_IN, RUSH_OUT, smoothstep(0.45, 1.9, pullR(rho))); }
