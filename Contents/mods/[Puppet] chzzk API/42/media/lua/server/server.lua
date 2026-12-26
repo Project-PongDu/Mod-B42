@@ -1384,7 +1384,14 @@ DOServer["PongDuRiseUp"]["RiseUp"] = function(player, data)
 
     -- ── 1패스: 후보 수집 ─────────────────────────────────────────────────────
     -- 부활은 전혀 하지 않고 시체 + 좌표 + 특좀 종류만 모은다.
+    -- 동물 시체는 후보에서 뺀다: IsoDeadBody.reanimate() 는 동물 시체면 reanimateAnimal() 로 빠져
+    -- 같은 종류의 살아있는 동물을 새로 만든다(역병생쥐 시체 297구 -> 산 쥐 297마리).
+    -- 역병생쥐(Knox Variants 컬티스트)는 건너뛰는 데서 그치지 않고 범위 안의 시체와 산 쥐를 전부 없앤다:
+    -- 컬티스트가 되살아났다 다시 죽을 때마다 시체 297구가 새로 생겨 끝없이 쌓이기 때문.
     local cands = {}
+    local animalsSkipped = 0
+    local ratType = KnoxPlagueRat and KnoxPlagueRat.TYPE or nil
+    local ratCorpses = {}
     for floor = 0, 7 do                    -- 다층 건물 내부 시체까지 포함
         for dy = -r, r do
             for dx = -r, r do
@@ -1394,7 +1401,12 @@ DOServer["PongDuRiseUp"]["RiseUp"] = function(player, data)
                         local smo = sq:getStaticMovingObjects()
                         for i = 0, smo:size() - 1 do
                             local o = smo:get(i)
-                            if instanceof(o, "IsoDeadBody") then
+                            if instanceof(o, "IsoDeadBody") and o:isAnimal() then
+                                animalsSkipped = animalsSkipped + 1
+                                if ratType and o:getAnimalType() == ratType then
+                                    ratCorpses[#ratCorpses + 1] = { body = o, sq = sq }
+                                end
+                            elseif instanceof(o, "IsoDeadBody") then
                                 -- 특좀 판별: 시체가 입은 아웃핏(IsoDeadBody.getOutfitName).
                                 -- 시체는 옷 ID 를 보관하고 reanimate 가 그대로 좀비에 복사하므로
                                 -- (IsoDeadBody.java:1985) 되살아난 좀비도 같은 특좀·같은 후원자다.
@@ -1411,7 +1423,33 @@ DOServer["PongDuRiseUp"]["RiseUp"] = function(player, data)
             end
         end
     end
-    print("[PongDu][RiseUp] candidates=" .. #cands)
+    print("[PongDu][RiseUp] candidates=" .. #cands .. " animalCorpsesSkipped=" .. animalsSkipped)
+
+    -- 역병생쥐 제거: 시체는 여기서(훑는 중에는 목록이 바뀌므로 모아 뒀다가), 산 쥐는 Knox Variants 가 지운다.
+    local ratCorpsesRemoved, ratCorpsesFailed = 0, 0
+    for i = 1, #ratCorpses do
+        local rc = ratCorpses[i]
+        local ok, err = pcall(function() rc.sq:removeCorpse(rc.body, false) end)
+        if ok then
+            ratCorpsesRemoved = ratCorpsesRemoved + 1
+        else
+            ratCorpsesFailed = ratCorpsesFailed + 1
+            if ratCorpsesFailed == 1 then
+                print("[PongDu][RiseUp] plague rat corpse remove ERROR " .. tostring(err))
+            end
+        end
+    end
+    local ratsRemoved = -1
+    if KnoxPlagueRatServer and KnoxPlagueRatServer.purgeLive then
+        local ok, res = pcall(KnoxPlagueRatServer.purgeLive, cx, cy, r, "riseup")
+        if ok then
+            ratsRemoved = res
+        else
+            print("[PongDu][RiseUp] plague rat purgeLive ERROR " .. tostring(res))
+        end
+    end
+    print("[PongDu][RiseUp] plague rats purged corpses=" .. ratCorpsesRemoved .. " corpseFails=" .. ratCorpsesFailed
+        .. " live=" .. tostring(ratsRemoved) .. " (live=-1: Knox Variants purgeLive not loaded)")
 
     -- ── 2패스: 선별 후 부활 ──────────────────────────────────────────────────
     local picked = selectRevivable(cands, cap, priority)
