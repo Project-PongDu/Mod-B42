@@ -593,7 +593,7 @@ void main()
 		}
 	}
 
-	if (few && mod(i, 6.0) > 0.5) hide = true;
+	if (few && mod(i, 10.0) > 0.5) hide = true;
 
 	float k = 0.5 - 0.5 * cos(TAU * gait);
 	vec3 p = (lp + ld * k) * sc;
