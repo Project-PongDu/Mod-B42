@@ -84,17 +84,23 @@ M.RISEN_BASE = {
     tracer   = "R04",
     slammer  = "R05",
     sprinter = "R06",
+    cultist  = "R09",
 }
 -- 종류 -> 숨김 장식 아이템 fullType (순서 = 슬롯 이름의 비트 순서. clothing.xml 생성과 같아야 한다)
 M.COSMETICS = {
     roach   = { "KnoxVariants.KnoxRoachRespirator", "KnoxVariants.KnoxRoachVest" },
     tracer  = { "KnoxVariants.KnoxTracerTiedSuit" },
     slammer = { "KnoxVariants.KnoxSlammerGasMask" },
+    -- 컬티스트는 숨김 장식이 아니라 그대로 루팅되는 옷이다. 가져간 것만 빠진 조합으로 일어난다.
+    -- 바닐라 옷(셔츠·바지·장갑·부츠)은 다른 종류처럼 아웃핏에 넣지 않는다: 부활을 부른 쪽 모드가 덧입히고, 가상화되면 사라진다.
+    cultist = { "KnoxVariants.KnoxCultistHat", "KnoxVariants.KnoxCultistHoodMask",
+                "KnoxVariants.KnoxCultistCape", "KnoxVariants.KnoxCultistCoat" },
 }
 -- 종류 -> 몸 메시(숨김 의류) fullType. 부활해도 그대로 입는다.
 M.BODY_ITEMS = {
     roach   = { "KnoxVariants.KnoxRoachTorso_M", "KnoxVariants.KnoxRoachTorso_F" },
     slammer = { "KnoxVariants.KnoxMuscleUpper_M", "KnoxVariants.KnoxSlammerBody_M" },
+    cultist = { "KnoxVariants.KnoxCultistEyes_M", "KnoxVariants.KnoxCultistEyes_F", "KnoxVariants.KnoxCultistRats" },   -- 파인 눈, 기도할 때 보이는 쥐 모형
 }
 M.RISEN_SLOT = {}   -- [부활 슬롯] = 종류
 
@@ -386,6 +392,7 @@ M.FIXED_HAIR = {
     brute    = { maleHaircut = "Bald:100", femaleHaircut = "Bald:100" },   -- 성별 50%라 남녀 모두 대머리. 수염은 그대로
     tracer   = { maleHaircut = "Bald:100", beard = "null:100" },   -- 탈옥수: 빡빡이, 수염 없음(해골 얼굴 문신이 가려지지 않게)
     rumbler  = { maleHaircut = "Bald:100", beard = "null:100" },   -- 머리까지 전용 메시라 머리카락·수염이 뚫고 나오지 않게
+    cultist  = { maleHaircut = "Bald:100", femaleHaircut = "Bald:100", beard = "null:100" },   -- 후드에 가려진다. 안 정하면 옷 조합마다 머리가 다르게 뽑혀 부활할 때 바뀐다
 }
 -- 슬롯별 예외 (종류 정의보다 먼저 본다).
 -- R03_00 = 맨몸 로치: 럼블러가 터질 때 나오는 로치(KnoxRumbler.ROACH_OUTFIT)가 이 슬롯이다. 안전모가 없어 대머리로 고정.
