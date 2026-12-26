@@ -118,6 +118,7 @@ local REWARD_ITEMS = {
         { item = "Base.MortarPestle", n = 1 },                            -- 막자사발과 막자
         { oneOf = { "Base.Comfrey", "Base.Plantain", "Base.WildGarlic2" }, n = 3 },   -- 나래지치 / 질경이 / 곰파 (한 종류로 3개)
         { item = "Base.Scalpel", n = 1, chance = 50 },                    -- 메스 (50%)
+        { item = "KnoxVariants.KnoxHereticHolyWater", n = 1 },            -- 이교도의 성수 (전용 아이템, shared/KnoxHolyWater.lua)
     },
 }
 

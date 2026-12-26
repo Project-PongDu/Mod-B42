@@ -1,0 +1,48 @@
+/* 이교도의 성수: 컬티스트 처치 보상. 메시 하나를 손에 드는 모델과 바닥 모델(눕혀서 0.6배)이 같이 쓴다.
+   메시는 바닐라 BeerBottle 과 같은 자리·방향이라 손 부착 값도 같은 것을 쓴다. */
+module Base
+{
+    model KnoxHereticHolyWater
+    {
+        mesh = WorldItems/Knox_HereticHolyWater,
+        texture = KnoxVariants/HereticHolyWater,
+        attachment Bip01_Prop2
+        {
+            offset = 0.0057 0.0051 0.0246,
+            rotate = 172.7064 35.0347 178.146,
+            scale = 0.7666,
+        }
+    }
+
+    model KnoxHereticHolyWaterGround
+    {
+        mesh = WorldItems/Knox_HereticHolyWater,
+        texture = KnoxVariants/HereticHolyWater,
+        scale = 0.6,
+        attachment world
+        {
+            offset = 0.0189 0.0341 -0.0020,
+            rotate = 0.0 0.0 90.0,
+        }
+    }
+}
+
+module KnoxVariants
+{
+    imports
+    {
+        Base
+    }
+
+    /* 마시는 동작과 효과는 lua/shared/KnoxHolyWater.lua. 음식으로 만들면 배부를 때 못 마셔서 일반 아이템이다. */
+    item KnoxHereticHolyWater
+    {
+        DisplayCategory = FirstAid,
+        ItemType = base:normal,
+        Weight = 0.1,
+        Icon = KnoxHereticHolyWater,
+        Tooltip = Tooltip_KnoxHereticHolyWater,
+        StaticModel = KnoxHereticHolyWater,
+        WorldStaticModel = KnoxHereticHolyWaterGround,
+    }
+}
