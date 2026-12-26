@@ -2,7 +2,7 @@
 ---
 --- [너바나] (2026-12-26 사용자 결정. 인게임 미검증)
 ---   컬티스트가 죽을 때 몸에서 P.COUNT 마리가 사방으로 튀어나가고, 땅에 닿으면 바로 사람을 쫓아 문다.
----   마리 사이 각도는 고르게(36도), 첫 방향과 거리는 무작위. 벽에 막히면 그 앞에 떨어진다.
+---   마리 사이 각도는 고르게(360도 / P.COUNT), 첫 방향과 거리는 무작위. 벽에 막히면 그 앞에 떨어진다.
 ---   터지기 P.SPAWN_LEAD_MS 전에 코트 밑에 미리 소환해 둔다. MP 클라가 동물을 만들 시간을 번다.
 ---
 ---   같은 순간에 죽은 쥐 P.CORPSES 마리도 3칸 안에 흩뿌려진다. 실제 동물 시체다 (12-26 사용자: 시체 악취를 노린 것).
@@ -31,7 +31,7 @@ P.NET   = "KnoxPlagueRat"
 P.TYPE  = "knoxplaguerat"
 P.BREED = "knoxplague"
 
-P.COUNT = 10
+P.COUNT = 3              -- 12-26 사용자 (10 -> 3). P.CORPSES 와 합쳐 300
 P.SPAWN_LEAD_MS = 500
 P.FLY_MS   = 850       -- 높이 뛰었다가 가까이 떨어진다 (12-26 사용자)
 P.FLY_MIN  = 1.7       -- 날아가는 거리 (칸)
@@ -53,7 +53,8 @@ P.RETREAT_HIT   = 2.5  -- 물러나는 거리 (칸): 무기
 P.RETREAT_SHOVE = 0.5  --                    맨손
 P.SHOVE_DAMAGE  = 0.34
 
-P.CORPSES          = 290    -- 메시의 쥐가 300마리라 이보다 늘릴 수 없다
+P.CORPSES          = 297    -- 12-26 사용자 (290 -> 297). 메시의 쥐 300마리 중 살아있는 P.COUNT 마리 몫은 그리지 않는다.
+                            -- 바꾸면 아래 corpseSpot 의 99 와 셰이더 nirvana() 의 hide 줄(100, 92)도 같이
 P.CORPSE_R         = 3      -- 흩뿌려지는 반경 (칸)
 P.CORPSE_SIZE      = 0.83   -- 날아가는 그림 쥐(메시 0.7~1.0 배)의 평균 크기. 다르면 실제 시체로 바뀔 때 크기가 튄다
 P.CORPSE_START_MS  = 1350   -- 터진 뒤 이때부터 실제 시체로 바꾼다 (마지막 쥐가 1.28초에 멈춘다)
@@ -65,7 +66,7 @@ local function fract(v) return v - math.floor(v) end
 --- 셰이더 knox_ratfield_static.vert 의 nirvana() 와 같은 식이다. 한쪽만 고치지 말 것
 function P.corpseSpot(n, lim0, lim1)
     local i = n - 1
-    if i >= 7 then i = i + math.floor((i - 7) / 29) + 1 end
+    if i >= 7 then i = i + math.floor((i - 7) / 99) + 1 end
     local tau = 2 * math.pi
     local an = i * 2.3999632 + 0.5 * (fract(i * 0.7548777) - 0.5) + tau
     an = an - math.floor(an / tau) * tau

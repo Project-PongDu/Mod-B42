@@ -333,7 +333,7 @@ void geyser(float i, float g, vec2 mv, out vec2 pos, out float y, out vec2 dir, 
 	up3 = normalize(e - fw3 * dot(e, fw3));
 }
 
-// Nirvana: when the cultist dies 290 dead rats burst out and drop within 2 units (3 tiles). g = seconds since the burst, 50+ = sinking away,
+// Nirvana: when the cultist dies 297 dead rats burst out and drop within 2 units (3 tiles). g = seconds since the burst, 50+ = sinking away,
 // 100 + n = the first n rats have been replaced by real corpses. Landing spots must match KnoxPlagueRat.corpseSpot (shared Lua).
 // fract(i * c) instead of hsh() where Lua has to get the same number (hsh is not stable between float and double).
 // lim0/lim1 = reachable distance for 16 directions, 3 bits each (7 = full), so nothing lands behind walls.
@@ -370,7 +370,7 @@ void nirvana(float i, float g, float lim0, float lim1, out vec2 pos, out float y
 	up3 = n * cos(sp) - f * sin(sp);
 	gait = hsh(i, 10.0);
 	sc = 0.90 + 0.16 * hsh(i, 59.0);
-	hide = g < L || sk >= 1.0 || mod(i, 30.0) == 7.0 || i - floor((i + 22.0) / 30.0) < done - 0.5;
+	hide = g < L || sk >= 1.0 || mod(i, 100.0) == 7.0 || i - floor((i + 92.0) / 100.0) < done - 0.5;
 }
 
 void main()

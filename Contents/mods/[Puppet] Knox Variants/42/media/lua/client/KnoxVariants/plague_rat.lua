@@ -29,7 +29,7 @@ local function onScatter(args)
         if animalOf(e) then seen = seen + 1 end
         _fly[#_fly + 1] = e
     end
-    KnoxCultistRatField.nirvana(tonumber(args.x), tonumber(args.y), tonumber(args.z), tonumber(args.lim0), tonumber(args.lim1))   -- 같이 튀어나오는 시체 290마리
+    KnoxCultistRatField.nirvana(tonumber(args.x), tonumber(args.y), tonumber(args.z), tonumber(args.lim0), tonumber(args.lim1))   -- 같이 튀어나오는 시체 297마리
     print(LOG .. "scatter n=" .. #_fly .. " loadedHere=" .. seen)
 end
 
