@@ -668,7 +668,7 @@ end
 -- [12-07 전부 파괴] 휘는 울타리도 충돌 1번에 다 무너질 때까지 휜다(이전: 1단계). 바닐라 경로가 진전이 없으면
 -- (같은 오브젝트·같은 스프라이트·체력 그대로) forceRemove. 바닐라 대상이 더 없으면 남은 후보 중
 -- 길을 막는 것(blocks)을 강제 제거한다. 건물 벽·창문은 강제 제거하지 않는다(forceable).
-local function breakObstacles(z, hx, hy, dirName)
+local function breakObstacles(z, hx, hy, dirName, quiet)
     local dir = DIRS[dirName or ""]
     local fz = math.floor(z:getZ())
     if not dir then
@@ -740,13 +740,14 @@ local function breakObstacles(z, hx, hy, dirName)
 
     local kept = {}
     for o, _ in pairs(skip) do kept[#kept + 1] = spriteOf(o) end
+    if quiet and broken == 0 then return 0 end   -- 컬티스트 랫스웜이 칸마다 부른다: 부순 게 없으면 로그를 안 남긴다
     print(LOG .. "break at " .. hx .. "," .. hy .. "," .. fz .. " dir=" .. dirName
         .. " candidates=" .. #names .. " [" .. table.concat(names, ",") .. "]"
         .. " broken=" .. broken .. " [" .. table.concat(done, ",") .. "]"
         .. " kept=" .. #kept .. " [" .. table.concat(kept, ",") .. "]")
     return broken
 end
--- 럼블러 폭발(server/KnoxRumblerServer.lua)이 막던 면을 부술 때 같이 쓴다
+-- 럼블러 폭발(server/KnoxRumblerServer.lua)이 막던 면을 부술 때, 컬티스트(server/KnoxCultistServer.lua)의 랫스웜·스파우트가 같이 쓴다
 S.breakObstacles = breakObstacles
 
 -- ── 차량 충돌 ────────────────────────────────────────────────────────────────

@@ -136,7 +136,6 @@ C.DASH_SPEED     = 0.8          -- 돌진 속도 배율 (12-26 사용자: 1.5 ->
 C.DASH_OUT_B_S   = 2.87         -- 마지막 쥐 (2.03 + 0.67 / DASH_SPEED)
 C.DASH_END_S     = 5.0          -- 마지막 쥐가 땅속으로 사라지는 시각 (2.03 + 2.37 / DASH_SPEED)
 C.DASH_GNAW_MS   = 250          -- 파도가 덮은 오브젝트를 이 간격으로 훑는다
-C.DASH_OBJECT_PCT = 55          -- 파도가 지나간 문·건축물·금속 바리케이드가 잃는 내구도 (최대치의 %, 랫스웜 한 번에 한 번). 2번이면 부서진다. 임시값
                                 -- 창문은 한 번에 깨지고, 판자 바리케이드는 한 번에 한 장씩 떨어진다
 
 -- ── 랫 스파우트 (2026-12-25 사용자 확정) ────────────────────────────────────
@@ -184,7 +183,7 @@ C.STAGGER_STATES = { staggerback = true, hitreaction = true, ["hitreaction-hit"]
 --- 배니시 도착 자리를 고른다 (서버: 시작할 때, 소유 클라: 잠기는 순간 마지막으로).
 --- (ox, oy, oz) = 컬티스트, (tx, ty, tz) = 상대가 지금 있는 자리, (px, py) = 모습이 드러날 때 상대가 있을 자리 (안 움직이면 지금 자리와 같다).
 --- 두 자리 모두에서 C.VANISH_GOAL 칸에 가까운 칸을 고른다: 계속 뛰어도, 갑자기 멈춰도 거리가 맞는다.
---- 같은 층이면 원래 자리에서, 다른 층이면 상대의 칸에서 걸어갈 수 있는 칸만 본다 (벽·닫힌 문·창문은 못 넘는다). 그만큼 가까운 칸이 없으면 갈 수 있는 데까지 다가간다.
+--- 같은 층이면 원래 자리에서, 다른 층이면 상대의 칸에서 걸어갈 수 있는 칸만 본다 (벽·닫힌 문·창문은 못 넘는다). 같은 층인데 상대가 담장 너머면 상대 쪽 건물 밖 칸으로 간다. 그만큼 가까운 칸이 없으면 갈 수 있는 데까지 다가간다.
 --- 반환: { x, y, z }(칸 가운데) 또는 nil, 훑은 칸 수
 local STEPS = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }
 function C.pickDest(ox, oy, oz, tx, ty, tz, px, py)
@@ -192,43 +191,64 @@ function C.pickDest(ox, oy, oz, tx, ty, tz, px, py)
     local cross = tz ~= oz
     local cell = getCell()
     local function len(ax, ay, bx, by) return math.sqrt((ax - bx) * (ax - bx) + (ay - by) * (ay - by)) end
-    local sx, sy = ox, oy
-    if cross then sx, sy = math.floor(tx), math.floor(ty) end
-    local start = cell:getGridSquare(sx, sy, tz)
-    if not start or len(sx, sy, ox, oy) > C.VANISH_RANGE then return nil, 0 end
+    local tfx, tfy = math.floor(tx), math.floor(ty)
     local goalMin = cross and C.VANISH_GOAL_MIN_FLOOR or C.VANISH_GOAL_MIN
     local before = len(ox + 0.5, oy + 0.5, tx, ty)
     -- 훑는 범위: 두 점(원래 자리, 드러날 때 상대 자리)을 잇는 길쭉한 타원. 넓은 원을 다 훑으면 한 프레임이 끊긴다
     local wide = len(ox, oy, px, py) + 14
     local function keyOf(x, y) return (x - ox + 100) * 1000 + (y - oy + 100) end
-    local seen = { [keyOf(sx, sy)] = true }
-    local queue = { { start, sx, sy } }
-    local head, cand = 1, {}
-    while head <= #queue do
-        local q = queue[head]
-        head = head + 1
-        local sq, qx, qy = q[1], q[2], q[3]
-        if len(qx, qy, ox, oy) >= C.VANISH_MIN_MOVE then
-            local d0, d1 = len(qx + 0.5, qy + 0.5, tx, ty), len(qx + 0.5, qy + 0.5, px, py)
-            if d0 >= goalMin and d1 >= goalMin and (d0 <= C.VANISH_GOAL_MAX or d0 < before - 3) then
-                cand[#cand + 1] = { x = qx, y = qy, s = math.abs(d0 - C.VANISH_GOAL) + math.abs(d1 - C.VANISH_GOAL) + ZombRandFloat(0, 0.5) }
+    -- (sx, sy) 에서 걸어갈 수 있는 칸을 훑는다. 반환: 후보 목록, 가 본 칸 표, 훑은 칸 수
+    local function sweep(sx, sy)
+        local start = cell:getGridSquare(sx, sy, tz)
+        if not start or len(sx, sy, ox, oy) > C.VANISH_RANGE then return {}, {}, 0 end
+        local seen = { [keyOf(sx, sy)] = true }
+        local queue = { { start, sx, sy } }
+        local head, cand = 1, {}
+        while head <= #queue do
+            local q = queue[head]
+            head = head + 1
+            local sq, qx, qy = q[1], q[2], q[3]
+            if len(qx, qy, ox, oy) >= C.VANISH_MIN_MOVE then
+                local d0, d1 = len(qx + 0.5, qy + 0.5, tx, ty), len(qx + 0.5, qy + 0.5, px, py)
+                if d0 >= goalMin and d1 >= goalMin and (d0 <= C.VANISH_GOAL_MAX or d0 < before - 3) then
+                    cand[#cand + 1] = { x = qx, y = qy, sq = sq, s = math.abs(d0 - C.VANISH_GOAL) + math.abs(d1 - C.VANISH_GOAL) + ZombRandFloat(0, 0.5) }
+                end
             end
-        end
-        for i = 1, 4 do
-            local nx, ny = qx + STEPS[i][1], qy + STEPS[i][2]
-            local key = keyOf(nx, ny)
-            local d = len(nx, ny, ox, oy)
-            if not seen[key] and d <= C.VANISH_RANGE and d + len(nx, ny, px, py) <= wide then
-                local to = cell:getGridSquare(nx, ny, tz)
-                if to and to:TreatAsSolidFloor() and to:isFree(false) and not to:isVehicleIntersecting()
-                    and not sq:isBlockedTo(to) and not sq:isWindowTo(to) then
-                    seen[key] = true
-                    queue[#queue + 1] = { to, nx, ny }
+            for i = 1, 4 do
+                local nx, ny = qx + STEPS[i][1], qy + STEPS[i][2]
+                local key = keyOf(nx, ny)
+                local d = len(nx, ny, ox, oy)
+                if not seen[key] and d <= C.VANISH_RANGE and d + len(nx, ny, px, py) <= wide then
+                    local to = cell:getGridSquare(nx, ny, tz)
+                    if to and to:TreatAsSolidFloor() and to:isFree(false) and not to:isVehicleIntersecting()
+                        and not sq:isBlockedTo(to) and not sq:isWindowTo(to) then
+                        seen[key] = true
+                        queue[#queue + 1] = { to, nx, ny }
+                    end
                 end
             end
         end
+        return cand, seen, #queue
     end
-    if #cand == 0 then return nil, #queue end
+    local cand, seen, n
+    if cross then
+        cand, seen, n = sweep(tfx, tfy)
+    else
+        cand, seen, n = sweep(ox, oy)
+        -- 담장·울타리 너머 (12-27 사용자: 배니시는 담장을 넘어올 수 있어야 한다).
+        -- 상대가 걸어서 닿지 않는 곳에 있으면 상대 쪽에서 다시 훑고, 그쪽의 건물 밖 칸으로 간다.
+        -- 건물 안 칸은 안 고른다: 문을 잠근 집 안으로는 순간이동하지 않는다 (그때는 전처럼 이쪽에서 가장 가까운 칸)
+        if not seen[keyOf(tfx, tfy)] then
+            local far, _, m = sweep(tfx, tfy)
+            n = n + m
+            local out = {}
+            for i = 1, #far do
+                if far[i].sq:getRoom() == nil then out[#out + 1] = far[i] end
+            end
+            if #out > 0 then cand = out end
+        end
+    end
+    if #cand == 0 then return nil, n end
     table.sort(cand, function(a, b) return a.s < b.s end)
     local best = cand[1]
     for i = 1, math.min(#cand, 12) do
@@ -238,7 +258,7 @@ function C.pickDest(ox, oy, oz, tx, ty, tz, px, py)
             break
         end
     end
-    return { x = best.x + 0.5, y = best.y + 0.5, z = tz }, #queue
+    return { x = best.x + 0.5, y = best.y + 0.5, z = tz }, n
 end
 
 --- 클립 이름 -> 재생 위치 변수 이름

@@ -341,6 +341,63 @@ local function spoutTarget(rec, tg, t)
     return nil
 end
 
+-- 뭔가를 두드리는 중(thump)일 때 쓰는 스파우트 (12-27 사용자: 두드리는 대상이 무엇이든 스파우트로 부순다).
+-- 사람 대신 보는 쪽 바로 앞에 쥐기둥을 세우고, 솟는 순간 슬래머 돌진과 같은 함수로 그 면을 부순다 (건물 벽은 제외)
+local function startWallSpout(rec, t)
+    local z = rec.z
+    local fwd = z:getForwardDirection()
+    local dx, dy = dirTo(0, 0, fwd:getX(), fwd:getY())
+    rec.busyUntil = t + C.seqMs("strike") + BUSY_PAD_MS
+    rec.seq, rec.beganAt = "strike", t
+    rec.spout = { t0 = t, wall = true, dx = dx, dy = dy }
+    local a = argsFor(z)
+    a.seq = "strike"
+    a.dx, a.dy = dx, dy
+    send("Play", a)
+    local tt = z:getThumpTarget()
+    log("wall spout start zid=" .. tostring(z:getOnlineID()) .. string.format(" dir=%.2f,%.2f", dx, dy)
+        .. " thumpTarget=" .. tostring(tt and tt:getObjectName()) .. " field=" .. tostring(rec.field))
+end
+
+local function stepWallSpout(rec, e, t)
+    local z = rec.z
+    if not e.x and t >= e.t0 + C.SPOUT_AIM_MS then
+        e.x, e.y, e.z = z:getX() + e.dx * 0.7, z:getY() + e.dy * 0.7, math.floor(z:getZ())
+        local a = argsFor(z)
+        a.x, a.y, a.z, a.dx, a.dy = e.x, e.y, e.z, e.dx, e.dy
+        send("Spout", a)
+    end
+    if e.x and not e.broke and t >= e.t0 + C.SPOUT_HIT_MS then
+        e.broke = true
+        -- 보는 쪽에 가까운 면부터. 부서진 면이 나오면 거기서 끝낸다
+        local faces = {}
+        local ax, ay = math.abs(e.dx), math.abs(e.dy)
+        local fx, fy = e.dx > 0 and "E" or "W", e.dy > 0 and "S" or "N"
+        if ax >= ay then
+            faces[1] = fx
+            if ay > 0.35 then faces[2] = fy end
+        else
+            faces[1] = fy
+            if ax > 0.35 then faces[2] = fx end
+        end
+        local SL = KnoxSlammerServer
+        local n, used = 0, "-"
+        if SL and SL.breakObstacles then
+            for i = 1, #faces do
+                local ok, res = pcall(SL.breakObstacles, z, math.floor(z:getX()), math.floor(z:getY()), faces[i])
+                if not ok then
+                    log("ERROR wall spout break: " .. tostring(res))
+                elseif res and res > 0 then
+                    n, used = res, faces[i]
+                    break
+                end
+            end
+        end
+        log("wall spout hit zid=" .. tostring(z:getOnlineID()) .. " faces=" .. table.concat(faces, ",") .. " broke=" .. n .. " face=" .. used)
+    end
+    if e.x and t >= e.t0 + C.SPOUT_HIT_MS + HIT_GRACE_MS then rec.spout = nil end
+end
+
 local function startSpout(rec, p, t, why)
     local z = rec.z
     rec.busyUntil = t + C.seqMs("strike") + BUSY_PAD_MS
@@ -367,6 +424,10 @@ end
 local function stepSpout(rec, t)
     local e = rec.spout
     local z = rec.z
+    if e.wall then
+        stepWallSpout(rec, e, t)
+        return
+    end
     if not e.x and t >= e.t0 + C.SPOUT_AIM_MS then
         local p = e.target
         local h = math.floor(z:getZ())
@@ -389,53 +450,36 @@ local function stepSpout(rec, t)
 end
 
 -- ── 랫스웜 오브젝트 피해 ────────────────────────────────────────────────────
--- 내구도가 있는 것만: 바리케이드·문·창문·플레이어 건축물 (getHealth 가 있는 타입). 랫스웜 한 번에 오브젝트마다 한 번.
--- 반환: 결과(로그용) 또는 nil(대상 아님), 부서졌는지
-local function gnaw(rec, o, sq)
-    local pct = C.DASH_OBJECT_PCT / 100
-    if instanceof(o, "IsoBarricade") then
-        if o:isDestroyed() then return nil end
-        local h0 = o:getHealth()
-        o:Damage(math.ceil(o:getMaxHealth() * pct))
-        if o:isDestroyed() then
-            sq:transmitRemoveItemFromSquare(o)
-            if not MP and o:getObjectIndex() ~= -1 then sq:RemoveTileObject(o) end
-            return "barricade " .. tostring(h0) .. "->broken", true
+-- 파도가 덮은 칸의 네 면을 슬래머 돌진과 같은 함수로 부순다 (12-27 사용자: 슬래머가 돌진으로 부수는 것은 랫스웜으로도 부서진다).
+-- KnoxSlammerServer.breakObstacles: 문·창문·바리케이드·건축물·휘는 울타리·부서지는 담장, 그리고 길을 막는 가구·담장은 강제 제거.
+-- 건물 벽은 안 부순다. 그래서 건물 안팎을 가르는 면은 문·창문·건축물이 있을 때만 건드린다 (벽 너머 가구까지 지우지 않게).
+local WAVE_FACES = { N = { 0, -1 }, S = { 0, 1 }, E = { 1, 0 }, W = { -1, 0 } }
+local function breakSquare(rec, d, sq, x, y)
+    local SL = KnoxSlammerServer
+    if not SL or not SL.breakObstacles then return 0 end
+    local cell = getCell()
+    local n = 0
+    for name, o in pairs(WAVE_FACES) do
+        local op = cell:getGridSquare(x + o[1], y + o[2], d.z)
+        if op then
+            local through = sq:getBuilding() == op:getBuilding()
+                or sq:getDoorTo(op) ~= nil or sq:getWindowTo(op) ~= nil
+                or sq:getWindowThumpableTo(op) ~= nil or sq:getHoppableThumpableTo(op) ~= nil
+            if through then
+                local ok, res = pcall(SL.breakObstacles, rec.z, x, y, name, true)
+                if not ok then
+                    log("ERROR swarm break: " .. tostring(res))
+                elseif res and res > 0 then
+                    n = n + res
+                end
+            end
         end
-        return "barricade " .. tostring(h0) .. "->" .. tostring(o:getHealth()) .. " planks=" .. tostring(o:getNumPlanks()), false
     end
-    if instanceof(o, "IsoWindow") then
-        if o:isDestroyed() or o:isBarricaded() then return nil end   -- 바리케이드가 있으면 그쪽이 먼저 맞는다
-        o:smashWindow()
-        return "window smashed", true
-    end
-    if instanceof(o, "IsoDoor") then
-        if o:isDestroyed() or o:IsOpen() or o:isBarricaded() then return nil end
-        local h0 = o:getHealth()
-        local h1 = h0 - math.ceil(o:getMaxHealth() * pct)
-        if h1 <= 0 then
-            o:setHealth(0)
-            o:Thump(rec.z, 1)   -- 내구도 0 인 문을 한 번 치면 바닐라가 부순다 (슬래머와 같은 방법)
-            return "door " .. tostring(h0) .. "->broken", true
-        end
-        o:setHealth(h1)
-        return "door " .. tostring(h0) .. "->" .. tostring(h1), false
-    end
-    if instanceof(o, "IsoThumpable") then
-        if o:isDestroyed() or o:isFloor() or o:isStairs() or not o:isThumpable() or o:isBarricaded() then return nil end
-        if o:isDoor() and o:IsOpen() then return nil end
-        local h0 = o:getHealth()
-        o:Damage(math.ceil(o:getMaxHealth() * pct))
-        if o:getHealth() <= 0 then
-            o:destroy()
-            return "built " .. tostring(h0) .. "->broken", true
-        end
-        return "built " .. tostring(h0) .. "->" .. tostring(o:getHealth()), false
-    end
-    return nil
+    return n
 end
 
--- 파도가 지금 덮고 있는 칸(앞 front ~ 뒤 rear)의 오브젝트를 깎는다
+-- 파도가 지금 덮고 있는 칸(앞 front ~ 뒤 rear) 중 쥐가 닿는 칸을 부순다. 닿는 칸 = 파도가 나온 자리에서 시선이 트인 칸.
+-- 담장이 부서지면 그 뒤 칸은 다음 차례(C.DASH_GNAW_MS 뒤)에 닿는다. 건물 벽 뒤는 끝까지 안 닿는다
 local function gnawBand(rec, d, front, rear, spread)
     local cell = getCell()
     local seen = {}
@@ -447,34 +491,15 @@ local function gnawBand(rec, d, front, rear, spread)
             local x = math.floor(d.x + d.dx * a - d.dy * s)
             local y = math.floor(d.y + d.dy * a + d.dx * s)
             local key = x * 100000 + y
-            if not seen[key] then
+            if not seen[key] and not d.gnawed[key] then
                 seen[key] = true
                 local sq = cell:getGridSquare(x, y, d.z)
-                local objs = sq and sq:getObjects()
-                if objs then
-                    -- 부수면 목록이 바뀌므로 먼저 모은다
-                    local list = nil
-                    for i = 0, objs:size() - 1 do
-                        local o = objs:get(i)
-                        if o and not d.gnawed[o] and (instanceof(o, "IsoBarricade") or instanceof(o, "IsoWindow")
-                            or instanceof(o, "IsoDoor") or instanceof(o, "IsoThumpable")) then
-                            list = list or {}
-                            list[#list + 1] = o
-                        end
-                    end
-                    if list then
-                        for i = 1, #list do
-                            local o = list[i]
-                            d.gnawed[o] = true
-                            local ok, res, broke = pcall(gnaw, rec, o, sq)
-                            if not ok then
-                                log("ERROR swarm object: " .. tostring(res))
-                            elseif res then
-                                if broke then d.broke = d.broke + 1 end
-                                log("swarm object " .. tostring(res) .. " at " .. x .. "," .. y .. "," .. d.z
-                                    .. " zid=" .. tostring(rec.z:getOnlineID()))
-                            end
-                        end
+                if sq and C.lineOpen(d.x, d.y, d.z, x + 0.5, y + 0.5, d.z) then
+                    d.gnawed[key] = true
+                    local n = breakSquare(rec, d, sq, x, y)
+                    if n > 0 then
+                        d.broke = d.broke + n
+                        log("swarm broke n=" .. n .. " at " .. x .. "," .. y .. "," .. d.z .. " zid=" .. tostring(rec.z:getOnlineID()))
                     end
                 end
             end
@@ -756,6 +781,11 @@ local function think(rec, t)
         startSpout(rec, p, t, p == tg and "target" or "bystander")
         return
     end
+    -- 뭔가를 두드리는 중: 그 자리에서 스파우트로 막는 것을 부순다 (표적 없이 소리를 쫓다 막혀도 쓴다)
+    if stateOf(z) == "thump" then
+        startWallSpout(rec, t)
+        return
+    end
     if not tg then return end
     if tg:getVehicle() ~= nil then return end   -- 차에 탄 표적: 스킬이 안 닿는다. 바닐라 추적에 맡긴다
     local d = dist(z:getX(), z:getY(), tg:getX(), tg:getY())
@@ -766,12 +796,10 @@ local function think(rec, t)
     end
     local open = C.lineOpen(z:getX(), z:getY(), z:getZ(), tg:getX(), tg:getY(), tg:getZ())
     if t >= rec.nextVanish and d > C.VANISH_FAR and startVanish(rec, tg, t, "far") then return end
-    -- 문을 두드리는 중이면 시선이 막혀 있어도, 바로 뒤에 있어도 쏜다 (파도가 문·바리케이드를 깎는다)
-    local thumping = stateOf(z) == "thump"
-    if rec.dash or d > C.SWARM_MAX_DIST or not (thumping or (open and d >= C.SWARM_MIN_DIST)) then return end
+    if rec.dash or d > C.SWARM_MAX_DIST or not (open and d >= C.SWARM_MIN_DIST) then return end
     if t >= rec.nextSwarm then
-        startSwarm(rec, tg, t, thumping and "thump" or "target")
-    elseif t >= rec.nextSnap and not thumping and not isThrown(tg, t) then
+        startSwarm(rec, tg, t, "target")
+    elseif t >= rec.nextSnap and not isThrown(tg, t) then
         startSwarm(rec, tg, t, "target", true)
     end
 end
