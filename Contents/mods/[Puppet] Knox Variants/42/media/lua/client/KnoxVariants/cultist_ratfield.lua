@@ -18,6 +18,10 @@
 --        보통 장판  : 파랑 = -(turn 정수부 6비트, 중심 x, y 각 9비트), 초록 = (m 8비트, turn 소수부 10비트, 중심이 멀어지는 속도 6비트, + 1) / 2^24. 초록이 1 이면 안 옮긴 것
 --        회수·콜랩스: 파랑 = -(turn 윗자리 3비트, 방향 9비트, 중심 x, y 각 6비트) - 2, 초록 = -1000 - (m 3비트, turn 9비트, 콜랩스면 1, S 11비트). 셰이더가 0.6초 동안 되돌린다
 --
+--   걷기 치우침: 컬티스트가 걷는 동안 장판이 가는 쪽의 반대로 LAG_TILES 칸 처진다. 회전 중심은 컬티스트 자리 그대로이고 바깥 쥐일수록 뒤에 처진다 (앞이 짧고 뒤가 길다)
+--        셰이더는 그대로다: 메시 전체를 처진 만큼 뒤에 그리고, 위의 회전 중심에 그 반대 값을 더해 넘긴다 (안쪽 쥐일수록 도로 끌려와 컬티스트 둘레에 남는다). 모으기와 turn 은 건드리지 않는다
+--        회수·콜랩스가 시작되면 freezeCenter 가 같이 얼리고, 그리는 자리도 셰이더와 같은 0.6초 곡선(backK)으로 되돌린다
+--
 --   F.onPlay(z, seq, opts)  : cultist.lua M.play 가 동작 클립을 시작할 때 부른다
 --        release = 쥐 풀기 / swarm = 장판의 쥐를 전부 거둔 뒤 돌진, 돌진이 다 나가면 다시 풀려 장판이 된다 (그동안에도 장판은 켜져 있는 것으로 친다) / recall = 회수하고 장판을 끈다 / swarmOnly = 즉발 스웜: 쥐 30마리를 바로 돌진시킨다
 --        vanish = 쥐가 눕는 몸을 덮고 같이 땅속으로 사라진 뒤, 목적지(opts.dest, 없으면 제자리)에서 쥐탑을 쌓았다가 흩어져 다시 장판이 된다
@@ -43,9 +47,14 @@ local ITEM_TYPE   = "Base.KnoxCultistRatField"
 local SWARM_END_S = 5.4      -- 파도의 마지막 쥐가 땅속으로 사라지는 때는 약 5.0초 (C.DASH_END_S)
 local RECALL_END_S = 1.55    -- 회수만 할 때: 마지막 쥐가 1.47초에 코트 속으로 들어간 뒤 장판을 지운다 (2.03초부터는 돌진이라 그 전에 꺼야 한다)
 local SWARM_BACK_S = 2.9     -- 랫스웜: 마지막 돌진 쥐가 나간 뒤 (C.DASH_OUT_B_S) 새 쥐가 풀리기 시작하는 때
-local SWARM_KEEP_MS = 900    -- 거두기 시작하고 이만큼 안에 끊기면 대부분 아직 도는 중이라 그대로 되돌린다
+local SWARM_KEEP_MS = 900    -- 콜랩스가 끼어들 때만 쓴다: 거두기 시작하고 이만큼 안이면 장판을 그대로 두고, 뒤면 처음부터 다시 푼다
 local WAVE_S_MIN  = 1.48     -- 그 전까지 파도 쥐는 전부 코트 속이라 그리지 않는다
 local RISE_END_S  = 4.0      -- 라이즈: 3.5초면 전부 제 궤도에 든다. 그 뒤로는 보통 장판
+local RISE_FREE_MS = C.CLIP_MS.VanishRise   -- 라이즈 클립이 끝나는 때. 이때부터 컬티스트가 걸을 수 있으므로 장판 고정을 푼다 (예전엔 RISE_END_S 까지 고정이라 그 사이 걸은 만큼 쥐가 한 번에 밀렸다)
+local SLIP_W      = 6        -- 고정이 풀릴 때 그리던 자리와 컬티스트 자리가 다르면 그 차이를 이 빠르기(1/초)로 줄인다
+local LAG_TILES   = 1.5      -- 걷는 동안 장판이 뒤로 처지는 거리 (칸, 12-27 사용자)
+local LAG_FULL    = 0.8      -- 이 속도(칸/초)부터 다 처진다. 그보다 느리면 속도에 비례한다
+local LAG_SMOOTH  = 0.15     -- 속도를 고르게 하는 시간 (초). 좀비 좌표는 그리는 프레임마다 바뀌지 않는다
 local RISE_T0     = 1000     -- 라이즈로 깔린 장판의 T 시작값 (셰이더가 900 보다 크면 라이즈 장판으로 본다)
 local FIRST_T_MAX = 800      -- 첫 장판의 T 는 이 값에 닿으면 60 으로 되감는다 (900 부터는 셰이더가 라이즈 장판으로 본다)
 local KEEP_S      = 15       -- 서버의 장판 알림(4초마다)이 이만큼 끊기면 끈다. 시험용 장판(z 없음)은 제외
@@ -135,13 +144,25 @@ function F.aim(z, dx, dy, x, y)
     end
 end
 
--- 랫스웜이 끊겨 거두던 것을 그만둔다. 이미 대부분 코트 속이면 처음부터 다시 푼다
-local function endRetrieve(f)
+-- 랫스웜이 끊겼다.
+-- 먼 쥐는 거두기 시작하자마자 달려오므로, 도중에 장판으로 되돌리면 300마리가 제 궤도로 순간이동한다 (0.4초에 최대 1.6칸, 0.8초에 3.2칸).
+-- 그래서 달려오던 쥐는 끝까지 코트에 들어가게 두고(f.cut), 다 들어간 뒤 render 가 처음부터 다시 푼다. 이미 다 들어갔으면 바로 푼다.
+-- force = 콜랩스가 바로 이어진다: 콜랩스가 제 시간으로 다시 거두므로 여기서 끝낸다 (예전 방식 그대로)
+local function endRetrieve(f, force)
     if not f.sw0 then return end
     local now = KnoxClock.now()
-    if now - f.sw0 >= SWARM_KEEP_MS then f.t0, f.pack = now, nil end
-    print(LOG .. "swarm retrieve cut zid=" .. tostring(f.zid) .. " ms=" .. tostring(now - f.sw0))
-    f.sw0 = nil
+    local ms = now - f.sw0
+    if force then
+        if ms >= SWARM_KEEP_MS then f.t0, f.pack, f.lag0 = now, nil, nil end
+        f.sw0, f.cut = nil, nil
+    elseif ms / 1000 >= RECALL_END_S then
+        f.sw0, f.pack, f.lag0, f.cut = nil, nil, nil, nil
+        f.t0 = now
+        if f.snd then f.snd.RatPour = nil end
+    else
+        f.cut = true
+    end
+    print(LOG .. "swarm retrieve cut zid=" .. tostring(f.zid) .. " ms=" .. tostring(ms) .. " force=" .. tostring(force == true) .. " finishFirst=" .. tostring(f.cut == true))
 end
 
 --- 쥐가 아직 안 나간 파도를 없앤다 (맞아서 스킬이 끊겼을 때)
@@ -178,7 +199,7 @@ function F.recall(k, quiet)
     if f.sw0 then
         -- 랫스웜으로 거두는 중: 그대로 이어서 거두고, 이미 다 거뒀으면 장판만 끈다
         local s0 = f.sw0
-        f.sw0 = nil
+        f.sw0, f.cut = nil, nil
         if (KnoxClock.now() - s0) / 1000 >= RECALL_END_S then
             drop(k, "recalled in swarm")
         else
@@ -213,7 +234,7 @@ end
 function F.collapse(k, dx, dy, dest)
     local f = _fields[k]
     if not f then return false end
-    endRetrieve(f)
+    endRetrieve(f, true)
     if not f.s0 then F.freezeCenter(f) end
     f.s0 = nil
     f.col0 = KnoxClock.now()
@@ -330,7 +351,7 @@ function F.onPlay(z, seq, opts)
         local f = _fields[k]
         if seq == "swarm" and f and not f.s0 and not f.col0 then
             F.freezeCenter(f)
-            f.rise0, f.fixed = nil, false
+            f.rise0, f.fixed, f.cut = nil, false, nil
             f.sw0 = KnoxClock.now()
             print(LOG .. "swarm retrieve zid=" .. tostring(f.zid))
         end
@@ -481,14 +502,88 @@ local function pack(x, y, r, n, base)
 end
 
 --- 회수나 콜랩스가 시작된다: 지금 중심을 적어 두고, 가운데로 되돌리는 건 셰이더에 맡긴다
+-- 걷기 치우침(f.lag)도 같이 얼린다: 중심에는 그 반대 값이 들어가고, 그리는 자리는 f.lag0 을 backK 로 줄여 가며 쓴다
 function F.freezeCenter(f)
-    local s = f.spin
+    local s, b = f.spin, f.lag
     f.spin, f.cast = nil, nil
     f.pack, f.pack2 = nil, nil
-    if not s then return end
-    local turn = step(s.turn, 0, 4095 / 32, 4095)
-    f.pack = pack(s.x, s.y, 2.2, 62, 64) + math.floor(turn / 512) * 2097152
-    f.pack2 = (turn % 512 + step(s.m, 0, 1, 7) * 512) * 4096
+    f.lag, f.lag0 = nil, nil
+    local hb = b ~= nil and b.x * b.x + b.y * b.y > 0.000016
+    if not s and not hb then return end
+    local cx, cy = (s and s.x or 0) - (hb and b.x or 0), (s and s.y or 0) - (hb and b.y or 0)
+    local turn = step(s and s.turn or 0, 0, 4095 / 32, 4095)
+    f.pack = pack(cx, cy, 2.2, 62, 64) + math.floor(turn / 512) * 2097152
+    f.pack2 = (turn % 512 + step(s and s.m or 0, 0, 1, 7) * 512) * 4096
+    if hb then f.lag0 = { x = b.x, y = b.y } end
+end
+
+-- 셰이더 backK 와 같은 곡선: 얼린 중심이 0.6초에 걸쳐 0 으로 돌아간다
+local function backK(t)
+    local x = math.max(0, math.min(1, t / 0.6))
+    return 1 - x * x * (3 - 2 * x)
+end
+
+-- 장판 고정을 푼다. 그리던 자리와 컬티스트 자리의 차이는 follow 가 서서히 줄인다 (한 번에 옮기면 쥐 300마리가 같이 튄다)
+local function unfix(f, z, now)
+    f.fixed = false
+    local sx, sy = f.x - z:getX(), f.y - z:getY()
+    if sx * sx + sy * sy > 9 then sx, sy = 0, 0 end   -- 3칸 넘게 다르면 그리던 자리가 틀린 것이다: 바로 옮긴다
+    f.slipX, f.slipY, f.slipT = sx, sy, now
+    print(LOG .. "field follows again zid=" .. tostring(f.zid) .. string.format(" slip=%.2f,%.2f", sx, sy))
+end
+
+local function follow(f, z, now)
+    local sx, sy = f.slipX, f.slipY
+    if sx then
+        local e = math.exp(-SLIP_W * math.max(0, math.min(now - f.slipT, 100)) / 1000)
+        sx, sy, f.slipT = sx * e, sy * e, now
+        if sx * sx + sy * sy < 0.000025 then sx, sy = nil, nil end
+        f.slipX, f.slipY = sx, sy
+    end
+    f.x, f.y, f.h = z:getX() + (sx or 0), z:getY() + (sy or 0), z:getZ()
+end
+
+-- 걷기 치우침을 한 걸음 옮긴다 (모델 좌표, 스파우트 중심과 같은 스프링 SPIN_W). on = 보통 장판일 때만 처진다
+-- 속도는 좌표 차이로 재고 LAG_SMOOTH 로 고른다. 1칸 넘게 뛴 프레임(순간이동)은 속도로 치지 않는다
+local function stepLag(f, z, now, on)
+    if not z or not z:getCurrentSquare() then return end
+    local zx, zy = z:getX(), z:getY()
+    local dt = f.lagT and math.max(0, math.min(now - f.lagT, 100)) / 1000 or 0
+    if dt > 0 then
+        local jx, jy = zx - f.lagX, zy - f.lagY
+        if jx * jx + jy * jy < 1 then
+            local a = math.min(1, dt / LAG_SMOOTH)
+            f.lagVx = f.lagVx + (jx / dt - f.lagVx) * a
+            f.lagVy = f.lagVy + (jy / dt - f.lagVy) * a
+        end
+    elseif not f.lagT then
+        f.lagVx, f.lagVy = 0, 0
+    end
+    f.lagT, f.lagX, f.lagY = now, zx, zy
+    if not on then return end
+    local tx, ty = 0, 0
+    local sp = math.sqrt(f.lagVx * f.lagVx + f.lagVy * f.lagVy)
+    if sp > 0.05 then
+        local k = math.min(sp / LAG_FULL, 1) * (LAG_TILES / 1.5) / sp
+        tx, ty = -f.lagVx * k, f.lagVy * k   -- 모델 좌표는 y 가 뒤집힌다
+    end
+    local b = f.lag
+    if not b then
+        if tx == 0 and ty == 0 then return end
+        b = { x = 0, y = 0, vx = 0, vy = 0 }
+        f.lag = b
+        if not f.lagLogged then   -- 걷기 시작할 때마다 찍지 않는다
+            f.lagLogged = true
+            print(LOG .. "field starts trailing zid=" .. tostring(f.zid) .. string.format(" speed=%.2f tiles=%.1f", sp, LAG_TILES))
+        end
+    end
+    if dt <= 0 then return end
+    local e = math.exp(-SPIN_W * dt)
+    local ox, oy = b.x - tx, b.y - ty
+    local ax, ay = (b.vx + SPIN_W * ox) * dt, (b.vy + SPIN_W * oy) * dt
+    b.x, b.y = tx + (ox + ax) * e, ty + (oy + ay) * e
+    b.vx, b.vy = (b.vx - SPIN_W * ax) * e, (b.vy - SPIN_W * ay) * e
+    if tx == 0 and ty == 0 and b.x * b.x + b.y * b.y < 0.000004 and b.vx * b.vx + b.vy * b.vy < 0.0001 then f.lag = nil end
 end
 
 local function render()
@@ -527,11 +622,14 @@ local function render()
             else
                 f.seen = now
                 -- 배니시 동안은 정해진 자리에 그린다 (다른 클라에서는 좀비 좌표가 늦게 옮겨진다)
-                if not f.fixed then f.x, f.y, f.h = z:getX(), z:getY(), z:getZ() end
+                -- 라이즈 클립이 끝나면 고정을 푼다: 컬티스트가 걷기 시작했는데 장판이 남아 있다가 한 번에 밀리지 않게
+                if f.fixed and f.rise0 and not f.col0 and now - f.rise0 >= RISE_FREE_MS then unfix(f, z, now) end
+                if not f.fixed then follow(f, z, now) end
             end
         end
-        if f.sw0 and (now - f.sw0) / 1000 >= SWARM_BACK_S then
-            f.sw0, f.pack = nil, nil
+        -- 끊긴 랫스웜(f.cut)은 마지막 쥐가 코트에 들어가자마자 다시 푼다
+        if f.sw0 and (now - f.sw0) / 1000 >= (f.cut and RECALL_END_S or SWARM_BACK_S) then
+            f.sw0, f.pack, f.lag0, f.cut = nil, nil, nil, nil
             f.t0 = now
             if f.snd then f.snd.RatPour = nil end   -- 쏟아지는 소리를 다시 낸다 (cultist_sound.lua)
             print(LOG .. "field pours out again zid=" .. tostring(f.zid))
@@ -550,7 +648,9 @@ local function render()
                 S = 200 + r
             else
                 f.rise0 = nil
-                f.fixed = false
+                if f.fixed then
+                    if z and z:getCurrentSquare() then unfix(f, z, now) else f.fixed = false end
+                end
                 print(LOG .. "rise done, field circling zid=" .. tostring(f.zid))
             end
         end
@@ -564,6 +664,7 @@ local function render()
             if S > RECALL_END_S then gone = "recalled" end
         end
         if f.col0 or f.rise0 or f.s0 then f.kept = now end
+        stepLag(f, z, now, S < 0 and not f.fixed)
         if not gone and z and (now - f.kept) / 1000 > KEEP_S then gone = "no word from server" end
         if gone then
             dead = dead or {}
@@ -579,22 +680,38 @@ local function render()
                     end
                 else
                     local green, blue = -S, f.ang / math.pi
+                    local ox, oy = 0, 0   -- 걷기 치우침만큼 메시를 옮겨 그린다 (모델 좌표)
                     if S < 0 then
                         stepCenter(f, now)
-                        local s = f.spin
-                        if s then
-                            local d = math.max(0.02, math.sqrt(s.x * s.x + s.y * s.y))
-                            local turn = step(s.turn, 0, 65535 / 1024, 65535)
-                            local out = (s.vx * s.x + s.vy * s.y) / d
-                            green = (step(out, -4, 4, 62) + (turn % 1024 + step(s.m, 0, 1, 254) * 1024) * 64 + 1) / 16777216
-                            blue = -(pack(s.x, s.y, 2.2, 510, 512) + math.floor(turn / 1024) * 262144)
+                        local s, b = f.spin, f.lag
+                        local hb = b ~= nil and b.x * b.x + b.y * b.y > 0.000016
+                        if s or hb then
+                            -- 넘기는 중심 = 스파우트 중심 - 걷기 치우침
+                            local cx, cy = (s and s.x or 0) - (hb and b.x or 0), (s and s.y or 0) - (hb and b.y or 0)
+                            local cvx, cvy = (s and s.vx or 0) - (hb and b.vx or 0), (s and s.vy or 0) - (hb and b.vy or 0)
+                            local d = math.max(0.02, math.sqrt(cx * cx + cy * cy))
+                            local turn = step(s and s.turn or 0, 0, 65535 / 1024, 65535)
+                            local out = (cvx * cx + cvy * cy) / d
+                            green = (step(out, -4, 4, 62) + (turn % 1024 + step(s and s.m or 0, 0, 1, 254) * 1024) * 64 + 1) / 16777216
+                            blue = -(pack(cx, cy, 2.2, 510, 512) + math.floor(turn / 1024) * 262144)
+                            if hb then ox, oy = b.x, b.y end
                         end
                     elseif f.pack and not f.rise0 then
+                        if f.lag0 then
+                            local k = backK(f.col0 and S - 100 or S)
+                            ox, oy = f.lag0.x * k, f.lag0.y * k
+                        end
                         -- Kahlua 의 % 는 음수를 음수로 돌려준다 (표준 Lua 와 다르다): 먼저 한 바퀴 더한다. 음수가 섞이면 셰이더가 쥐를 전부 숨긴다
                         blue = -(math.floor(f.ang / (2 * math.pi) * 512 + 512.5) % 512 * 4096 + f.pack) - 2
                         green = -1000 - (f.pack2 + (f.col0 and 2048 or 0) + math.min(2047, math.floor((f.col0 and S - 100 or S) * 512 + 0.5)))
                     end
-                    emit(item, sq, f.x, f.y, f.h, -T, green, blue)
+                    -- 그리는 자리가 속한 칸을 넘긴다: 엔진이 깊이를 (그리는 좌표) - (넘긴 칸의 청크) 로 셈해서(ItemModelRenderer.init),
+                    -- 컬티스트 칸을 그대로 넘기면 처진 자리가 옆 청크로 넘어갈 때 깊이가 어긋난다
+                    local dx, dy, dsq = f.x + ox * 1.5, f.y - oy * 1.5, sq
+                    if ox ~= 0 or oy ~= 0 then
+                        dsq = getCell():getGridSquare(math.floor(dx), math.floor(dy), math.floor(f.h)) or sq
+                    end
+                    emit(item, dsq, dx, dy, f.h, -T, green, blue)
                     if not f.drawn then
                         f.drawn = true
                         print(LOG .. "first draw zid=" .. tostring(f.zid) .. string.format(" T=%.2f S=%.2f", T, S))
