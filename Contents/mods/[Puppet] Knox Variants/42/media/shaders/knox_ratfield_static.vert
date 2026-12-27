@@ -27,7 +27,9 @@ const float SPD = 1.95;
 const float RUNV = 2.625;
 const float FAR = 6.42;
 const float FAN = 0.2450;
-const float DSH = 0.8;
+const float DSH = 0.7;
+const float FAR_S = 3.76;   // instant swarm (S 400+): 6 tiles
+const float DSH_S = 1.2;    // and 1.2x speed. Lua KnoxCultist.SNAP_TILES / SNAP_SPEED
 const vec2 HAND = vec2(0.22, 0.078);
 
 float hsh(float i, float k) { float p = fract((i + 1.0) * 0.1031 + k * 0.7373); p *= p + 33.33; p *= p + p; return fract(p); }
@@ -500,7 +502,8 @@ void main()
 				st = off - clamp((rho - lr) / RUNV, 0.18, off);
 			}
 			if (ta < 0.0) hide = S < hit;
-			float outT = 2.03 + 0.67 / DSH * mod(i * 29.0, RN) / (RN - 1.0);
+			float dsh = few ? DSH_S : DSH;
+			float outT = 2.03 + 0.67 / dsh * mod(i * 29.0, RN) / (RN - 1.0);
 			if (S >= st) {
 				vec2 A; vec2 tg;
 				fieldPos(i, ta - (S - st), A, tg);
@@ -562,12 +565,12 @@ void main()
 				} else if (S < outT) {
 					hide = true;
 				} else {
-					float x = (S - outT) * DSH;
-					float D0 = FAR - 1.35 - 0.45 * hsh(i, 36.0);
+					float x = (S - outT) * dsh;
+					float D0 = (few ? FAR_S : FAR) - 1.35 - 0.45 * hsh(i, 36.0);
 					float x0 = 0.35 + (D0 - 1.23375) / 4.8;
 					float q = clamp((x - x0) / 0.52, 0.0, 1.0);
 					float D = x < 0.35 ? 2.25 * x + 2.55 * x * x / 0.7 : 1.23375 + 4.8 * (min(x, x0) - 0.35);
-					float s = (outT - 2.03) / 0.67 * DSH;
+					float s = (outT - 2.03) / 0.67 * dsh;
 					float e = fract(i * 0.754877) * 2.0 - 1.0;
 					float th = e * FAN;
 					float side = fract(i * 0.569840) * 2.0 - 1.0;

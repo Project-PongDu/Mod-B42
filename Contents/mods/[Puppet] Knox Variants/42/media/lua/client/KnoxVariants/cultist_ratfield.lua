@@ -3,7 +3,7 @@
 -- 쥐 300마리가 든 정적 메시 하나(아이템 Base.KnoxCultistRatField)를 Render3DItem 으로 매 프레임 한 번 그린다.
 -- 쥐를 움직이는 건 전용 셰이더 media/shaders/knox_ratfield_static.vert 이고, 여기서는 아이템 색 값으로 시간과 방향만 넘긴다:
 --   빨강 = -T      T = 기도 반복(PrayLoop) 시작 뒤 초. 0.26~1.96초에 쥐가 한 마리씩 풀려 나선으로 퍼지고, 그 뒤 컬티스트 둘레를 돈다
---   초록 = -S      S = 랫스웜 시작 뒤 초. 0~1.5초 회수(달려와 뛰어오름), 2.03~2.87초에 손끝에서 나와 10칸 돌진하고 끝에서 솟구쳤다 땅속으로 박힌다(5.0초까지). 아니면 1
+--   초록 = -S      S = 랫스웜 시작 뒤 초. 0~1.5초 회수(달려와 뛰어오름), 2.03초부터(끝은 C.DASH_OUT_B_S, 0.7배속이면 2.99초) 손끝에서 나와 10칸 돌진하고 끝에서 솟구쳤다 땅속으로 박힌다(5.0초까지). 아니면 1
 --                  배니시는 S 에 더하는 수로 구분한다: 100 + 콜랩스 시작 뒤 초 / 200 + 라이즈 시작 뒤 초
 --                  랫 스파우트는 300 + 시작 뒤 초. 이때 빨강 = -밀어낼 거리(모델 길이 단위), 파랑 = 미는 방향. 장판과 따로 그린다
 --                  즉발 스웜은 400 + S. 쥐 300마리 중 30마리만 보인다 (10번째마다 하나)
@@ -44,9 +44,9 @@ local VIEW  = KnoxVariantsView
 local LOG = "[KnoxVariants][RatField] "
 
 local ITEM_TYPE   = "Base.KnoxCultistRatField"
-local SWARM_END_S = 5.4      -- 파도의 마지막 쥐가 땅속으로 사라지는 때는 약 5.0초 (C.DASH_END_S)
+local SWARM_END_S = C.DASH_END_S + 0.4    -- 파도의 마지막 쥐가 땅속으로 사라진 뒤(C.DASH_END_S) 파도 기록을 지우는 때
 local RECALL_END_S = 1.55    -- 회수만 할 때: 마지막 쥐가 1.47초에 코트 속으로 들어간 뒤 장판을 지운다 (2.03초부터는 돌진이라 그 전에 꺼야 한다)
-local SWARM_BACK_S = 2.9     -- 랫스웜: 마지막 돌진 쥐가 나간 뒤 (C.DASH_OUT_B_S) 새 쥐가 풀리기 시작하는 때
+local SWARM_BACK_S = C.DASH_OUT_B_S + 0.03   -- 랫스웜: 마지막 돌진 쥐가 나간 뒤 (C.DASH_OUT_B_S) 새 쥐가 풀리기 시작하는 때
 local SWARM_KEEP_MS = 900    -- 콜랩스가 끼어들 때만 쓴다: 거두기 시작하고 이만큼 안이면 장판을 그대로 두고, 뒤면 처음부터 다시 푼다
 local WAVE_S_MIN  = 1.48     -- 그 전까지 파도 쥐는 전부 코트 속이라 그리지 않는다
 local RISE_END_S  = 4.0      -- 라이즈: 3.5초면 전부 제 궤도에 든다. 그 뒤로는 보통 장판
@@ -421,7 +421,7 @@ local function renderWaves(now)
     for i = 1, #_waves do
         local w = _waves[i]
         local z, S = w.z, (now - w.s0) / 1000
-        if S <= SWARM_END_S and not (z and z:isDead()) then
+        if S <= (w.few and C.SNAP_END_S + 0.4 or SWARM_END_S) and not (z and z:isDead()) then
             keep[#keep + 1] = w
             -- 돌진이 시작된 뒤에는 컬티스트가 걸어가도 파도가 따라 밀리지 않게 자리를 고정한다
             if z and not w.pinned and S < C.DASH_OUT_A_S and z:getCurrentSquare() then w.x, w.y, w.h = z:getX(), z:getY(), z:getZ() end
@@ -790,12 +790,14 @@ end
 
 local function judgeDash(f, p, now)
     local s = (now - f.s0) / 1000
-    if s < C.DASH_OUT_A_S or s > C.DASH_END_S or not canHit(p, f.h) then return end
+    local snap = f.few == true   -- 즉발 스웜: 6칸, 1.2배속. 맞으면 맞은 자리에서 3칸만 밀린다 (KnoxCultistThrow kind = "snap")
+    local tiles, outB, endS = C.dashOf(snap)
+    if s < C.DASH_OUT_A_S or s > endS or not canHit(p, f.h) then return end
     local px, py = p:getX() - f.x, p:getY() - f.y
     local along = px * f.dx + py * f.dy
     local side = math.abs(px * f.dy - py * f.dx)
-    if along <= 0 or along > C.DASH_TILES or s < THROW.waveTime(along) then return end
-    if along < C.dashReach(s - C.DASH_OUT_B_S) - 0.4 then return end
+    if along <= 0 or along > tiles or s < THROW.waveTime(along, snap) then return end
+    if along < C.dashReach(s - outB, snap) - 0.4 then return end
     if side > C.DASH_HALF_W + math.tan(math.rad(C.DASH_FAN_DEG)) * along then return end
     if not C.lineOpen(f.x, f.y, f.h, p:getX(), p:getY(), p:getZ()) then return end
     local r = math.max(math.sqrt(px * px + py * py), 0.01)
@@ -803,7 +805,7 @@ local function judgeDash(f, p, now)
     local v = p:getForwardDirection()
     f.hit[p] = true
     -- 등 돌리고 있으면(가는 쪽을 보고 있으면) 엎어지고, 마주 보고 있으면 뒤로 넘어간다
-    report(p, "swept", f.zid, f.z, ux, uy, r, v:getX() * ux + v:getY() * uy > 0)
+    report(p, snap and "snap" or "swept", f.zid, f.z, ux, uy, r, v:getX() * ux + v:getY() * uy > 0)
 end
 
 Events.OnTick.Add(function()

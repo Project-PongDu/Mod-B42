@@ -2,6 +2,7 @@
 ---
 --- 랫 스파우트(kind = "spout") : 쥐 물줄기에 떠올라 드릴처럼 돌며 3칸 날아간다. 눕기/엎드리기는 서버가 무작위로 고른다.
 --- 랫스웜(kind = "swept")      : 파도 앞머리에 치여 넘어지고, 물마루에 실려 가다 던져져 컬티스트에게서 11칸 자리에 멈춘다.
+--- 즉발 스웜(kind = "snap")    : 같은 동작으로 넘어지되 맞은 자리에서 3칸만 밀린다 (KnoxCultist.SNAP_PUSH). 파도(1.2배속)는 몸을 지나쳐 간다.
 ---                               보고 있던 쪽으로 넘어지는 방향을 정한다 (마주 보면 등으로, 등 돌리고 있으면 배로).
 ---
 --- 맞은 사람의 클라는 막히는 거리(lim)를 스스로 재서 바로 날아가고, 다른 클라는 서버 방송을 받아 시작한다. 모든 클라가 같은 식으로 위치를 옮긴다.
@@ -24,37 +25,45 @@ local SPOUT_Z = {
 
 -- 랫스웜
 T.SWEEP_END = 11         -- 멈추는 자리 (컬티스트에서, 칸)
-local SW_V    = 7.2 * KnoxCultist.DASH_SPEED      -- 쥐 파도의 속도 (칸/초)
 local SW_THROW = 7.5     -- 여기서부터 던져진다 (쥐가 마지막으로 솟구치는 자리)
-local SW_K = KnoxCultist.DASH_SPEED                                -- 파도가 빨라진 만큼 날아가는 동작도 빨리 돌린다 (안 그러면 파도가 몸을 지나간다)
-local SW_HIT, SW_LOOP, SW_END, SW_FLY = 0.45 / SW_K, 0.6 / SW_K, 0.75 / SW_K, 0.28 / SW_K   -- 토막 길이, 던져져 떠 있는 시간
 local SW_ACC = 0.07       -- 이 시간에 파도 속도가 된다 (초). 길면 파도가 몸을 지나가 끝자락에서야 쓸려 간다 (12-26: 0.35 -> 0.07)
 local function accel(u) if u < SW_ACC then return u * u / (2 * SW_ACC) end return u - SW_ACC / 2 end
-local function brake(u)                                                                    -- 떠 있는 동안 등속, 닿은 뒤 미끄러지며 멈춤
-    if u < SW_FLY then return u end
-    local v = u - SW_FLY
-    return SW_FLY + v - v * v / (2 * 0.47 / SW_K)
+local function brake(u, P)                                                                 -- 떠 있는 동안 등속, 닿은 뒤 미끄러지며 멈춤
+    if u < P.fly then return u end
+    local v = u - P.fly
+    return P.fly + v - v * v / (2 * 0.47 / P.K)
 end
-local L1, L2 = accel(SW_HIT), brake(SW_END)
+-- 파도 종류별 값. K = 돌진 속도 배율: 파도가 빨라진 만큼 날아가는 동작도 빨리 돌린다 (안 그러면 파도가 몸을 지나간다)
+-- V = 쥐 파도의 속도 (칸/초), hit·loop·tEnd = 토막 길이, fly = 던져져 떠 있는 시간
+local function waveOf(K)
+    local P = { K = K, V = 7.2 * K, hit = 0.45 / K, loop = 0.6 / K, tEnd = 0.75 / K, fly = 0.28 / K }
+    P.L1, P.L2 = accel(P.hit), brake(P.tEnd, P)
+    return P
+end
+local FULL, SNAP = waveOf(KnoxCultist.DASH_SPEED), waveOf(KnoxCultist.SNAP_SPEED)
 
---- 랫스웜 시작 뒤 몇 초에 파도 앞머리가 along 칸 앞에 닿는지 (셰이더의 돌진 식)
-function T.waveTime(along)
+--- 랫스웜 시작 뒤 몇 초에 파도 앞머리가 along 칸 앞에 닿는지 (셰이더의 돌진 식). snap = 즉발 스웜
+function T.waveTime(along, snap)
     local d = along / 1.5 - 0.24
     if d < 0 then d = 0 end
+    -- bp = 쥐가 마지막 도약을 시작하는 거리 (그 뒤로는 느리다). 즉발 스웜은 6칸 중 뒤쪽 3.6칸이 그 구간이다
+    local bp, slope = 5.05, 0.3
+    if snap then bp, slope = KnoxCultist.SNAP_TILES / 1.5 - 0.24 - 1.35, 0.4 end
     local x
     if d < 1.234 then
         x = (math.sqrt(2.25 * 2.25 + 4 * 3.643 * d) - 2.25) / 7.286
-    elseif d < 5.05 then
+    elseif d < bp then
         x = 0.35 + (d - 1.234) / 4.8
     else
-        x = 0.35 + (5.05 - 1.234) / 4.8 + (d - 5.05) * 0.3
+        x = 0.35 + (bp - 1.234) / 4.8 + (d - bp) * slope
     end
-    return KnoxCultist.DASH_OUT_A_S + (0.025 + x) / KnoxCultist.DASH_SPEED
+    return KnoxCultist.DASH_OUT_A_S + (0.025 + x) / (snap and KnoxCultist.SNAP_SPEED or KnoxCultist.DASH_SPEED)
 end
 
 --- 막히지 않을 때 날아가는 거리. along = 맞은 자리에서 컬티스트까지 (랫스웜만 쓴다)
 function T.reach(kind, along)
     if kind == "spout" then return SPOUT_DIST end
+    if kind == "snap" then return KnoxCultist.SNAP_PUSH end
     return math.max(T.SWEEP_END - along, 0.5)
 end
 
@@ -65,20 +74,22 @@ function T.plan(kind, side, along, lim)
     if kind == "spout" then
         return { kind = kind, side = side, lim = lim, total = (#SPOUT_Z[side] - 1) / 60, land = SPOUT_LAND }
     end
-    local cr = (SW_THROW - along) / SW_V - L1
-    local v, k = SW_V, 1
+    local P = kind == "snap" and SNAP or FULL
+    -- 즉발 스웜은 실려 가는 구간이 없다: 넘어지며 밀리고 바로 미끄러져 멈춘다
+    local cr = kind == "snap" and -1 or (SW_THROW - along) / P.V - P.L1
+    local v, k = P.V, 1
     if cr < 0 then
         cr = 0
-        v = math.min(SW_V, full / (L1 + 0.5 * L2))   -- 끝 가까이에서 맞아도 처음엔 파도와 비슷한 속도로 밀린다
-        k = (full - v * L1) / (v * L2)
+        v = math.min(P.V, full / (P.L1 + 0.5 * P.L2))   -- 끝 가까이에서 맞아도 처음엔 파도와 비슷한 속도로 밀린다
+        k = (full - v * P.L1) / (v * P.L2)
     else
-        k = (full - SW_V * (L1 + cr)) / (SW_V * L2)
+        k = (full - P.V * (P.L1 + cr)) / (P.V * P.L2)
     end
-    if lim < full - 0.01 then cr = math.max(math.min(cr, lim / SW_V - L1 - L2), 0) end   -- 막히면 실려 가는 시간을 줄인다
-    local loops = math.floor(cr / SW_LOOP + 0.5)
-    if loops < 1 and cr > 0.2 / SW_K then loops = 1 end
+    if lim < full - 0.01 then cr = math.max(math.min(cr, lim / P.V - P.L1 - P.L2), 0) end   -- 막히면 실려 가는 시간을 줄인다
+    local loops = math.floor(cr / P.loop + 0.5)
+    if loops < 1 and cr > 0.2 / P.K then loops = 1 end
     return { kind = kind, side = side, lim = lim, cr = cr, v = v, k = k, loops = loops,
-        total = SW_HIT + cr + SW_END, land = SW_HIT + cr + SW_FLY }
+        total = P.hit + cr + P.tEnd, land = P.hit + cr + P.fly }
 end
 
 --- 맞은 뒤 s 초의 상태. 반환: 앞으로 간 거리(칸), 클립 이름("SpoutedBack" 등), 재생 위치(0~1)
@@ -93,17 +104,18 @@ function T.at(pl, s)
         if i >= #z - 1 then d = z[#z] else d = z[i + 1] + (z[i + 2] - z[i + 1]) * (f - i) end
         return math.min(d, pl.lim), "Spouted" .. side, math.min(s / pl.total, 1)
     end
+    local P = pl.kind == "snap" and SNAP or FULL
     local d, clip, p
-    if s < SW_HIT then
-        d, clip, p = pl.v * accel(s), "SweptHit" .. side, s / SW_HIT
-    elseif s < SW_HIT + pl.cr then
-        local u = s - SW_HIT
-        d, clip = pl.v * (L1 + u), "SweptLoop" .. side
+    if s < P.hit then
+        d, clip, p = pl.v * accel(s), "SweptHit" .. side, s / P.hit
+    elseif s < P.hit + pl.cr then
+        local u = s - P.hit
+        d, clip = pl.v * (P.L1 + u), "SweptLoop" .. side
         local q = u / pl.cr * pl.loops
         p = q - math.floor(q)
     else
-        local u = math.min(s - SW_HIT - pl.cr, SW_END)
-        d, clip, p = pl.v * (L1 + pl.cr + pl.k * brake(u)), "SweptEnd" .. side, u / SW_END
+        local u = math.min(s - P.hit - pl.cr, P.tEnd)
+        d, clip, p = pl.v * (P.L1 + pl.cr + pl.k * brake(u, P)), "SweptEnd" .. side, u / P.tEnd
         return math.min(d, pl.lim), clip, p
     end
     -- 마지막 클립이 아니면 끝(1)에 닿지 않게 한다: 넘어짐(knockeddown) 상태는 클립이 끝나면 바로 일어난다

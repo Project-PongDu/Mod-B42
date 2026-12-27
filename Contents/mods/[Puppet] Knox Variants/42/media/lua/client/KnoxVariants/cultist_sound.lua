@@ -142,8 +142,9 @@ local function stepWave(w, now)
     if due(w, run, s, C.DASH_OUT_A_S) then
         -- 파도 앞머리보다 조금 뒤를 따라간다
         shot(run, w.x, w.y, w.h, w, true, function()
-            local d = C.dashReach((KnoxClock.now() - w.s0) / 1000 - C.DASH_OUT_A_S) - 1
-            d = math.max(0, math.min(C.DASH_TILES, d))
+            local snap = w.few == true
+            local d = C.dashReach((KnoxClock.now() - w.s0) / 1000 - C.DASH_OUT_A_S, snap) - 1
+            d = math.max(0, math.min(snap and C.SNAP_TILES or C.DASH_TILES, d))
             return w.x + w.dx * d, w.y + w.dy * d, w.h
         end)
     end
@@ -198,10 +199,14 @@ function S.muteGroan(z)
 end
 
 -- ── 물리는 소리 ─────────────────────────────────────────────────────────────
---- 맞은 순간부터 물림이 끝날 때까지 맞은 사람에게서 난다. kind = "spout" | "swept", along = 랫스웜에서 컬티스트까지의 거리
+--- 맞은 순간부터 물림이 끝날 때까지 맞은 사람에게서 난다. kind = "spout" | "swept" | "snap"(즉발 스웜), along = 랫스웜에서 컬티스트까지의 거리
 function S.bites(p, kind, along)
     local ms = C.CLIP_MS.Strike - C.SPOUT_HIT_MS
-    if kind ~= "spout" then ms = (C.DASH_END_S - KnoxCultistThrow.waveTime(along or 0)) * 1000 end
+    if kind ~= "spout" then
+        local snap = kind == "snap"
+        local _, _, endS = C.dashOf(snap)
+        ms = (endS - KnoxCultistThrow.waveTime(along or 0, snap)) * 1000
+    end
     if ms <= 0 then return end
     local b = _bites[p]
     if b then

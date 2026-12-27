@@ -125,16 +125,22 @@ C.SWARM_MIN_DIST = 3            -- 표적과의 거리 (칸). 이보다 가까�
 C.SWARM_MAX_DIST = 10
 C.SWARM_COOLDOWN_MS = 10000     -- 동작이 끝난 뒤부터 (12-26 사용자)
 C.SWARM_AFTER_RELEASE_MS = 2000 -- 릴리즈가 끝나고 랫스웜까지 최소 간격 (12-26 사용자)
--- 즉발 스웜: 돌진은 랫스웜과 같고 앞의 준비 동작만 건너뛴다. 랫스웜이 쿨타임일 때 쓴다
+-- 즉발 스웜: 앞의 준비 동작을 건너뛰고 바로 쏜다. 랫스웜(차지 스웜)이 쿨타임일 때 쓴다. 돌진은 더 짧고 빠르다 (아래 SNAP_TILES·SNAP_SPEED)
 C.SNAP_COOLDOWN_MS = 10000      -- 동작이 끝난 뒤부터 (12-26 사용자)
 C.SNAP_SKIP_S    = 1.37         -- 건너뛰는 시간. 즉발 시작 뒤 0.66초에 첫 쥐가 나온다 (C.DASH_OUT_A_S - 이 값)
-C.DASH_TILES     = 10           -- 돌진 거리 (칸)
+C.DASH_TILES     = 10           -- 차지 스웜(회수하고 쏘는 랫스웜)의 돌진 거리 (칸)
 C.DASH_FAN_DEG   = 14.04        -- 좌우로 퍼지는 각 (도). 10칸 끝에서 폭 5칸 (12-26 사용자). 셰이더의 FAN(라디안)과 같은 값
 C.DASH_HALF_W    = 0.45         -- 손끝에서의 반폭 (칸, 플레이어 몸 두께 포함)
 C.DASH_OUT_A_S   = 2.03         -- 랫스웜 시작 뒤 첫 쥐가 손끝에서 나오는 시각 (초). 셰이더와 같은 값
-C.DASH_SPEED     = 0.8          -- 돌진 속도 배율 (12-26 사용자: 1.5 -> 1.0 -> 0.8). 셰이더의 DSH 와 같은 값. 최고 속도 = 7.2 x 이 값 (칸/초)
-C.DASH_OUT_B_S   = 2.87         -- 마지막 쥐 (2.03 + 0.67 / DASH_SPEED)
-C.DASH_END_S     = 5.0          -- 마지막 쥐가 땅속으로 사라지는 시각 (2.03 + 2.37 / DASH_SPEED)
+C.DASH_SPEED     = 0.7          -- 차지 스웜의 돌진 속도 배율 (12-26 사용자: 1.5 -> 1.0 -> 0.8, 12-27: 0.7). 셰이더의 DSH 와 같은 값. 최고 속도 = 7.2 x 이 값 (칸/초)
+C.DASH_OUT_B_S   = 2.03 + 0.67 / C.DASH_SPEED   -- 마지막 쥐가 나오는 시각 (0.7배속: 2.99초)
+C.DASH_END_S     = 2.03 + 2.37 / C.DASH_SPEED   -- 마지막 쥐가 땅속으로 사라지는 시각 (0.7배속: 5.42초)
+-- 즉발 스웜의 돌진 (12-27 사용자): 사거리 6칸, 속도 1.2배. 맞으면 컬티스트에게서 11칸 자리까지가 아니라 맞은 자리에서 3칸만 밀린다
+C.SNAP_TILES     = 6            -- 셰이더의 FAR_S 와 짝이다 (3.76 = 6 / 1.5 - 0.24)
+C.SNAP_SPEED     = 1.2          -- 셰이더의 DSH_S 와 같은 값
+C.SNAP_OUT_B_S   = 2.03 + 0.67 / C.SNAP_SPEED   -- 마지막 쥐가 나오는 시각
+C.SNAP_END_S     = 2.03 + 1.80 / C.SNAP_SPEED   -- 마지막 쥐가 땅속으로 사라지는 시각
+C.SNAP_PUSH      = 3            -- 맞은 자리에서 밀려나는 거리 (칸)
 C.DASH_GNAW_MS   = 250          -- 파도가 덮은 오브젝트를 이 간격으로 훑는다
                                 -- 창문은 한 번에 깨지고, 판자 바리케이드는 한 번에 한 장씩 떨어진다
 
@@ -280,12 +286,24 @@ function C.validPlayer(p)
     return p ~= nil and not p:isDead() and not p:isInvisible() and not p:isZombiesDontAttack()
 end
 
---- 손끝을 떠난 지 s 초 된 돌진 쥐가 컬티스트에게서 떨어진 거리 (칸). 셰이더의 돌진 식 x 1.5
-function C.dashReach(s)
+---- 파도 종류별 값. snap = 즉발 스웜. 반환: 돌진 거리(칸), 마지막 쥐가 나오는 시각, 마지막 쥐가 사라지는 시각 (초, 랫스웜 시작 기준)
+function C.dashOf(snap)
+    if snap then return C.SNAP_TILES, C.SNAP_OUT_B_S, C.SNAP_END_S end
+    return C.DASH_TILES, C.DASH_OUT_B_S, C.DASH_END_S
+end
+
+-- 손끝을 떠난 지 s 초 된 돌진 쥐가 컬티스트에게서 떨어진 거리 (칸). 셰이더의 돌진 식 x 1.5. snap = 즉발 스웜
+function C.dashReach(s, snap)
     if s <= 0 then return 0 end
-    s = s * C.DASH_SPEED
+    s = s * (snap and C.SNAP_SPEED or C.DASH_SPEED)
     local d
     if s < 0.35 then d = 2.25 * s + 2.55 * s * s / 0.7 else d = 1.23375 + 4.8 * (s - 0.35) end
+    if snap then
+        -- 즉발 스웜은 6칸 중 뒤쪽 3.6칸이 마지막 도약(느린 구간)이라 그 구간까지 셈한다. 차지 스웜은 부르는 쪽이 DASH_TILES 로 자른다
+        local d0 = C.SNAP_TILES / 1.5 - 0.24 - 1.35   -- 도약을 시작하는 거리 (셰이더 D0 의 가장 먼 값)
+        local s0 = 0.35 + (d0 - 1.23375) / 4.8
+        if s > s0 then d = d0 + math.min((s - s0) / 0.4, 1.30) end
+    end
     return (0.24 + d) * 1.5
 end
 

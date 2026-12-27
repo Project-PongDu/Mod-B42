@@ -526,14 +526,16 @@ end
 local function stepDash(rec, t)
     local d = rec.dash
     local s = (t - d.t0) / 1000
+    local snap = d.kind == "snap"
+    local tiles, outB, endS = C.dashOf(snap)   -- 즉발 스웜은 더 짧고 빠르다
     if s < C.DASH_OUT_A_S then return end
-    if s > C.DASH_END_S then
+    if s > endS then
         rec.dash = nil
         log(d.kind .. " done zid=" .. tostring(rec.z:getOnlineID()) .. " hits=" .. tostring(d.hits) .. " broke=" .. tostring(d.broke))
         return
     end
-    local front = math.min(C.dashReach(s - C.DASH_OUT_A_S), C.DASH_TILES) + 0.4
-    local rear  = C.dashReach(s - C.DASH_OUT_B_S) - 0.4
+    local front = math.min(C.dashReach(s - C.DASH_OUT_A_S, snap), tiles) + 0.4
+    local rear  = C.dashReach(s - outB, snap) - 0.4
     local spread = math.tan(math.rad(C.DASH_FAN_DEG))
     if not d.aimed and s < C.DASH_OUT_A_S + 0.4 then return end   -- 방향 알림을 잠깐 기다린다
     if t >= d.nextGnaw then
@@ -553,7 +555,8 @@ function S.hit(p, a)
     local kind, x, y = tostring(a.kind), tonumber(a.x), tonumber(a.y)
     local dx, dy, along = tonumber(a.dx), tonumber(a.dy), tonumber(a.along)
     local t = now()
-    local e = rec and ((kind == "spout" and rec.spout) or (kind == "swept" and rec.dash)) or nil
+    local e = rec and ((kind == "spout" and rec.spout) or ((kind == "swept" or kind == "snap") and rec.dash)) or nil
+    if e and kind ~= "spout" then kind = e.kind == "snap" and "snap" or "swept" end   -- 어느 파도인지는 서버 기록을 따른다
     local why = nil
     if not e or not e.dx then why = "skill not running"
     elseif not (x and y and dx and dy and along) then why = "bad args"
@@ -573,7 +576,8 @@ function S.hit(p, a)
     if kind == "spout" then
         throwPlayer(rec, p, kind, front, dx, dy, 0, t, e.t0 + C.seqMs("strike"), C.BITES_SPOUT, x, y, tonumber(a.lim))
     else
-        throwPlayer(rec, p, kind, front, dx, dy, along, t, e.t0 + C.DASH_END_S * 1000, e.bites, x, y, tonumber(a.lim))
+        local _, _, endS = C.dashOf(kind == "snap")
+        throwPlayer(rec, p, kind, front, dx, dy, along, t, e.t0 + endS * 1000, e.bites, x, y, tonumber(a.lim))
     end
 end
 
@@ -819,7 +823,7 @@ local function think(rec, t)
     if rec.dash or d > C.SWARM_MAX_DIST or not (open and d >= C.SWARM_MIN_DIST) then return end
     if t >= rec.nextSwarm then
         startSwarm(rec, tg, t, "target")
-    elseif t >= rec.nextSnap and not isThrown(tg, t) then
+    elseif t >= rec.nextSnap and d <= C.SNAP_TILES and not isThrown(tg, t) then   -- 즉발 스웜은 6칸까지만 닿는다
         startSwarm(rec, tg, t, "target", true)
     end
 end
