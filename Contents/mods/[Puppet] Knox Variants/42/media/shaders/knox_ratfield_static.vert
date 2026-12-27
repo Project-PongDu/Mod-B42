@@ -27,9 +27,9 @@ const float SPD = 1.95;
 const float RUNV = 2.625;
 const float FAR = 6.42;
 const float FAN = 0.2450;
-const float DSH = 0.7;
+const float DSH = 1.0;
 const float FAR_S = 3.76;   // instant swarm (S 400+): 6 tiles
-const float DSH_S = 1.2;    // and 1.2x speed. Lua KnoxCultist.SNAP_TILES / SNAP_SPEED
+const float DSH_S = 1.5;    // and 1.5x speed. Lua KnoxCultist.SNAP_TILES / SNAP_SPEED
 const vec2 HAND = vec2(0.22, 0.078);
 
 float hsh(float i, float k) { float p = fract((i + 1.0) * 0.1031 + k * 0.7373); p *= p + 33.33; p *= p + p; return fract(p); }
