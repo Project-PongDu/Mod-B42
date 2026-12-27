@@ -17,12 +17,12 @@
 ---   무는 피해는 컬티스트 스킬의 물림과 같은 함수다 (KnoxCultistServer.biteOnce).
 ---   맞으면 하던 공격이 끊기고 물러난다. 맨손 밀치기·밟기는 체력 P.SHOVE_DAMAGE (세 번이면 죽는다).
 ---
---- [시체] 도축·뼈 채취·갈고리 걸기 불가. 줍기만 된다 (12-26 사용자). 수명 제한은 없다: 직접 잡아야 없어진다.
+--- [시체] 바닐라 회색 쥐와 똑같이 도축된다 (12-27 사용자. 이전: 도축 불가). 수명 제한은 없다: 직접 잡아야 없어진다.
 ---
 --- [파일] 동물 등록 shared/Definitions/animal/KnoxPlagueRatDefinitions.lua
 ---        소환·AI   server/KnoxPlagueRatServer.lua (SP 에서도 돈다)
 ---        날아가는 모습·밀치기 알림 client/KnoxVariants/plague_rat.lua
----        도축 차단 shared/KnoxPlagueRatCorpse.lua, 시체 메뉴 client/KnoxVariants/plague_rat_corpse.lua
+---        시체 이름 shared/KnoxPlagueRatCorpse.lua
 
 KnoxPlagueRat = KnoxPlagueRat or {}
 local P = KnoxPlagueRat
