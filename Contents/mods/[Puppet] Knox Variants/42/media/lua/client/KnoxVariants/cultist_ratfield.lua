@@ -769,16 +769,19 @@ local function report(p, kind, zid, zobj, dx, dy, along, front)
 end
 
 local SAFE_PAD_MS = 200   -- 서버가 세는 시각이 전해지는 만큼 늦다. 먼저 날아가면 서버가 무시해 피해 없이 날아가기만 한다
-local function canHit(p, h)
-    return C.validPlayer(p) and math.floor(p:getZ()) == math.floor(h) and p:getVehicle() == nil and not THROW.active(p)
-        and KnoxClock.now() >= THROW.safeUntil(p) + SAFE_PAD_MS
+-- spout = 랫 스파우트: 날아가는 동작만 끝나면 누워 있거나 일어나는 중에도 다시 맞는다 (12-27 사용자). 랫스웜·즉발 스웜은 다 일어난 뒤에.
+-- 서버 KnoxCultistServer.lua 의 hittable 과 같은 규칙이다. 같이 바꿀 것
+local function canHit(p, h, spout)
+    if not (C.validPlayer(p) and math.floor(p:getZ()) == math.floor(h) and p:getVehicle() == nil) then return false end
+    if spout then return KnoxClock.now() >= THROW.flyUntil(p) + SAFE_PAD_MS end
+    return not THROW.active(p) and KnoxClock.now() >= THROW.safeUntil(p) + SAFE_PAD_MS
 end
 
 local function judgeSpout(e, p, now)
     if now - e.t0 < C.SPOUT_HIT_MS - C.SPOUT_AIM_MS then return false end
     local x, y = p:getX() - e.x, p:getY() - e.y
     local d = math.sqrt(x * x + y * y)
-    if canHit(p, e.h) then
+    if canHit(p, e.h, true) then
         if d <= C.SPOUT_RADIUS then
             report(p, "spout", e.zid, e.zobj, e.dx, e.dy, 0, ZombRand(2) == 1)
         elseif d <= C.SPOUT_AIM_MAX then

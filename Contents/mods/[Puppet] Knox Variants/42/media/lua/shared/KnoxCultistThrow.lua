@@ -13,7 +13,9 @@ require "KnoxCultist"
 KnoxCultistThrow = KnoxCultistThrow or {}
 local T = KnoxCultistThrow
 
-T.GETUP_S = 2.4          -- 바닐라 일어나기 길이(어림). 이 동안은 다시 맞지 않는다
+T.GETUP_S = 2.4          -- 바닐라 일어나기 길이(어림). 이 동안 랫스웜·즉발 스웜에는 다시 맞지 않는다
+T.REHIT_S = 0            -- 날아가는 동작이 끝난 뒤 이만큼 지나야 스파우트에 다시 맞는다. 0 = 누운 채로, 일어나는 중에도 바로 맞는다 (12-27 사용자).
+                         -- 스파우트는 쿨타임이 없어 0 이면 혼자서는 못 일어나고 계속 날아갈 수 있다. T.GETUP_S 로 두면 예전처럼 다 일어난 뒤에만 맞는다
 
 -- 스파우트: 맞은 뒤 1/60 초마다 앞으로 간 거리. 착지 0.87초, 끝 3.00칸
 local SPOUT_DIST = 3.0

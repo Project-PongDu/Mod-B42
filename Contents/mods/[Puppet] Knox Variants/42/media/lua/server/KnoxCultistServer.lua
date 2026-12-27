@@ -49,7 +49,7 @@ local AGGRO_MS      = 1500   -- 소유 클라가 알린 표적·소리가 유효
 local OWN_GRACE_MS  = 600    -- 소유 클라가 먼저 시작한 동작을 받아 줄 때 봐주는 시간차
 
 local _cult = {}    -- [IsoZombie] = rec
-local _thrown = {}  -- [플레이어 온라인 ID] = 날아갔다 일어날 때까지의 시각. 그동안 다시 맞지 않는다
+local _thrown = {}  -- [플레이어 온라인 ID] = { fly = 날아가는 동작이 끝나는 시각 (스파우트는 이때부터 다시 맞는다), up = 다 일어나는 시각 (랫스웜·즉발 스웜) }
 
 local function now() return KnoxClock.now() end
 
@@ -218,12 +218,21 @@ end
 
 -- ── 맞은 플레이어 ───────────────────────────────────────────────────────────
 local function isThrown(p, t)
-    return t < (_thrown[p:getOnlineID()] or 0)
+    local e = _thrown[p:getOnlineID()]
+    return e ~= nil and t < e.up
 end
 
---- 스킬에 맞을 수 있는 플레이어인지 (같은 층, 차 밖, 날아가는 중 아님)
-local function hittable(p, h, t)
-    return C.validPlayer(p) and math.floor(p:getZ()) == h and p:getVehicle() == nil and not isThrown(p, t)
+local function isFlying(p, t)
+    local e = _thrown[p:getOnlineID()]
+    return e ~= nil and t < e.fly
+end
+
+--- 스킬에 맞을 수 있는 플레이어인지 (같은 층, 차 밖). 앉아 있든 넘어져 있든 자세는 따지지 않는다.
+--- spout = 랫 스파우트: 날아가는 동작만 끝나면 누워 있거나 일어나는 중에도 다시 맞는다 (12-27 사용자). 랫스웜·즉발 스웜은 다 일어난 뒤에
+local function hittable(p, h, t, spout)
+    if not (C.validPlayer(p) and math.floor(p:getZ()) == h and p:getVehicle() == nil) then return false end
+    if spout then return not isFlying(p, t) end
+    return not isThrown(p, t)
 end
 
 -- ── 쥐에게 물리기 ───────────────────────────────────────────────────────────
@@ -324,7 +333,7 @@ local function throwPlayer(rec, p, kind, front, dx, dy, along, t, endAt, bites, 
     local lim, block = THROW.limit(x, y, p:getZ(), dx, dy, full)
     if own then lim = math.max(math.min(own, full), 0) end   -- 맞은 사람이 이미 이 거리로 날아가고 있다
     local pl = THROW.plan(kind, side, along, lim)
-    _thrown[p:getOnlineID()] = t + (pl.total + THROW.GETUP_S) * 1000
+    _thrown[p:getOnlineID()] = { fly = t + (pl.total + THROW.REHIT_S) * 1000, up = t + (pl.total + THROW.GETUP_S) * 1000 }
     local a = { pid = p:getOnlineID(), kind = kind, side = side, dx = dx, dy = dy, along = along, lim = lim }
     if not MP then a.pobj = p end
     send("Throw", a)
@@ -339,7 +348,7 @@ local function spoutTarget(rec, tg, t)
     local z = rec.z
     local h = math.floor(z:getZ())
     local function ok(p)
-        return hittable(p, h, t) and dist(z:getX(), z:getY(), p:getX(), p:getY()) < C.SPOUT_RANGE
+        return hittable(p, h, t, true) and dist(z:getX(), z:getY(), p:getX(), p:getY()) < C.SPOUT_RANGE
             and C.lineOpen(z:getX(), z:getY(), h, p:getX(), p:getY(), h)
     end
     if tg and ok(tg) then return tg end
@@ -561,7 +570,7 @@ function S.hit(p, a)
     if not e or not e.dx then why = "skill not running"
     elseif not (x and y and dx and dy and along) then why = "bad args"
     elseif e.struck and e.struck[p] then why = "already hit"
-    elseif not hittable(p, e.z, t) then why = "not hittable"
+    elseif not hittable(p, e.z, t, kind == "spout") then why = "not hittable"
     elseif dist(x, y, p:getX(), p:getY()) > HIT_DRIFT then why = "too far from server position"
     end
     if why then

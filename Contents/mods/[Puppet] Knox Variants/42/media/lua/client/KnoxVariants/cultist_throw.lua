@@ -4,6 +4,9 @@
 -- 위치와 재생 위치를 매 틱 정한다. 애니 변수는 네트워크로 안 가고, 넘어지는(bumped) 원격 플레이어는 엔진이 위치를 맞춰 주지 않기 때문이다.
 --   bumped 로 갈 수 있는 상태  : 바닐라 밀려 넘어지기와 같은 순서 -> 끝나면 BumpFallAnimFinished 로 일어난다
 --   그 밖(앉기·일어나는 중 등) : knockeddown -> 마지막 클립이 끝에 닿으면 일어난다
+--   이미 넘어져 있을 때        : 살아 있는 플레이어가 누워 있는 동안의 상태는 bumped·knockeddown·getup 셋뿐이다 (onground 는 죽었거나 차 밑).
+--                                bumped·knockeddown 은 그 상태 그대로 클립만 처음부터 다시 틀고, getup 은 knockeddown 으로 보낸다.
+--                                쥐에 맞아 누운 사람도 날아가는 동작이 끝나면 스파우트에 다시 맞는다 (12-27 사용자, T.REHIT_S)
 -- 노드: AnimSets/player/{bumped,knockeddown}/KnoxRat*.xml (KnoxRatThrow == 클립 이름, KnoxRat<클립>T = 재생 위치)
 require "KnoxClock"
 require "KnoxCultistThrow"
@@ -30,7 +33,8 @@ local FALLING = { bumped = true, ["bumped-bump"] = true, knockeddown = true }
 local OWN_ECHO_MS = 5000   -- 스스로 시작한 뒤 이 안에 오는 서버 방송은 같은 일의 확인이다
 local _own = {}    -- [IsoPlayer] = 스스로 시작한 시각
 local _act = {}    -- [IsoPlayer] = 날아가는 중인 기록
-local _safe = {}   -- [IsoPlayer] = 일어날 때까지 다시 맞지 않는 시각 (서버의 _thrown 과 같은 셈)
+local _safe = {}   -- [IsoPlayer] = 다 일어나는 시각. 랫스웜·즉발 스웜은 이때까지 다시 맞지 않는다 (서버의 _thrown.up 과 같은 셈)
+local _fly = {}    -- [IsoPlayer] = 날아가는 동작이 끝나는 시각. 스파우트는 이때부터 다시 맞는다 (서버의 _thrown.fly)
 
 --- 날아가는 중이거나 아직 바닥에 있는지
 function T.active(p)
@@ -40,6 +44,11 @@ end
 --- 날아갔다가 다 일어나는 시각 (안 날아갔으면 0). 서버는 이때까지 맞은 것을 받아 주지 않는다
 function T.safeUntil(p)
     return _safe[p] or 0
+end
+
+--- 날아가는 동작이 끝나는 시각 (안 날아갔으면 0). 스파우트는 이때부터 누운 사람에게도 다시 쓴다
+function T.flyUntil(p)
+    return _fly[p] or 0
 end
 
 local function stateOf(p)
@@ -85,7 +94,12 @@ local function enterFall(p, front)
     p:setBumpDone(false)
     p:setBumpFall(true)
     p:setBumpFallType(front and "pushedBehind" or "pushedFront")
-    if st ~= "bumped" then p:reportEvent("wasBumped") end
+    if st == "bumped" then
+        -- 이미 넘어져 있다: 앞 동작이 막 끝나 일어나기로 넘어가려던 참이면 되돌린다 (bumped/to_getup.xml 의 조건)
+        p:setVariable("BumpFallAnimFinished", false)
+    else
+        p:reportEvent("wasBumped")
+    end
     return "bumped", st
 end
 
@@ -111,6 +125,9 @@ function T.start(a)
     local pl = T.plan(tostring(a.kind), tostring(a.side), tonumber(a.along), tonumber(a.lim))
     local e = { pl = pl, t0 = KnoxClock.now(), x0 = p:getX(), y0 = p:getY(), dx = dx, dy = dy, done = 0,
         front = front, mine = p:isLocalPlayer(), route = "remote" }
+    local again = _act[p] ~= nil   -- 앞서 날아가 아직 누워 있다: 기록을 새로 쓰고 클립을 처음부터 다시 튼다
+    local wasDown = p:isOnFloor()
+    if wasDown then p:setOnFloor(false) end   -- 다시 떠오른다. 떨어지면 아래 step 이 다시 켠다
     -- 등으로 떨어지는 클립은 때린 쪽을, 배로 떨어지는 클립은 날아가는 쪽을 보고 시작한다
     if front then p:setTargetAndCurrentDirection(dx, dy) else p:setTargetAndCurrentDirection(-dx, -dy) end
     local _, clip = T.at(pl, 0)
@@ -119,6 +136,7 @@ function T.start(a)
     if e.mine then
         e.route, st = enterFall(p, front)
         if not e.route then
+            if wasDown then p:setOnFloor(true) end
             p:setVariable(VAR, "")
             print(LOG .. "skipped: cannot fall from state=" .. tostring(st) .. " player=" .. tostring(p:getUsername()))
             return
@@ -126,9 +144,11 @@ function T.start(a)
     end
     _act[p] = e
     _safe[p] = e.t0 + (pl.total + T.GETUP_S) * 1000
+    _fly[p] = e.t0 + (pl.total + T.REHIT_S) * 1000
     p:playerVoiceSound("PainFromFallLow")
     print(LOG .. "start player=" .. tostring(p:getUsername()) .. " kind=" .. pl.kind .. " side=" .. pl.side .. " route=" .. e.route
-        .. " state=" .. tostring(st) .. string.format(" dist=%.2f secs=%.2f from=%.2f,%.2f dir=%.2f,%.2f", pl.lim, pl.total, e.x0, e.y0, dx, dy))
+        .. " state=" .. tostring(st) .. " again=" .. tostring(again) .. " wasDown=" .. tostring(wasDown)
+        .. string.format(" dist=%.2f secs=%.2f from=%.2f,%.2f dir=%.2f,%.2f", pl.lim, pl.total, e.x0, e.y0, dx, dy))
 end
 
 --- 맞은 사람의 클라가 서버를 기다리지 않고 바로 시작한다 (MP). 반환: 막히는 거리 (서버와 다른 클라도 같은 값을 쓴다)

@@ -552,7 +552,8 @@ local function replaceVanilla(z, k, st, tg, heard)
     elseif st == "thump" then
         startOwnWall(z, k)
     elseif KnoxCultistRatField.has(z) and st == "attack" and tg then
-        local at = math.max(_noStrike[k] or 0, KnoxCultistThrow.safeUntil(tg))
+        -- 날아가는 동작만 끝나면 상대가 누워 있어도 바로 쓴다 (12-27 사용자. 전에는 다 일어날 때까지 기다렸다)
+        local at = math.max(_noStrike[k] or 0, KnoxCultistThrow.flyUntil(tg))
         if KnoxClock.now() >= at then startOwn(z, k, "strike", tg) else startWait(z, k, tg, at) end
     end
 end
