@@ -2,7 +2,7 @@
     "Sandbox_Title_KnoxVariants": "Special Zombie Settings",
     "Sandbox_ZSprinterPercentage": "Special Zombie Spawn Rate",
     "Sandbox_ZSprinterPercentage_tooltip": "If Random Speed is enabled, the percentage of zombies that become special zombies (normal sprinters included).\\nThe split between kinds is set by the 'Weight' options below (Knox Field Spawn add-on).\\nHas no effect unless Speed is Random.",
-    "Sandbox_KnoxVariants_RateDefault": "Default (3%)",
+    "Sandbox_KnoxVariants_RateDefault": "Default (3%%)",
     "Sandbox_KnoxVariants_NameTag": "Show Special Zombie Name Tags",
     "Sandbox_KnoxVariants_NameTag_tooltip": "Briefly show the kind name above a special zombie when you aim at it, hit it or get hit (e.g. 'Brute').",
     "Sandbox_KnoxVariants_Weight_Sprinter": "Normal Sprinter Weight",

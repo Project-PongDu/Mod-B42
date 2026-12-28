@@ -1,8 +1,8 @@
 {
     "Sandbox_Title_KnoxVariants": "특수 좀비 설정",
     "Sandbox_ZSprinterPercentage": "특수좀비 스폰율",
-    "Sandbox_ZSprinterPercentage_tooltip": "이동 속도가 무작위일 때 좀비가 특수좀비(일반 스프린터 포함)가 될 확률(%)입니다.\\n종류별 비율은 아래 '비중' 항목으로 정합니다 (이 모드 필드 스폰 애드온).\\n이동 속도가 무작위가 아니면 적용되지 않습니다.",
-    "Sandbox_KnoxVariants_RateDefault": "기본 (3%)",
+    "Sandbox_ZSprinterPercentage_tooltip": "이동 속도가 무작위일 때 좀비가 특수좀비(일반 스프린터 포함)가 될 확률(%%)입니다.\\n종류별 비율은 아래 '비중' 항목으로 정합니다 (이 모드 필드 스폰 애드온).\\n이동 속도가 무작위가 아니면 적용되지 않습니다.",
+    "Sandbox_KnoxVariants_RateDefault": "기본 (3%%)",
     "Sandbox_KnoxVariants_NameTag": "특수좀비 이름표 표시",
     "Sandbox_KnoxVariants_NameTag_tooltip": "조준하거나 때리거나 맞을 때 특수좀비 머리 위에 종류 이름을 잠깐 표시합니다 (예: '브루트').",
     "Sandbox_KnoxVariants_Weight_Sprinter": "일반 스프린터 비중",
