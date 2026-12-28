@@ -216,6 +216,33 @@ local function getIconTexture(featureId)
     return cached
 end
 
+-- 레트로퓨처 테마 전용 단순 아이콘(흰색 외곽선 PNG, 그릴 때 featureId 색으로 물들인다).
+-- 파일 이름은 featureId 그대로이고, 방식에 따라 그림이 갈리는 둘만 예외:
+--   zombie_rain      Rain_Style   2 -> zombie_rain_airdrop
+--   rise_up_dead_man RiseUp_Style 2 -> rise_up_gas
+-- 파일이 없는 기능(애드온 등)은 nil 을 돌려주고, 호출부가 기본 아이콘을 그대로 쓴다.
+local RETRO_ICON_DIR = "media/textures/donation/retro/"
+local function getRetroIconTexture(featureId)
+    local name = featureId
+    if featureId == "zombie_rain" and SandboxVars.PongDu.Rain_Style == 2 then
+        name = "zombie_rain_airdrop"
+    elseif featureId == "rise_up_dead_man" and SandboxVars.PongDu.RiseUp_Style == 2 then
+        name = "rise_up_gas"
+    end
+    local path = RETRO_ICON_DIR .. tostring(name) .. ".png"
+    local cached = iconTexCache[path]
+    if cached == nil then
+        cached = getTexture(path) or false
+        iconTexCache[path] = cached
+        if cached == false then
+            print("[PongDu] retro queue icon not found: " .. path
+                .. " (featureId=" .. tostring(featureId) .. ") -- using default icon")
+        end
+    end
+    if cached == false then return nil end
+    return cached
+end
+
 -- featureId별로 getText에 넘길 동적 인자(%1 등). 대부분은 nil -> 고정 텍스트 그대로.
 -- sprinter5는 샌드박스 Sprinter_Count에 맞춰 "뛰좀 N마리!"로 표시돼야 함
 -- (rewardManager.lua의 실제 소환 마릿수도 이 값을 그대로 씀 -- 텍스트만 5로 박혀있던 버그).
@@ -274,12 +301,16 @@ end
 -- 레트로퓨처 테마(샌드박스 PongDu.UI_Theme = 2) 슬롯. 상태 판정·배치·스택 숫자·호버 라벨 위치는
 -- 기본 테마와 같고 모양만 다르다: 화면 바탕 + featureId 색 틴트 + 스캔라인,
 -- 테두리와 모서리 브래킷은 featureId 색. 둥근 마스크 없이 drawRect 만 쓴다.
-function DonationEntryPanel:renderRetro(e, prog, col, w, h, tex)
+-- tinted = true 면 tex 가 흰색 전용 아이콘이라 featureId 색을 밝혀서 물들인다.
+-- false 면 기본 아이콘(색 그림)이라 원색 그대로 그린다.
+function DonationEntryPanel:renderRetro(e, prog, col, w, h, tex, tinted)
     local P = theme.P
     self:drawRect(0, 0, w, h, 0.97, P.screen[1], P.screen[2], P.screen[3])
     self:drawRect(0, 0, w, h, theme.SLOT_TINT, col[1], col[2], col[3])
     if tex then
-        self:drawTextureScaledAspect(tex, 0, 0, w, h, 1, 1, 1, 1)
+        local ir, ig, ib = 1, 1, 1
+        if tinted then ir, ig, ib = theme.lighten(col, 0.55) end
+        self:drawTextureScaledAspect(tex, 0, 0, w, h, 1, ir, ig, ib)
     end
     theme.scanlines(self, 0, 0, w, h, 0.38)
 
@@ -338,7 +369,8 @@ function DonationEntryPanel:render()
     local tex   = getIconTexture(e.featureId)
 
     if theme.isRetro() then
-        self:renderRetro(e, prog, col, w, h, tex)
+        local retroTex = getRetroIconTexture(e.featureId)
+        self:renderRetro(e, prog, col, w, h, retroTex or tex, retroTex ~= nil)
         ISPanel.render(self)
         return
     end
