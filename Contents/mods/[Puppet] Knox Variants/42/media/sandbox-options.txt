@@ -54,7 +54,7 @@ option KnoxVariants.Weight_Cultist = {
 }
 
 option KnoxVariants.Health_Banshee = {
-    type = double, min = 0.50, max = 30, default = 5.00,
+    type = double, min = 0.50, max = 30, default = 3.00,
     page = Zombie, translation = KnoxVariants_Health_Banshee,
 }
 
