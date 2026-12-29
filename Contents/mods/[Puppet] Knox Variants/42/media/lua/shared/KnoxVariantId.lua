@@ -36,6 +36,7 @@ M.SLOT_KIND = {
     ["07"] = "brute",      -- 폴백: 바닐라 진압경찰 복장 (SWAT 모드가 없을 때)
     ["08"] = "rumbler",    -- 예비 슬롯이었다 (이름은 그대로라 아웃핏 번호가 안 밀린다)
     ["09"] = "cultist",    -- 역병의사 복장 (아웃핏은 12-23 부터 있었다. 이름은 그대로라 아웃핏 번호가 안 밀린다)
+    ["10"] = "scorpia",    -- 등에서 척추뼈 줄(스파이크)이 자란 여성 변이체
 }
 
 -- 다른 모드 아이템을 입는 아웃핏의 폴백. items 중 하나라도 스크립트에 없으면 slot 아웃핏으로 소환한다.
@@ -109,6 +110,9 @@ M.RISEN_DEFS = {
     { base = "R09", kind = "cultist", from = "09", body = { "Knox_CultistEyes_M", "Knox_CultistEyes_F", "Knox_CultistRats" }, parts = {
         { "Knox_CultistHat" }, { "Knox_CultistHoodMask" }, { "Knox_CultistCape" }, { "Knox_CultistCoat" },
         { "Knox_CultistCassock" }, { "Trousers_Suit" }, { "Gloves_FingerlessLeatherGloves_Black" }, { "Shoes_CowboyBoots_Black" } } },
+    -- 스콜피아 body = 겉뼈·턱뼈·하박 뼈날, 등의 스파이크
+    { base = "R10", kind = "scorpia", from = "10", body = { "Knox_SpikeBody_F", "Knox_Spike_F" }, parts = {
+        { "Knox_SpikeTrousers" }, { "Necklace_Choker_Bone" }, { "Gloves_BoneGloves" }, { "Shoes_CowboyBoots_Fancy" } } },
 }
 M.RISEN_SLOT = {}   -- [부활 슬롯] = 종류
 M.RISEN_INFO = {}   -- [부활 슬롯] = { def = RISEN_DEFS 한 줄, bits = "0110" }
@@ -204,6 +208,7 @@ M.FEMALE_CHANCE = {
     tracer   = 0,     -- 탈옥수 (남성 몸 UV 전신 문신 피부)
     rumbler  = 0,     -- 전신 전용 메시 (남성 몸 기준)
     cultist  = 100,   -- 역병의사 (동작 클립·코트 자락·쥐 모형을 여성 몸 기준으로 맞춤)
+    scorpia  = 100,   -- 겉뼈·스파이크 메시와 피부를 여성 몸에만 맞춤
 }
 
 M.SUMMONER_KEY  = "KnoxVariantSummoners"
@@ -448,7 +453,7 @@ registerAttachedWeapons()
 --  .getRandomMaleHaircut / getRandomBeard). 변형 번호가 소환자 번호라 같은 소환자(또는 소환자 없음)의
 -- 특좀은 머리·수염이 똑같이 나오므로, 종류별로 외형을 아예 고정한다.
 -- "Bald" = 바닐라 hairStyles.xml 스타일(남녀 모두, 바닐라 femaleHaircut 에도 쓰임), 수염 "null" = 빈 이름 = BeardStyles 0번(수염 없음).
--- 키는 바닐라 정의와 같다: femaleHaircut / maleHaircut / beard (없는 키는 Java initStringChance 가 null 로 둔다).
+-- 키는 바닐라 정의와 같다: femaleHaircut / maleHaircut / beard / haircutColor("r,g,b:확률") (없는 키는 Java initStringChance 가 null 로 둔다).
 -- 클라도 옷 ID 로 직접 입히므로 서버·클라가 같은 정의를 가져야 한다 -> shared 에서 등록.
 -- 정의 표는 Lua 파일을 읽을 때마다 다시 읽힌다(LuaManager: HairOutfitDefinitions.dirty = true).
 M.FIXED_HAIR = {
@@ -459,6 +464,7 @@ M.FIXED_HAIR = {
     tracer   = { maleHaircut = "Bald:100", beard = "null:100" },   -- 탈옥수: 빡빡이, 수염 없음(해골 얼굴 문신이 가려지지 않게)
     rumbler  = { maleHaircut = "Bald:100", beard = "null:100" },   -- 머리까지 전용 메시라 머리카락·수염이 뚫고 나오지 않게
     cultist  = { maleHaircut = "Bald:100", femaleHaircut = "Bald:100", beard = "null:100" },   -- 후드에 가려진다. 안 정하면 옷 조합마다 머리가 다르게 뽑혀 부활할 때 바뀐다
+    scorpia  = { femaleHaircut = "KnoxCut:100", haircutColor = "0.11,0.09,0.09:100" },   -- 전용 머리(hairStyles.xml), 검정
 }
 -- 슬롯별 예외 (종류 정의보다 먼저 본다).
 -- R03_00000 = 맨몸 로치: 럼블러가 터질 때 나오는 로치(KnoxRumbler.ROACH_OUTFIT)가 이 슬롯이다. 안전모가 없어 대머리로 고정.
@@ -486,13 +492,14 @@ local function registerFixedHair()
                 end
                 if not found then
                     table.insert(defs, { outfit = outfit, femaleHaircut = def.femaleHaircut,
-                        maleHaircut = def.maleHaircut, beard = def.beard })
+                        maleHaircut = def.maleHaircut, beard = def.beard, haircutColor = def.haircutColor })
                     if M.RISEN_SLOT[slot] then
                         risen = risen + 1   -- 수백 개라 한 줄로 묶어 적는다
                     else M.log("fixed hair registered outfit=" .. outfit .. " kind=" .. kind
                         .. " femaleHaircut=" .. tostring(def.femaleHaircut)
                         .. " maleHaircut=" .. tostring(def.maleHaircut)
-                        .. " beard=" .. tostring(def.beard)) end
+                        .. " beard=" .. tostring(def.beard)
+                        .. " color=" .. tostring(def.haircutColor)) end
                 end
             end
         end
@@ -510,25 +517,35 @@ M.FIXED_SKIN = {
     banshee = "Knox_BansheeBurn_F",   -- 전신 화상 붕대 + 양눈 가림 + 입술 없는 이빨 (여성 UV, 바닐라 F_ZedBody 알파 유지)
     roach    = "Knox_RoachBlood_M",     -- 피투성이: 손·전완(반팔 밖) 끌린 피, 목 흘러내린 피, 몸통은 허리 쪽으로 흠뻑 (M_ZedBody02_level2 기반, 알파 유지)
     tracer   = "Knox_TracerInk_M",      -- 탈옥수 전신 문신(치카노 블랙앤그레이, 바닐라 흰 눈을 살린 해골 얼굴). 1024px, M_ZedBody01_level1 기반, 알파 유지
+    scorpia  = "Knox_SpikeSkin_F",      -- 해부도 근육(오른쪽 상체·골반·왼다리). 1024px. 턱·오른팔뚝·오른손은 알파 0 으로 뚫고 전용 메시가 대신한다
 }
 
--- 하반신이 없는 종류: 바닐라가 무작위로 감는 붕대(IsoZombie.addRandomVisualBandages, 몸 장식 bodyVisuals)
--- 중 다리 쪽은 모델이 허공에 뜬다. 이름에 아래 낱말이 든 붕대만 뺀다 (상체 붕대는 둔다).
-M.NO_LOWER_BANDAGE = { roach = true }
-local LOWER_BANDAGE_WORDS = { "Groin", "UpperLeg", "LowerLeg", "Foot" }
+-- 몸 일부가 없는 종류: 바닐라가 무작위로 넣는 붕대·상처(IsoZombie.addRandomVisualBandages / addRandomVisualDamages,
+-- 몸 장식 bodyVisuals)가 없는 부위에 걸리면 허공에 뜬다. 옷 마스크로는 안 가려진다.
+--   낱말 목록 = 이름에 그 낱말이 든 붕대만 뺀다, "all" = 붕대와 상처를 전부 뺀다
+M.STRIP_VISUALS = {
+    roach   = { "Groin", "UpperLeg", "LowerLeg", "Foot" },   -- 하반신이 없다. 상체 붕대는 둔다
+    scorpia = "all",   -- 턱·오른팔뚝·오른손이 없고, 상처 모형은 겉뼈·드러난 근육과 겹친다
+}
 
---- 다리 쪽 붕대 장식을 뺀다. 반환: 뺀 개수 (대상 종류가 아니면 0)
-function M.stripLowerBandages(zombie, kind)
-    if not zombie or not M.NO_LOWER_BANDAGE[kind] then return 0 end
+--- 없는 부위에 걸리는 몸 장식을 뺀다. 반환: 뺀 개수 (대상 종류가 아니면 0)
+function M.stripBodyVisuals(zombie, kind)
+    local words = kind and M.STRIP_VISUALS[kind]
+    if not zombie or not words then return 0 end
     local hv = zombie:getHumanVisual()
     local list = hv and hv:getBodyVisuals()
     if not list then return 0 end
+    if words == "all" then
+        local n = list:size()
+        list:clear()
+        return n
+    end
     local removed = 0
     for i = list:size() - 1, 0, -1 do
         local iv = list:get(i)
         local name = iv and (tostring(iv:getItemType()) .. " " .. tostring(iv:getClothingItemName())) or ""
         if string.find(name, "Bandage_", 1, true) then
-            for _, w in ipairs(LOWER_BANDAGE_WORDS) do
+            for _, w in ipairs(words) do
                 if string.find(name, w, 1, true) then
                     -- 객체로 지운다. 숫자를 넘기면 Kahlua 가 Double 로 보내 remove(Object) 가 잡혀 아무것도 안 지워진다
                     if list:remove(iv) then removed = removed + 1 end
@@ -537,7 +554,7 @@ function M.stripLowerBandages(zombie, kind)
             end
         end
     end
-    return removed, list:size()
+    return removed
 end
 
 --- 고정 피부가 있는 종류면 넣는다. 반환: 바뀌었으면 true
@@ -808,8 +825,8 @@ if not isClient() then
                 .. " recorded=" .. tostring(M.recordedPidOf(z)) .. " zid=" .. tostring(z:getOnlineID()))
         end
         local kind = M.kindOf(z)
-        local nb = M.stripLowerBandages(z, kind)
-        if nb > 0 then M.log("lower bandages removed on death kind=" .. tostring(kind) .. " n=" .. tostring(nb)) end
+        local nb = M.stripBodyVisuals(z, kind)
+        if nb > 0 then M.log("body visuals removed on death kind=" .. tostring(kind) .. " n=" .. tostring(nb)) end
         if not kind or not M.FIXED_SKIN[kind] then return end
         if M.applyFixedSkin(z, kind) then
             M.log("fixed skin set on death kind=" .. kind .. " skin=" .. tostring(z:getHumanVisual():getSkinTexture()))

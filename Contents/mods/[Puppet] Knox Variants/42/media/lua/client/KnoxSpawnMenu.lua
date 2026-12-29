@@ -10,7 +10,7 @@ local LOG = "[KnoxVariants][SpawnMenu] "
 
 -- 메뉴 순서. 이름은 이름표와 같은 번역(IGUI_KnoxVariants_name_<종류>)을 쓴다.
 -- 종류를 새로 만들면 여기에도 넣는다 (빠지면 게임 시작 때 로그로 알린다)
-local ORDER = { "banshee", "brute", "roach", "tracer", "slammer", "rumbler", "cultist", "sprinter" }
+local ORDER = { "banshee", "brute", "roach", "tracer", "slammer", "rumbler", "cultist", "scorpia", "sprinter" }
 
 local function allowed(playerObj)
     if not isClient() then return isDebugEnabled() end

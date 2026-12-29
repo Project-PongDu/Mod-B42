@@ -45,6 +45,7 @@ end
 --    럼블러     : 공처럼 굴러와 들이받고, 죽거나 막히면 부풀어 산성으로 터지는 자폭형. 물기·두드리기·넘기는 막는다.
 --               단계 결정·폭발은 서버(server/KnoxRumblerServer.lua), 연출·이동은 KnoxVariants/rumbler.lua.
 --               여기서는 종류 등록·체력·이름표만 한다.
+--    스콜피아   : 등의 스파이크로 찌르는 원거리형. 지금은 외형만 있고 공격·속도·체력은 바닐라 그대로다.
 --
 --  권한 구조: 좀비는 클라이언트 권한이므로 서버는 전용 아웃핏 소환 + 소환자 번호만 하고
 --  (server.lua VariantSpawn 핸들러), 실제 스탯/행동은 각 클라이언트의
@@ -53,7 +54,7 @@ end
 -- ═══════════════════════════════════════════════════════════════════════════
 
 -- ── 종류별 체력 ──────────────────────────────────────────────────────────────
--- 종류별 체력 샌드박스 옵션. 값을 못 찾는 종류(sprinter)는 nil -> setHealth를
+-- 종류별 체력 샌드박스 옵션. 값을 못 찾는 종류(sprinter, scorpia)는 nil -> setHealth를
 -- 아예 하지 않고 바닐라 기본 체력(ZombieLore.Toughness 기준)을 그대로 쓴다.
 -- 참고: 바닐라 기본은 Normal=1.8~2.1 / Tough=3.5~3.8 / Fragile=0.5~0.8
 -- (IsoZombie.DoZombieStats). 예전 하드코딩 값(브루트 3.0, 밴시·로치 1.0)은
@@ -126,6 +127,18 @@ local function applyFixedSkin(zombie, kind, md)
     print("[KVVariant] fixed skin kind=" .. tostring(kind) .. " before=" .. tostring(before)
         .. " now=" .. tostring(hv:getSkinTexture()) .. " changed=" .. tostring(changed)
         .. " hair=" .. tostring(hv:getHairModel()) .. " beard=" .. tostring(hv:getBeardModel())
+        .. " zid=" .. tostring(zombie:getOnlineID()))
+end
+
+-- 없는 부위에 걸리는 무작위 붕대·상처 제거 (KnoxVariantId.STRIP_VISUALS). 옷을 입은 뒤 한 번
+local function stripVisualsOnce(zombie, kind, md)
+    if md["KVVisualsStripped"] then return end
+    if not KnoxVariantId.STRIP_VISUALS[kind] then return end
+    if not zombie:isPersistentOutfitInit() then return end   -- 아직 옷을 안 입었다
+    md["KVVisualsStripped"] = true
+    local n = KnoxVariantId.stripBodyVisuals(zombie, kind)
+    if n > 0 then zombie:resetModelNextFrame() end
+    print("[KVVariant] body visuals removed kind=" .. tostring(kind) .. " n=" .. tostring(n)
         .. " zid=" .. tostring(zombie:getOnlineID()))
 end
 
@@ -3206,14 +3219,6 @@ end
 
 local function updateRoach(zombie)
     blockForeignCrawl(zombie)
-    -- 다리 쪽 무작위 붕대 제거 (하반신이 없어 허공에 뜬다). 옷을 입은 뒤 한 번
-    local rmd = zombie:getModData()
-    if not rmd["KVBandageStripped"] and zombie:isPersistentOutfitInit() then
-        rmd["KVBandageStripped"] = true
-        local nb = KnoxVariantId.stripLowerBandages(zombie, "roach")
-        if nb > 0 then zombie:resetModelNextFrame() end
-        print("[KVVariant] roach lower bandages removed=" .. tostring(nb) .. " zid=" .. tostring(zombie:getOnlineID()))
-    end
     if not zombie:isCrawling() then
         zombie:toggleCrawling()
     end
@@ -3348,6 +3353,7 @@ local function applyVariant(zombie)
     end
     logDressOnce(zombie, kind, md)
     applyFixedSkin(zombie, kind, md)
+    stripVisualsOnce(zombie, kind, md)
     if NO_TRIP_KIND[kind] then logTripOnce(zombie, kind) end
     if kind == "banshee" then
         banshee.update(zombie)
@@ -3401,6 +3407,7 @@ local NAME_KEY = {
     slammer  = "IGUI_KnoxVariants_name_slammer",
     rumbler  = "IGUI_KnoxVariants_name_rumbler",
     cultist  = "IGUI_KnoxVariants_name_cultist",
+    scorpia  = "IGUI_KnoxVariants_name_scorpia",
 }
 
 local TAG_COLOR = {
@@ -3412,6 +3419,7 @@ local TAG_COLOR = {
     slammer  = {230, 200, 0},   -- 중장비 노랑
     rumbler  = {160, 190, 70},  -- 고름 황록
     cultist  = {150, 40, 60},   -- 검붉은 피
+    scorpia  = {225, 212, 175}, -- 뼈 상아색
 }
 
 local _showTags = {}     -- [onlineID] = { zombie=, ttl=, tdo=TextDrawObject }

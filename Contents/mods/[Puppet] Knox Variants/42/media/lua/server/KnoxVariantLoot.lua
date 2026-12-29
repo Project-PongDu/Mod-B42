@@ -37,6 +37,10 @@ local COSMETIC_LOOT = {
     tracer = {
         { loot = "Base.Boilersuit_Prisoner",    cosmetic = "KnoxVariants.KnoxTracerTiedSuit" },
     },
+    -- 스콜피아: 부츠 밑에 그려지는 가죽바지 장식, 루팅은 바닐라 스키니 가죽바지 (Knox_spike_items.txt)
+    scorpia = {
+        { loot = "Base.TrousersMesh_Leather",   cosmetic = "KnoxVariants.KnoxSpikeTrousers" },
+    },
 }
 
 -- 인벤토리에 표식 달린 루팅 아이템(짝 장식 = cosmetic)이 이미 있는가
