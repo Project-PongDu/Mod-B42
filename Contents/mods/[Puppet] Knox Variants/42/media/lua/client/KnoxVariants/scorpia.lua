@@ -14,8 +14,10 @@
 require "KnoxClock"
 require "KnoxScorpia"
 require "KnoxSlammer"
+require "KnoxRumbler"
 local C    = KnoxScorpia
 local SLAM = KnoxSlammer
+local RUMB = KnoxRumbler   -- staggerPlayer 는 KnoxVariants/rumbler.lua 가 채운다
 local LOG  = "[KnoxVariants][Scorpia] "
 
 local M = {}
@@ -205,16 +207,34 @@ local function guardFall(z, k, st)
 end
 
 -- ── 매 업데이트 ─────────────────────────────────────────────────────────────
--- 뼈날을 다 뻗은 순간 이 클라의 플레이어까지 거리 (닿는 거리를 정할 근거)
-local function logStab(z)
-    local p = getPlayer()
-    if not p or math.floor(p:getZ()) ~= math.floor(z:getZ()) then return end
-    local dx, dy = p:getX() - z:getX(), p:getY() - z:getY()
-    local d = math.sqrt(dx * dx + dy * dy)
-    if d > 3 then return end
-    local fx, fy = facing(z)
-    print(LOG .. "counter stab zid=" .. tostring(z:getOnlineID()) .. " player=" .. tostring(p:getUsername())
-        .. string.format(" dist=%.2f front=%.2f", d, (fx * dx + fy * dy) / math.max(d, 0.01)))
+-- 뼈날을 다 뻗은 순간 이 플레이어에게 닿는지. along = 찌르는 방향으로 떨어진 거리, side = 찌르는 선에서 옆으로 벗어난 거리
+local function stabReaches(z, p, along, side)
+    if p:isDead() then return false, "dead" end
+    if p:getVehicle() then return false, "in vehicle" end
+    if p:isGhostMode() then return false, "ghost" end
+    if along <= 0 or along > C.COUNTER_REACH or side > C.COUNTER_HALF_WIDTH then return false, "out of reach" end
+    local a, b = z:getCurrentSquare(), p:getCurrentSquare()
+    if not a or not b then return false, "no square" end
+    if a ~= b and a:isBlockedTo(b) then return false, "wall" end
+    return true, "hit"
+end
+
+-- 이 클라의 플레이어만 판정한다. 맞았으면 바로 비틀거리게 하고 피해는 서버에 맡긴다
+local function stab(z, e)
+    for i = 0, getNumActivePlayers() - 1 do
+        local p = getSpecificPlayer(i)
+        if p and math.abs(p:getZ() - z:getZ()) <= 0.3 then
+            local x, y = p:getX() - z:getX(), p:getY() - z:getY()
+            if x * x + y * y <= 9 then
+                local along, side = x * e.dx + y * e.dy, math.abs(x * e.dy - y * e.dx)
+                local hit, why = stabReaches(z, p, along, side)
+                local pose = hit and RUMB.staggerPlayer(p, z) or "-"
+                print(LOG .. "counter stab zid=" .. tostring(z:getOnlineID()) .. " player=" .. tostring(p:getUsername())
+                    .. " result=" .. why .. string.format(" along=%.2f side=%.2f", along, side) .. " pose=" .. pose)
+                if hit then C.sendStab(p, z) end
+            end
+        end
+    end
 end
 
 local function tick(z, k)
@@ -230,7 +250,7 @@ local function tick(z, k)
     end
     if e.clip == "BraceCounter" and el >= C.COUNTER_HIT_MS and not e.stabbed then
         e.stabbed = true
-        logStab(z)
+        stab(z, e)
     end
     -- 애니 변수는 다른 코드나 좀비 재로드로 지워질 수 있어 계속 세운다
     z:setVariable(C.progressVar(e.clip), el / len)

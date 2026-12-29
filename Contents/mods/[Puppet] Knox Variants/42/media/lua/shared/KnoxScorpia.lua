@@ -12,7 +12,9 @@
 ---              넘어질 판정이 아닌 비틀거림은 바닐라 그대로다.
 ---   반격     : 정면에서 밀치면 넘어질 판정이 아니어도 나온다. 뒤로 버티면서 왼팔 하박으로 얼굴을 막고, 민 사람 쪽으로
 ---              오른팔 뼈날을 목 높이로 내지른다 (다 뻗는 때 C.COUNTER_HIT_MS). 정면에서 무기로 때리는 것은 그대로 맞는다.
----              지금은 동작만 있고 피해는 없다 (수치 미정). 뻗은 순간의 거리만 로그로 남긴다.
+---              다 뻗은 순간 날이 닿는 자리에 있으면 누구든 맞는다 (민 사람이 아니어도). 그 전에 물러나거나 비키면 빗나간다.
+---              피해: 전체 체력 -C.COUNTER_HEALTH + 상처 한 곳(C.COUNTER_DEEP % 깊은 상처, 나머지 찢어진 상처) + 비틀거림.
+---              좀비 감염 없음. 옷 방어 없음.
 ---   차       : 부딪힌 속도가 C.CAR_FALL_SPEED 이상이면 바닐라대로 날아가 넘어지고, 느리면 버틴다.
 ---   기어가기 : 다리를 못 쓰게 되면(바닐라 판정) 그때는 넘어져서 긴다. 왼손과 스파이크로 기며 일반 크롤러의 두 배 속도다
 ---              (AnimSets/zombie-crawler/*/KnoxScorpia_Crawl*.xml).
@@ -22,7 +24,8 @@
 ---   * 스트라이드 판단·이동·버티는 동안의 이동 고정은 소유 클라 (client/KnoxVariants/scorpia.lua).
 ---   * 넘어짐 막기와 동작 클립은 모든 클라가 각자 한다. 넘어짐 판정은 피격 패킷으로 모든 클라에 온다.
 ---   * 밀치기는 때린 사람의 클라가 넘어짐 판정을 끄므로 그 클라가 버티기나 반격을 시작하고 서버에 알린다.
----   * 서버(server/KnoxScorpiaServer.lua)는 시작 알림을 다른 클라에 전하기만 한다. SP 는 알릴 상대가 없다.
+---   * 반격에 맞았는지는 각 클라가 자기 플레이어만 자기 화면 기준으로 판정하고(비틀거림도 그 자리에서) 서버에 알린다.
+---   * 서버(server/KnoxScorpiaServer.lua)는 시작 알림을 다른 클라에 전하고, 반격 피해를 넣는다. SP 는 피해만 같은 파일을 직접 부른다.
 ---
 --- [클립] media/anims_X/Zombie/Zombie_KnoxScorpia_<이름>.x
 ---   Idle 6.0초 / Walk 1.0초 / StrideL·StrideR 1.5초 / BraceBack 1.9초 / BraceFront 1.8초 / BraceCounter 1.6초
@@ -66,8 +69,13 @@ C.STRIDE_FACE_DOT    = 0.5    -- 목표 쪽을 이만큼은 보고 있어야 한
 C.STRIDE_CHECK_MS    = 300    -- 판단 간격
 
 -- 반격
-C.COUNTER_FRONT_DOT = 0.5     -- 민 사람이 정면 60도 안에 있어야 한다 (임시값)
-C.COUNTER_HIT_MS    = 560     -- 뼈날을 다 뻗는 때. 날 끝은 몸 앞 약 1.2칸, 목 높이
+C.COUNTER_FRONT_DOT  = 0.5    -- 민 사람이 정면 60도 안에 있어야 한다 (임시값)
+C.COUNTER_HIT_MS     = 560    -- 뼈날을 다 뻗는 때. 날 끝은 몸 앞 약 1.2칸, 목 높이
+C.COUNTER_REACH      = 1.5    -- 찌르는 방향으로 닿는 거리 (칸). 날 끝 1.2 + 맞는 사람 몸 반지름 0.3 (임시값)
+C.COUNTER_HALF_WIDTH = 0.5    -- 찌르는 선에서 양옆으로 (칸, 임시값)
+C.COUNTER_HEALTH     = 15     -- 전체 체력(100)에서 깎는 양. 상처의 출혈은 따로 들어간다
+C.COUNTER_DEEP       = 10     -- % 깊은 상처. 나머지는 찢어진 상처
+C.COUNTER_PARTS      = { "Torso_Upper", "Torso_Lower", "UpperArm_L", "UpperArm_R" }   -- 이 중 무작위 한 곳
 
 -- 차에 부딪힌 속도 (m/s). 바닐라는 5부터 넘어질 수 있고 9.8 부터 무조건 넘어진다 (임시값: 10 = 약 36km/h)
 C.CAR_FALL_SPEED  = 10
@@ -83,6 +91,15 @@ end
 
 function C.isScorpia(z)
     return z ~= nil and KnoxVariantId.kindOf(z) == C.KIND
+end
+
+-- 클라 -> 서버: Stab { zid }  반격에 맞았다 (맞은 본인). SP 는 좀비 onlineID 가 전부 -1 이라 객체를 같이 넘긴다
+function C.sendStab(player, z)
+    if isClient() then
+        sendClientCommand(player, C.NET, "Stab", { zid = z:getOnlineID() })
+    else
+        C.onStab(player, z:getOnlineID(), z)
+    end
 end
 
 -- ── 앞길 ────────────────────────────────────────────────────────────────────

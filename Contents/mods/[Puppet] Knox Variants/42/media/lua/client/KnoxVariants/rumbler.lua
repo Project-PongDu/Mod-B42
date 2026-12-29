@@ -276,6 +276,8 @@ local function stagger(p, z)
     return "stagger(" .. side .. " from=" .. ctx .. ")"
 end
 
+R.staggerPlayer = stagger   -- KnoxVariants/scorpia.lua 의 반격도 쓴다
+
 local function ramCheck(e)
     if e.ramSent then return end
     for i = 0, getNumActivePlayers() - 1 do
