@@ -1,0 +1,381 @@
+-- 스콜피아 클라 로직 (B42). 규칙·클립·신호 설명은 shared/KnoxScorpia.lua 머리 주석.
+--
+--   M.update(z)      : variants.lua applyVariant 가 스콜피아마다 매 좀비 업데이트에 부른다 (모든 클라)
+--   M.onShove(z, attacker, crit) : 밀쳤다. crit = 넘어짐 판정이었다 (variants.lua 가 판정을 끈 뒤 때린 사람의 클라에서 부른다)
+--   M.clearVars(z)   : 다른 종류로 (재)초기화될 때 남은 변수를 지운다
+--
+-- 넘어짐을 막는 순서
+--   1) 밀치기: 때린 사람의 클라가 엔진 판정 전에 크리티컬을 끄고 그 자리에서 버티기나 반격을 튼다. 다른 클라는 서버 방송(Play)을 받는다.
+--   2) 무기 크리티컬: 맞은 뒤 첫 업데이트에서 knockedDown 을 지우고 버티기를 튼다. 엔진의 상태 전이는 그 뒤에 온다
+--      (IsoZombie.update: OnZombieUpdate -> super.update -> postupdate 의 ActionContext.update).
+--   3) 때린 프레임에 전이가 먼저 일어나 이미 넘어지는 상태로 들어갔으면 setDefaultState() 로 대기 상태로 되돌린다.
+--   4) 차: vehicleCollision 상태는 한 프레임만 머문다. 거기서 knockedDown 을 끄고 staggerBack 을 켜면
+--      vehicleCollision-staggerback 으로 가고, 그 상태 폴더에 버티기 노드가 있다.
+require "KnoxClock"
+require "KnoxScorpia"
+require "KnoxSlammer"
+local C    = KnoxScorpia
+local SLAM = KnoxSlammer
+local LOG  = "[KnoxVariants][Scorpia] "
+
+local M = {}
+
+local _seq   = {}   -- [키] = { z, clip, t0, dx, dy, held, goal }  재생 중인 동작
+local _ready = {}   -- [키] = 스트라이드를 다시 쓸 수 있는 시각
+local _next  = {}   -- [키] = 다음 스트라이드 판단 시각
+local _foot  = {}   -- [키] = 다음에 딛고 시작할 발 ("L" / "R")
+local _fall  = {}   -- [키] = "car" | "crawler"  넘어지게 두기로 한 이유. 다시 일어서거나 기기 시작하면 지운다
+local _skip  = {}   -- [키] = 마지막으로 남긴 "스트라이드 안 씀" 이유 (로그 반복 방지)
+
+local function zkey(z)
+    if isClient() or isServer() then return z:getOnlineID() end
+    return z
+end
+
+local function isOwner(z)
+    if isClient() then return not z:isRemoteZombie() end
+    return true
+end
+
+local function stateOf(z)
+    return SLAM.normState(z:getCurrentActionContextStateName()) or ""
+end
+
+local function starts(s, p)
+    return string.sub(s, 1, #p) == p
+end
+
+-- 넘어지는 중인 상태 (이름은 normState 가 소문자로 바꾼 것). onground·getup 은 넣지 않는다: 이미 누운 뒤라 바닐라가 일으킨다
+local function isFallState(st)
+    return starts(st, "falldown") or starts(st, "staggerback-knockeddown") or starts(st, "knockeddown-")
+        or starts(st, "hitreaction-shothead") or string.sub(st, -8) == "-ragdoll"
+end
+
+local STAGGER = { staggerback = true, hitreaction = true, ["hitreaction-hit"] = true, bumped = true }
+-- 이동을 고정해도 되는 상태
+local HOLD = { walktoward = true, lunge = true, idle = true, ["face-target"] = true, pathfind = true,
+               attack = true, thump = true, turnalerted = true }
+
+local function tell(z, clip, dx, dy)
+    if not isClient() then return end
+    sendClientCommand(getPlayer(), C.NET, "Start", { zid = z:getOnlineID(), clip = clip, dx = dx, dy = dy })
+end
+
+local function facing(z)
+    local v = z:getForwardDirection()
+    return v:getX(), v:getY()
+end
+
+-- ── 재생 ────────────────────────────────────────────────────────────────────
+local function finish(k, e, why)
+    _seq[k] = nil
+    local z = e.z
+    z:setVariable(C.VAR_ANIM, "")
+    if C.isStride(e.clip) then _ready[k] = KnoxClock.now() + C.STRIDE_COOLDOWN_MS end
+    local how = "-"
+    if e.held and not z:isDead() and not z:isOnFloor() and not z:isKnockedDown() then
+        local g = e.goal
+        if z:getTarget() == nil and g then
+            -- 소리를 쫓던 중: 고정하면서 지워진 길을 다시 잡는다
+            z:pathToSound(g.x, g.y, g.z)
+            z:changeState(WalkTowardState.instance())
+            how = "sound"
+        else
+            local raw, h = SLAM.resumeVanilla(z)
+            how = tostring(raw) .. " -> " .. tostring(h)
+        end
+    end
+    print(LOG .. "end zid=" .. tostring(z:getOnlineID()) .. " clip=" .. e.clip .. " why=" .. tostring(why)
+        .. string.format(" moved=%.2f", math.sqrt((z:getX() - e.x) ^ 2 + (z:getY() - e.y) ^ 2))
+        .. " held=" .. tostring(e.held) .. " resume=" .. how)
+end
+
+local function play(z, k, clip, dx, dy, why)
+    local e = _seq[k]
+    if e then finish(k, e, "replaced by " .. clip) end
+    _seq[k] = { z = z, clip = clip, t0 = KnoxClock.now(), dx = dx, dy = dy, held = false, x = z:getX(), y = z:getY() }
+    z:setVariable(C.progressVar(clip), 0)
+    z:setVariable(C.VAR_ANIM, clip)
+    print(LOG .. "play zid=" .. tostring(z:getOnlineID()) .. " clip=" .. clip .. " why=" .. tostring(why)
+        .. " owner=" .. tostring(isOwner(z)) .. " state=" .. stateOf(z)
+        .. string.format(" at=%.2f,%.2f dir=%.2f,%.2f", z:getX(), z:getY(), dx, dy))
+    return _seq[k]
+end
+
+local function bracing(k)
+    local e = _seq[k]
+    return e ~= nil and not C.isStride(e.clip)
+end
+
+local function brace(z, k, behind, why)
+    local clip = behind and "BraceFront" or "BraceBack"
+    local dx, dy = facing(z)
+    play(z, k, clip, dx, dy, why)
+    return clip, dx, dy
+end
+
+-- ── 넘어짐 막기 ─────────────────────────────────────────────────────────────
+-- 맞은 반응을 지운다. 이미 비틀거리거나 넘어지는 상태로 들어갔으면 대기 상태로 되돌린다
+local function clearHit(z, st)
+    z:setKnockedDown(false)
+    z:setStaggerBack(false)
+    z:setHitReaction("")
+    if isFallState(st) then
+        if z:isRagdollFall() or z:usePhysicHitReaction() or string.sub(st, -8) == "-ragdoll" then
+            z:setRagdollFall(false)
+            z:setUsePhysicHitReaction(false)
+            z:releaseRagdollController()
+        end
+        z:setOnFloor(false)
+        z:setFallOnFront(false)
+        z:setDefaultState()
+    elseif st == "bumped" then
+        z:setBumpType("")
+        z:setBumpDone(true)
+        z:reportEvent("ActiveAnimFinishing")
+    elseif STAGGER[st] then
+        z:setStateEventDelayTimer(0)
+        z:reportEvent("ActiveAnimFinishing")
+    end
+end
+
+-- 차에 치인 상태. 반환: true 면 이번 업데이트는 여기서 끝
+local function carHit(z, k, st)
+    if st == "vehiclecollision" then
+        local speed = z:getHitForce() / C.CAR_FORCE_SCALE
+        if speed >= C.CAR_FALL_SPEED then
+            _fall[k] = "car"
+            if _seq[k] then finish(k, _seq[k], "hit by fast car") end
+            print(LOG .. "car knocks down zid=" .. tostring(z:getOnlineID()) .. string.format(" speed=%.1f m/s", speed)
+                .. " knockedDown=" .. tostring(z:isKnockedDown()))
+            return true
+        end
+        z:setKnockedDown(false)
+        z:setStaggerBack(true)
+        if not bracing(k) then
+            local clip, dx, dy = brace(z, k, z:isHitFromBehind(), string.format("car %.1f m/s", speed))
+            if isOwner(z) then tell(z, clip, dx, dy) end
+        end
+        return false
+    end
+    -- vehicleCollision-staggerback: 버티는 동안 머문다 (타이머가 다하면 idle 로 나간다)
+    z:setKnockedDown(false)
+    if bracing(k) then z:setStateEventDelayTimer(5) end
+    return false
+end
+
+-- 반환: true 면 넘어지는 중이거나 기어가는 중이라 스콜피아 동작을 하지 않는다
+local function guardFall(z, k, st)
+    if z:isCrawling() then
+        if _seq[k] then finish(k, _seq[k], "crawling") end
+        _fall[k] = nil
+        return true
+    end
+    if _fall[k] then
+        local down = z:isOnFloor() or z:isKnockedDown() or z:isBecomeCrawler() or isFallState(st)
+            or starts(st, "vehiclecollision") or starts(st, "getup") or starts(st, "onground") or starts(st, "hitreaction")
+        if down then return true end
+        print(LOG .. "standing again zid=" .. tostring(z:getOnlineID()) .. " after=" .. tostring(_fall[k]))
+        _fall[k] = nil
+    end
+    -- 다리를 못 쓰게 됐다: 바닐라는 누워 있을 때만 기는 좀비로 바꾸므로 이때만 진짜로 넘어뜨린다
+    if z:isBecomeCrawler() then
+        if _seq[k] then finish(k, _seq[k], "legs broken") end
+        _fall[k] = "crawler"
+        if isOwner(z) and not z:isOnFloor() and not isFallState(st) then z:knockDown(z:isHitFromBehind()) end
+        print(LOG .. "legs broken, falls to crawl zid=" .. tostring(z:getOnlineID()) .. " state=" .. st
+            .. " owner=" .. tostring(isOwner(z)))
+        return true
+    end
+    if starts(st, "vehiclecollision") then return carHit(z, k, st) end
+    if z:usePhysicHitReaction() and not isFallState(st) then z:setUsePhysicHitReaction(false) end   -- SP 총상 래그돌
+    local falling = isFallState(st)
+    if (falling or z:isKnockedDown()) and not (z:isOnFloor() and not falling) then
+        local behind = z:isHitFromBehind()
+        local started = not bracing(k)
+        clearHit(z, st)
+        if started then
+            local clip, dx, dy = brace(z, k, behind, falling and ("already in " .. st) or "knockdown")
+            if isOwner(z) then tell(z, clip, dx, dy) end
+        end
+    elseif bracing(k) and (STAGGER[st] or z:isStaggerBack() or z:getHitReaction() ~= "") then
+        clearHit(z, st)   -- 버티는 동안은 피해만 받는다
+    end
+    return false
+end
+
+-- ── 매 업데이트 ─────────────────────────────────────────────────────────────
+-- 뼈날을 다 뻗은 순간 이 클라의 플레이어까지 거리 (닿는 거리를 정할 근거)
+local function logStab(z)
+    local p = getPlayer()
+    if not p or math.floor(p:getZ()) ~= math.floor(z:getZ()) then return end
+    local dx, dy = p:getX() - z:getX(), p:getY() - z:getY()
+    local d = math.sqrt(dx * dx + dy * dy)
+    if d > 3 then return end
+    local fx, fy = facing(z)
+    print(LOG .. "counter stab zid=" .. tostring(z:getOnlineID()) .. " player=" .. tostring(p:getUsername())
+        .. string.format(" dist=%.2f front=%.2f", d, (fx * dx + fy * dy) / math.max(d, 0.01)))
+end
+
+local function tick(z, k)
+    local e = _seq[k]
+    if not e then return end
+    e.z = z
+    local len = C.CLIP_MS[e.clip]
+    local el = KnoxClock.now() - e.t0
+    if el >= len then
+        z:setVariable(C.progressVar(e.clip), 1)
+        finish(k, e, "done")
+        return
+    end
+    if e.clip == "BraceCounter" and el >= C.COUNTER_HIT_MS and not e.stabbed then
+        e.stabbed = true
+        logStab(z)
+    end
+    -- 애니 변수는 다른 코드나 좀비 재로드로 지워질 수 있어 계속 세운다
+    z:setVariable(C.progressVar(e.clip), el / len)
+    if z:getVariableString(C.VAR_ANIM) ~= e.clip then z:setVariable(C.VAR_ANIM, e.clip) end
+    local st = stateOf(z)
+    if C.isStride(e.clip) then
+        if st == "bumped" or z:isBumped() then
+            clearHit(z, "bumped")   -- 어깨빵으로는 끊기지 않는다
+        elseif not HOLD[st] then
+            finish(k, e, "interrupted state=" .. st)
+            return
+        end
+    end
+    if not isOwner(z) then
+        e.held = false   -- 남의 소유 좀비는 고정하지 못한다 (모션만 보인다)
+        return
+    end
+    if HOLD[st] and SLAM.holdAI(z) then e.held = true end
+    z:setForwardDirection(e.dx, e.dy)
+end
+
+-- 어그로가 끌려 가는 곳. 표적이 있으면 표적, 없으면 소리가 난 자리. 반환: x, y, z, 이유
+local function goalOf(z, st)
+    local t = z:getTarget()
+    if t then return t:getX(), t:getY(), t:getZ(), "target" end
+    local pfb = z:getPathFindBehavior2()
+    if pfb and pfb:isGoalSound() then return pfb:getTargetX(), pfb:getTargetY(), pfb:getTargetZ(), "sound" end
+    return nil
+end
+
+local function skip(z, k, why)
+    if _skip[k] == why then return end
+    _skip[k] = why
+    print(LOG .. "stride not used zid=" .. tostring(z:getOnlineID()) .. " why=" .. why)
+end
+
+-- 스트라이드를 쓸지 (소유 클라)
+local function thinkStride(z, k)
+    if _seq[k] or not isOwner(z) then return end
+    local t = KnoxClock.now()
+    if t < (_next[k] or 0) or t < (_ready[k] or 0) then return end
+    _next[k] = t + C.STRIDE_CHECK_MS
+    local st = stateOf(z)
+    if st ~= "walktoward" and st ~= "pathfind" and st ~= "lunge" then return end
+    local gx, gy, gz, what = goalOf(z, st)
+    if not gx or math.floor(gz) ~= math.floor(z:getZ()) then return end
+    local dx, dy = gx - z:getX(), gy - z:getY()
+    local d = math.sqrt(dx * dx + dy * dy)
+    if d < C.STRIDE_MIN_GOAL then return end
+    dx, dy = dx / d, dy / d
+    local fx, fy = facing(z)
+    if fx * dx + fy * dy < C.STRIDE_FACE_DOT then return end   -- 돌아서는 중이거나 장애물을 돌아가는 중
+    local ok, why, at = C.strideClear(z, dx, dy)
+    if not ok then
+        skip(z, k, tostring(why) .. string.format(" %.0f tiles ahead", at or 0))
+        return
+    end
+    _skip[k] = nil
+    local foot = _foot[k] or "L"
+    _foot[k] = foot == "L" and "R" or "L"
+    local e = play(z, k, "Stride" .. foot, dx, dy, string.format("%s %.1f tiles away", what, d))
+    if what == "sound" then e.goal = { x = math.floor(gx), y = math.floor(gy), z = math.floor(gz) } end
+    tell(z, e.clip, dx, dy)
+end
+
+-- 담장·창문을 넘다가 걸려 넘어지지 않는다 (트레이서와 같은 방법. "falling" 은 반대편에 바닥이 없는 낙하라 그대로 둔다)
+local function climbSafe(z)
+    local s = z:getCurrentState()
+    if s == ClimbOverFenceState.instance() then
+        if not z:isVariable("ClimbFenceOutcome", "falling") then z:setVariable("ClimbFenceOutcome", "success") end
+    elseif s == ClimbThroughWindowState.instance() then
+        if not z:isVariable("ClimbWindowOutcome", "falling") then z:setVariable("ClimbWindowOutcome", "success") end
+    end
+end
+
+function M.update(z)
+    if z:isDead() then return end
+    local k = zkey(z)
+    if guardFall(z, k, stateOf(z)) then return end
+    climbSafe(z)
+    tick(z, k)
+    thinkStride(z, k)
+end
+
+function M.onShove(z, attacker, crit)
+    local k = zkey(z)
+    if z:isDead() or z:isOnFloor() or z:isCrawling() or z:isBecomeCrawler() or _fall[k] or bracing(k) then return end
+    local dx, dy = attacker:getX() - z:getX(), attacker:getY() - z:getY()
+    local d = math.sqrt(dx * dx + dy * dy)
+    local fx, fy = facing(z)
+    local clip
+    if d > 0.05 and (fx * dx + fy * dy) / d >= C.COUNTER_FRONT_DOT then
+        clip, dx, dy = "BraceCounter", dx / d, dy / d
+        play(z, k, clip, dx, dy, "front shove crit=" .. tostring(crit))
+    elseif crit then
+        clip, dx, dy = brace(z, k, attacker:isBehind(z), "shove")
+    else
+        return   -- 옆이나 뒤에서 약하게 밀림: 바닐라 비틀거림
+    end
+    tell(z, clip, dx, dy)
+end
+
+function M.clearVars(z)
+    z:setVariable(C.VAR_ANIM, "")
+end
+
+Events.OnZombieDead.Add(function(z)
+    local k = zkey(z)
+    if _seq[k] then
+        z:setVariable(C.VAR_ANIM, "")   -- 동작 도중 죽었다: 바닐라 쓰러지는 동작이 나오게
+        print(LOG .. "dropped (dead) zid=" .. tostring(z:getOnlineID()) .. " clip=" .. _seq[k].clip)
+    end
+    _seq[k], _ready[k], _next[k], _foot[k], _fall[k], _skip[k] = nil, nil, nil, nil, nil, nil
+    if z:getVariableBoolean(C.VAR_KIND) then z:setVariable(C.VAR_KIND, false) end
+end)
+
+-- ── 서버 방송 ───────────────────────────────────────────────────────────────
+local function findZombie(zid)
+    local cell = getCell()
+    local list = cell and cell:getZombieList()
+    if not list then return nil end
+    for i = 0, list:size() - 1 do
+        local z = list:get(i)
+        if z and z:getOnlineID() == zid then return z end
+    end
+    return nil
+end
+
+local function onPlay(args)
+    local zid, clip = tonumber(args["zid"]), tostring(args["clip"])
+    local dx, dy = tonumber(args["dx"]), tonumber(args["dy"])
+    local z = zid and findZombie(zid)
+    if not z or z:isDead() or not C.CLIP_MS[clip] or not dx or not dy then return end   -- 이 클라에는 없는 좀비
+    local k = zkey(z)
+    local cur = _seq[k]
+    if cur and (cur.clip == clip or not C.isStride(cur.clip)) then return end   -- 이미 재생 중. 버티기는 다른 동작으로 끊지 않는다
+    if C.isStride(clip) and isOwner(z) then return end                          -- 내가 시작한 스트라이드의 방송이 늦게 왔다
+    if z:isOnFloor() or z:isCrawling() or _fall[k] then return end
+    play(z, k, clip, dx, dy, "server")
+end
+
+Events.OnServerCommand.Add(function(module, command, args)
+    if module ~= C.NET or command ~= "Play" or not args then return end
+    local ok, err = pcall(onPlay, args)
+    if not ok then print(LOG .. "ERROR command Play: " .. tostring(err)) end
+end)
+
+return M

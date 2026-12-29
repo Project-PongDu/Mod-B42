@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 스콜피아가 나무 사이를 걸을 때: 같은 걸음을 느리게. 수정 시 같은 이름 파일을 전부 같이 바꿀 것. -->
+<animNode>
+	<m_Name>KnoxScorpia_WalkTrees</m_Name>
+	<m_ConditionPriority>50</m_ConditionPriority>
+	<m_AnimName>Zombie_KnoxScorpia_Walk</m_AnimName>
+	<m_SpeedScale>0.60</m_SpeedScale>
+	<m_BlendTime>0.20</m_BlendTime>
+	<m_Conditions>
+		<m_Name>intrees</m_Name>
+		<m_Type>BOOL</m_Type>
+		<m_BoolValue>true</m_BoolValue>
+	</m_Conditions>
+	<m_Conditions>
+		<m_Name>KVScorpia</m_Name>
+		<m_Type>BOOL</m_Type>
+		<m_BoolValue>true</m_BoolValue>
+	</m_Conditions>
+	<m_Events>
+		<m_EventName>Footstep</m_EventName>
+		<m_TimePc>0.15</m_TimePc>
+		<m_ParameterValue>walk</m_ParameterValue>
+	</m_Events>
+	<m_Events>
+		<m_EventName>Footstep</m_EventName>
+		<m_TimePc>0.6</m_TimePc>
+		<m_ParameterValue>walk</m_ParameterValue>
+	</m_Events>
+</animNode>

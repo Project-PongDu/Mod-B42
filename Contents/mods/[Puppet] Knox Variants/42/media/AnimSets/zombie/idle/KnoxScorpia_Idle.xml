@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 스콜피아 서 있기. 6초 반복, 고개를 좌우로 까딱이고 입을 두 번 다문다. -->
+<animNode>
+	<m_Name>KnoxScorpia_Idle</m_Name>
+	<m_ConditionPriority>50</m_ConditionPriority>
+	<m_AnimName>Zombie_KnoxScorpia_Idle</m_AnimName>
+	<m_SpeedScale>1.00</m_SpeedScale>
+	<m_BlendTime>0.35</m_BlendTime>
+	<m_randomAdvanceFraction>0.50</m_randomAdvanceFraction>
+	<m_Conditions>
+		<m_Name>KVScorpia</m_Name>
+		<m_Type>BOOL</m_Type>
+		<m_BoolValue>true</m_BoolValue>
+	</m_Conditions>
+</animNode>

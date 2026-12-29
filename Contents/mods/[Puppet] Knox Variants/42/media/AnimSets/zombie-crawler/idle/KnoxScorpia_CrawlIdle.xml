@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 스콜피아가 엎드려 멈춰 있을 때. -->
+<animNode>
+	<m_Name>KnoxScorpia_CrawlIdle</m_Name>
+	<m_ConditionPriority>50</m_ConditionPriority>
+	<m_AnimName>Zombie_KnoxScorpia_CrawlIdle</m_AnimName>
+	<m_SpeedScale>0.40</m_SpeedScale>
+	<m_BlendTime>0.40</m_BlendTime>
+	<m_Conditions>
+		<m_Name>FallOnFront</m_Name>
+		<m_Type>BOOL</m_Type>
+		<m_BoolValue>true</m_BoolValue>
+	</m_Conditions>
+	<m_Conditions>
+		<m_Name>KVScorpia</m_Name>
+		<m_Type>BOOL</m_Type>
+		<m_BoolValue>true</m_BoolValue>
+	</m_Conditions>
+</animNode>

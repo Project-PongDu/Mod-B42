@@ -2,6 +2,7 @@ local _a = {}
 
 local banshee = require("KnoxVariants/banshee")
 local cultist = require("KnoxVariants/cultist")
+local scorpia = require("KnoxVariants/scorpia")
 require("KnoxVariants/plague_rat")
 require "KnoxVariants/view"
 require "KnoxRumbler"
@@ -45,7 +46,9 @@ end
 --    럼블러     : 공처럼 굴러와 들이받고, 죽거나 막히면 부풀어 산성으로 터지는 자폭형. 물기·두드리기·넘기는 막는다.
 --               단계 결정·폭발은 서버(server/KnoxRumblerServer.lua), 연출·이동은 KnoxVariants/rumbler.lua.
 --               여기서는 종류 등록·체력·이름표만 한다.
---    스콜피아   : 등의 스파이크로 찌르는 원거리형. 지금은 외형만 있고 공격·속도·체력은 바닐라 그대로다.
+--    스콜피아   : 등의 스파이크로 찌르는 원거리형. 평소엔 짧은 걷기, 쫓을 때는 6초마다 스파이크를 꽂고 8칸을 넘어간다(스트라이드).
+--               넘어질 판정이 나면 스파이크로 버티고 다시 서고, 정면에서 밀치면 뼈날로 반격한다. 규칙은 shared/KnoxScorpia.lua, 처리는 KnoxVariants/scorpia.lua.
+--               찌르기는 아직 없다: 공격(물기)·체력은 바닐라 그대로다.
 --
 --  권한 구조: 좀비는 클라이언트 권한이므로 서버는 전용 아웃핏 소환 + 소환자 번호만 하고
 --  (server.lua VariantSpawn 핸들러), 실제 스탯/행동은 각 클라이언트의
@@ -226,6 +229,9 @@ local function initVariant(zombie, kind)
     if kind ~= "banshee" then banshee.clearVars(zombie) end
     -- 컬티스트 노드 조건도 같다. 컬티스트로 다시 쓰일 때도 죽는 자세가 남아 있을 수 있어 항상 지운다 (재생 중이면 매 틱 다시 세운다)
     cultist.clearVars(zombie)
+    -- 스콜피아 걷기·서기·기어가기 노드 조건. 다른 종류는 false 로 둔다
+    scorpia.clearVars(zombie)
+    zombie:setVariable(KnoxScorpia.VAR_KIND, kind == KnoxScorpia.KIND)
     if kind == "brute" then
         -- 괴력(ZombieLore.Strength=1 스왑 + DoZombieStats)은 뺐다: B42 DoZombieStats 는
         -- strength == -1(최초 생성·재사용 리셋 직후)일 때만 근력을 정해 이 시점엔 효과가 없고,
@@ -274,6 +280,10 @@ local function initVariant(zombie, kind)
         -- 스킬은 서버(KnoxCultistServer.lua)가 정하고 KnoxVariants/cultist.lua 가 재생한다.
         zombie:doFastShambler()
         zombie:setNoTeeth(true)
+    elseif kind == "scorpia" then
+        -- 스콜피아: speedType 2 고정. 걷는 속도와 모양은 KnoxScorpia_Walk 노드가 정하므로 걸음 종류와 무관하다.
+        -- 고정하는 이유는 로치와 같다: speedType 1 이 걸리면 추격 중 스스로 넘어지는 판정과 스프린터 울음이 붙는다.
+        zombie:doFastShambler()
     end
     -- 체력은 분기 뒤에 일괄 적용한다.
     local hp = variantHealth(kind)
@@ -332,7 +342,7 @@ local _hpSnap = {}
 -- 밴시는 12-07 부터 뛰는 좀비(initVariant doSprinter)인데 여기서 빠져 있었다 (12-09 추가)
 local SPRINT_KIND = { brute = true, tracer = true, sprinter = true, banshee = true }
 -- 빠른 걸음이어야 하는 종류: walkType 이 숫자만("1"~"5")이어야 한다 (sprint*/slow* 면 덮어써진 것)
-local FAST_KIND = { slammer = true, roach = true, rumbler = true, cultist = true }
+local FAST_KIND = { slammer = true, roach = true, rumbler = true, cultist = true, scorpia = true }
 
 local function guardStats(zombie, kind)
     if not zombie:getVariableBoolean("KVVariantInit") then return end
@@ -358,7 +368,8 @@ local function guardStats(zombie, kind)
     -- ② 크롤: 로치가 아닌데 정당한 사유 없이 기고 있음(크롤러 버킷 배정).
     --    다리 부러짐/넉다운 등 정상 크롤과 싸우지 않도록 바닐라와 동일한
     --    조건일 때만 되돌린다.
-    if not reason and kind ~= "roach" and zombie:isCrawling()
+    --    스콜피아는 다리를 못 쓰게 되면 계속 긴다 (canWalk=false. 외부 모드의 toggleCrawling 은 canWalk 를 안 건드린다).
+    if not reason and kind ~= "roach" and not (kind == "scorpia" and not zombie:isCanWalk()) and zombie:isCrawling()
         and not zombie:isKnockedDown() and zombie:getCrawlerType() == 0
         and not zombie:wasFakeDead() then
         zombie:toggleCrawling()
@@ -555,7 +566,8 @@ Events.OnTick.Add(function()
     end
 end)
 
--- 브루트·트레이서·슬래머·럼블러·컬티스트 밀치기 넉다운 면역.
+-- 브루트·트레이서·슬래머·럼블러·컬티스트·스콜피아 밀치기 넉다운 면역.
+-- 스콜피아(12-29): 정면에서 밀치면 반격, 그 밖의 방향은 넘어질 밀치기(크리티컬)일 때만 스파이크로 버틴다 (scorpia.onShove).
 -- 컬티스트(12-26): 배니시를 못 쓸 때 밀쳐져도 비틀거리기만 한다. 무기 크리티컬은 cultist.lua 가 매 틱 해제한다.
 -- 슬래머(12-09): 브루트처럼 밀치기에 넘어지지 않는다(비틀거림은 그대로). 크리티컬 끄기만 쓰고 브루트의
 -- 매 틱 setKnockedDown(false) 는 안 쓴다: 돌진 충돌 넘어짐(slammer.lua knockDownNow -> z:knockDown)까지 지워지기 때문.
@@ -573,13 +585,18 @@ Events.OnWeaponHitCharacter.Add(function(attacker, target, _weapon, _damage)
     if not (attacker and instanceof(attacker, "IsoPlayer") and attacker:isLocalPlayer()) then return end
     if not attacker:isDoShove() then return end
     local kind = KnoxVariantId.kindOf(target)
-    if kind ~= "brute" and kind ~= "tracer" and kind ~= "slammer" and kind ~= "rumbler" and kind ~= "cultist" then return end
+    if kind ~= "brute" and kind ~= "tracer" and kind ~= "slammer" and kind ~= "rumbler" and kind ~= "cultist"
+        and kind ~= "scorpia" then return end
     -- 엔진의 밀치기 넘어짐 판정 = 공격자 크리티컬(IsoZombie.hitConsequences: knockedDown = isCriticalHit ...).
     -- 밀치기 크리티컬 확률은 IsoPlayer.calculateCritChance: 기본 35% + 근력 레벨 x2 - 지침·과적·공포 무들, 뒤에서 치면 가산.
     local crit = attacker:isCriticalHit()
     if crit then
         attacker:setCriticalHit(false)
         print("[KVVariant] shove crit cancelled kind=" .. tostring(kind) .. " zid=" .. tostring(target:getOnlineID()))
+    end
+    if kind == "scorpia" then
+        scorpia.onShove(target, attacker, crit)
+        return
     end
     -- 트레이서(12-06 변경): 엔진이 넘어짐으로 판정한 밀치기(크리티컬)에서만 넘어짐/구르기를 건다.
     -- 엔진 넉다운 자체는 위에서 막고(방향이 맞은 쪽에 따라 갈리므로) 다음 틱에 직접 처리한다:
@@ -3369,6 +3386,8 @@ local function applyVariant(zombie)
         if RUMB.clientUpdate then RUMB.clientUpdate(zombie) end
     elseif kind == "cultist" then
         cultist.update(zombie)
+    elseif kind == "scorpia" then
+        scorpia.update(zombie)
     end
     applySensesOnce(zombie, kind)                      -- 종류별 갱신(로치 기어가기 전환) 뒤에
 end

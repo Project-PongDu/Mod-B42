@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 스콜피아가 길을 찾는 동안 서 있는 자세. -->
+<animNode>
+	<m_Name>KnoxScorpia_Wait</m_Name>
+	<m_ConditionPriority>50</m_ConditionPriority>
+	<m_AnimName>Zombie_KnoxScorpia_Idle</m_AnimName>
+	<m_SpeedScale>1.00</m_SpeedScale>
+	<m_BlendTime>0.20</m_BlendTime>
+	<m_Conditions>
+		<m_Name>bMoving</m_Name>
+		<m_Type>BOOL</m_Type>
+		<m_BoolValue>false</m_BoolValue>
+	</m_Conditions>
+	<m_Conditions>
+		<m_Name>KVScorpia</m_Name>
+		<m_Type>BOOL</m_Type>
+		<m_BoolValue>true</m_BoolValue>
+	</m_Conditions>
+</animNode>

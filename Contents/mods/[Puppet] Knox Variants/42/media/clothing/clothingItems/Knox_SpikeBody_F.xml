@@ -4,6 +4,7 @@
 	<m_FemaleModel>skinned\clothes\Knox_SpikeBody_F</m_FemaleModel>
 	<m_GUID>32bedfbe-6369-5ef6-ae1b-3fbf45fa406c</m_GUID>
 	<m_Static>false</m_Static>
+	<m_Shader>knox_scorpiabody</m_Shader>
 	<m_AllowRandomHue>false</m_AllowRandomHue>
 	<m_AllowRandomTint>false</m_AllowRandomTint>
 	<m_AttachBone></m_AttachBone>

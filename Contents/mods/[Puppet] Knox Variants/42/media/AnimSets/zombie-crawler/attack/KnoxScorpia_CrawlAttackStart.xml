@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 스콜피아가 엎드려 물 때 (시작). 배속·조건·이벤트는 바닐라 crawlerattack 과 같다. attack 과 attack-network 는 이벤트가 다르다. -->
+<animNode>
+	<m_Name>KnoxScorpia_CrawlAttackStart</m_Name>
+	<m_ConditionPriority>50</m_ConditionPriority>
+	<m_AnimName>Zombie_KnoxScorpia_CrawlLungeStart</m_AnimName>
+	<m_SpeedScale>0.40</m_SpeedScale>
+	<m_BlendTime>0.50</m_BlendTime>
+	<m_Looped>false</m_Looped>
+	<m_Conditions>
+		<m_Name>KVScorpia</m_Name>
+		<m_Type>BOOL</m_Type>
+		<m_BoolValue>true</m_BoolValue>
+	</m_Conditions>
+	<m_Events>
+		<m_EventName>SetVariable</m_EventName>
+		<m_Time>End</m_Time>
+		<m_ParameterValue>ZombieBiteStarted=true</m_ParameterValue>
+	</m_Events>
+	<m_Events>
+		<m_EventName>SetState</m_EventName>
+		<m_Time>Start</m_Time>
+		<m_ParameterValue></m_ParameterValue>
+	</m_Events>
+</animNode>

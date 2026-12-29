@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 스콜피아 스트라이드 (1.5초, 8타일, 왼발을 딛고 시작): 스파이크를 앞 땅에 꽂고 그네 타듯 매달려 넘어간다.
+     client/KnoxVariants/scorpia.lua 가 KnoxScorpiaAnim(STRING)으로 고르고 KnoxScorpiaStrideLT(0~1)로 재생 위치를 정한다. 이동은 Translation_Data.
+     상태 폴더: attack, attack-network, bumped, face-target, idle, lunge, lunge-network, pathfind, thump, turnalerted, walktoward, walktoward-network.
+     수정 시 같은 이름 파일을 전부 같이 바꿀 것. -->
+<animNode>
+	<m_Name>KnoxScorpia_StrideL</m_Name>
+	<m_ConditionPriority>1000</m_ConditionPriority>
+	<m_AnimName>Zombie_KnoxScorpia_StrideL</m_AnimName>
+	<m_Priority>10</m_Priority>
+	<m_useDeferredMovement>true</m_useDeferredMovement>
+	<m_DeferredBoneName>Translation_Data</m_DeferredBoneName>
+	<m_Looped>false</m_Looped>
+	<m_BlendTime>0.15</m_BlendTime>
+	<m_BlendOutTime>0.15</m_BlendOutTime>
+	<m_StopAnimOnExit>true</m_StopAnimOnExit>
+	<m_SyncTrackingEnabled>false</m_SyncTrackingEnabled>
+	<m_TrackTimeToVariable>KnoxScorpiaStrideLT</m_TrackTimeToVariable>
+	<m_Conditions>
+		<m_Name>KnoxScorpiaAnim</m_Name>
+		<m_Type>STRING</m_Type>
+		<m_StringValue>StrideL</m_StringValue>
+	</m_Conditions>
+</animNode>

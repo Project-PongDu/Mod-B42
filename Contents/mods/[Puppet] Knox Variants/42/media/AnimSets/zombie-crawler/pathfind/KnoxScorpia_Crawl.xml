@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 스콜피아가 다리를 못 써서 길 때. 왼손과 스파이크를 번갈아 딛는다. 1.0배속에서 초당 1.35타일 = 일반 크롤러의 두 배. -->
+<animNode>
+	<m_Name>KnoxScorpia_Crawl</m_Name>
+	<m_ConditionPriority>50</m_ConditionPriority>
+	<m_AnimName>Zombie_KnoxScorpia_Crawl</m_AnimName>
+	<m_SpeedScale>1.00</m_SpeedScale>
+	<m_BlendTime>0.20</m_BlendTime>
+	<m_Conditions>
+		<m_Name>bMoving</m_Name>
+		<m_Type>BOOL</m_Type>
+		<m_BoolValue>true</m_BoolValue>
+	</m_Conditions>
+	<m_Conditions>
+		<m_Name>KVScorpia</m_Name>
+		<m_Type>BOOL</m_Type>
+		<m_BoolValue>true</m_BoolValue>
+	</m_Conditions>
+</animNode>

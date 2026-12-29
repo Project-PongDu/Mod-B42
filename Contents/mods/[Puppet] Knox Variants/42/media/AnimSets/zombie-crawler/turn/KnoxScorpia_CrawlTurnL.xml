@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 스콜피아가 엎드려 제자리에서 돌 때. 바닐라의 두 배속. 이벤트 두 개는 바닐라와 같아야 회전이 끝난다. -->
+<animNode>
+	<m_Name>KnoxScorpia_CrawlTurnL</m_Name>
+	<m_ConditionPriority>50</m_ConditionPriority>
+	<m_AnimName>Zombie_KnoxScorpia_CrawlTurnL</m_AnimName>
+	<m_SpeedScale>1.28</m_SpeedScale>
+	<m_BlendTime>0.30</m_BlendTime>
+	<m_Conditions>
+		<m_Name>TurnDirection</m_Name>
+		<m_Type>STRING</m_Type>
+		<m_StringValue>left</m_StringValue>
+	</m_Conditions>
+	<m_Conditions>
+		<m_Name>KVScorpia</m_Name>
+		<m_Type>BOOL</m_Type>
+		<m_BoolValue>true</m_BoolValue>
+	</m_Conditions>
+	<m_Events>
+		<m_EventName>TurnComplete</m_EventName>
+		<m_Time>End</m_Time>
+		<m_ParameterValue>left</m_ParameterValue>
+	</m_Events>
+	<m_Events>
+		<m_EventName>TurnSome</m_EventName>
+		<m_TimePc>0.5</m_TimePc>
+		<m_ParameterValue>left</m_ParameterValue>
+	</m_Events>
+</animNode>
