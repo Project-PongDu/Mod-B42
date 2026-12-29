@@ -277,6 +277,33 @@
 		</m_items>
 	</m_FemaleOutfits>
 	<m_FemaleOutfits>
+		<m_Name>KnoxVariant_10</m_Name>
+		<m_Guid>9fe02691-2b68-5414-b4c4-676176aa706e</m_Guid>
+		<m_Top>false</m_Top>
+		<m_Pants>false</m_Pants>
+		<m_AllowPantsHue>false</m_AllowPantsHue>
+		<m_AllowTopTint>false</m_AllowTopTint>
+		<m_AllowTShirtDecal>false</m_AllowTShirtDecal>
+		<m_items>
+			<itemGUID>32bedfbe-6369-5ef6-ae1b-3fbf45fa406c</itemGUID>
+		</m_items>
+		<m_items>
+			<itemGUID>70ddec8f-c5d7-5ca3-8dd6-8f375d9454c1</itemGUID>
+		</m_items>
+		<m_items>
+			<itemGUID>38b47810-a2fd-5ad5-a3b6-14d32a6fee95</itemGUID>
+		</m_items>
+		<m_items>
+			<itemGUID>65cadac9-ec68-4b38-8273-a0ec0319163a</itemGUID>
+		</m_items>
+		<m_items>
+			<itemGUID>daa83f34-96dd-4d49-adcc-ed5f28b95a67</itemGUID>
+		</m_items>
+		<m_items>
+			<itemGUID>71ee1582-b3c9-4568-a249-76c86faa6855</itemGUID>
+		</m_items>
+	</m_FemaleOutfits>
+	<m_FemaleOutfits>
 		<m_Name>KnoxVariant_R01_0</m_Name>
 		<m_Guid>ab9786c0-d40e-5b75-9d6f-afd9183ffac2</m_Guid>
 		<m_Top>false</m_Top>
@@ -9832,6 +9859,33 @@
 		</m_items>
 		<m_items>
 			<itemGUID>be2acfa5-d234-505c-b668-f88b4eaf763e</itemGUID>
+		</m_items>
+	</m_MaleOutfits>
+	<m_MaleOutfits>
+		<m_Name>KnoxVariant_10</m_Name>
+		<m_Guid>b6ae5cd6-20a3-5e21-8989-d1f8f5caf41e</m_Guid>
+		<m_Top>false</m_Top>
+		<m_Pants>false</m_Pants>
+		<m_AllowPantsHue>false</m_AllowPantsHue>
+		<m_AllowTopTint>false</m_AllowTopTint>
+		<m_AllowTShirtDecal>false</m_AllowTShirtDecal>
+		<m_items>
+			<itemGUID>32bedfbe-6369-5ef6-ae1b-3fbf45fa406c</itemGUID>
+		</m_items>
+		<m_items>
+			<itemGUID>70ddec8f-c5d7-5ca3-8dd6-8f375d9454c1</itemGUID>
+		</m_items>
+		<m_items>
+			<itemGUID>38b47810-a2fd-5ad5-a3b6-14d32a6fee95</itemGUID>
+		</m_items>
+		<m_items>
+			<itemGUID>65cadac9-ec68-4b38-8273-a0ec0319163a</itemGUID>
+		</m_items>
+		<m_items>
+			<itemGUID>daa83f34-96dd-4d49-adcc-ed5f28b95a67</itemGUID>
+		</m_items>
+		<m_items>
+			<itemGUID>71ee1582-b3c9-4568-a249-76c86faa6855</itemGUID>
 		</m_items>
 	</m_MaleOutfits>
 	<m_MaleOutfits>

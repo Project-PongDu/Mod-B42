@@ -272,4 +272,28 @@
 		<path>media/clothing/clothingItems/Shoes_CowboyBoots_Black.xml</path>
 		<guid>d1da54cc-ee8a-4094-89f0-004f09d41523</guid>
 	</files>
+	<files>
+		<path>media/clothing/clothingItems/Knox_SpikeBody_F.xml</path>
+		<guid>32bedfbe-6369-5ef6-ae1b-3fbf45fa406c</guid>
+	</files>
+	<files>
+		<path>media/clothing/clothingItems/Knox_Spike_F.xml</path>
+		<guid>70ddec8f-c5d7-5ca3-8dd6-8f375d9454c1</guid>
+	</files>
+	<files>
+		<path>media/clothing/clothingItems/Knox_SpikeTrousers.xml</path>
+		<guid>38b47810-a2fd-5ad5-a3b6-14d32a6fee95</guid>
+	</files>
+	<files>
+		<path>media/clothing/clothingItems/Necklace_Choker_Bone.xml</path>
+		<guid>65cadac9-ec68-4b38-8273-a0ec0319163a</guid>
+	</files>
+	<files>
+		<path>media/clothing/clothingItems/Gloves_BoneGloves.xml</path>
+		<guid>daa83f34-96dd-4d49-adcc-ed5f28b95a67</guid>
+	</files>
+	<files>
+		<path>media/clothing/clothingItems/Shoes_CowboyBoots_Fancy.xml</path>
+		<guid>71ee1582-b3c9-4568-a249-76c86faa6855</guid>
+	</files>
 </fileGuidTable>
