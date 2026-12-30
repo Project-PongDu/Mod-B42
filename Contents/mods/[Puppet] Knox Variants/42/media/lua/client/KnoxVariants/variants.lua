@@ -686,7 +686,16 @@ end
 --     (IsoObject.getThumpableFor 의 BentFences 분기) 부딪히는 순간 thump 상태로 들어가 멈추고,
 --     멈추면 충돌 프레임이 더 안 나와 예전 조건(isCollidedThisFrame)으로는 영영 발동하지 못했다.
 --  3) 발동·건너뜀·종료 로그.
-local trFence = { log = {}, active = {} }
+-- 12-31 보강 (사용자: 플레이어를 못 본 채 가다가 높은 철망을 만나면 맨손으로 두드리고 있다):
+--  4) 표적이 없어도 넘는다. 엔진은 표적이 없어도 플레이어가 낸 소리에 끌려가는 좀비에게는 휘지 않은 담장을
+--     두드릴 대상으로 준다 (IsoObject.getThumpableFor: getTarget() ~= nil 또는 isRespondingToPlayerSound()).
+--     여기는 표적이 있을 때만 봐서 그 좀비는 넘지 않고 바닐라 두드리기를 했다. 이제 두드리는 중이면 표적이 없어도
+--     좀비가 선 쪽에서 반대쪽으로 넘고, 가던 소리 자리(trFence.goal)로 다시 간다 (trLeapUpdate).
+--     문 밀기·낮은 물체 넘기(trPassTry)도 같은 규칙이다: 표적이 없으면 두드리는 중일 때만 한다.
+--  5) 모서리 조각(fencing_01_60·68·84, 나무 12·42·75)은 북·서 두 변을 다 가져 방향을 못 읽었다. 좀비가 선 자리로 고른다 (trFence.edgeOf).
+--  6) 담장 바로 뒤 칸이 막힌 자리에서는 예전 넘기 동작(ClimbWall)으로 넘기지 않는다. 그 칸 안에 내려놓아 끼였다
+--     (12-31 로그 zid 2899: 12547,4368 에서 두 번 끼이고 12초 뒤 그 자리에서 죽음). 거기서는 바닐라대로 두드린다.
+local trFence = { log = {}, active = {}, goal = {} }
 
 local function trFenceLog(zombie, k, what)
     local now = getTimestampMs()
@@ -697,17 +706,48 @@ local function trFenceLog(zombie, k, what)
     print("[Tracer] highfence " .. what .. " zid=" .. tostring(zombie:getOnlineID()))
 end
 
--- 담장 기준으로 좀비와 표적이 어느 편인지. "opposite" / "same" / "unknown"(담장 방향을 못 읽음)
-local function trFenceSide(zombie, target, object, properties)
-    if not target then return "same" end
-    if math.floor(target:getZ()) ~= math.floor(zombie:getZ()) then return "same" end
-    local sq = object:getSquare()
-    if not sq then return "unknown" end
+-- 담장이 그 칸의 어느 변에 있는지. "N" / "W" / nil(못 읽음)
+function trFence.edgeOf(zombie, object, properties)
     local n = properties:has(IsoFlagType.TallHoppableN) or properties:has(IsoFlagType.WallN)
         or properties:has(IsoFlagType.WallNTrans) or properties:has(IsoFlagType.collideN)
     local w = properties:has(IsoFlagType.TallHoppableW) or properties:has(IsoFlagType.WallW)
         or properties:has(IsoFlagType.WallWTrans) or properties:has(IsoFlagType.collideW)
-    if n == w then return "unknown" end
+    if n and w then
+        -- 모서리 조각: 좀비가 그 칸의 북쪽에 있으면 북쪽 변, 서쪽에 있으면 서쪽 변, 칸 안이면 보는 쪽
+        local sq = object:getSquare()
+        if not sq then return nil end
+        local north, west = zombie:getY() < sq:getY(), zombie:getX() < sq:getX()
+        if north and west then return nil end
+        if north then return "N" end
+        if west then return "W" end
+        local f = zombie:getForwardDirection()
+        if math.abs(f:getY()) >= math.abs(f:getX()) then return "N" end
+        return "W"
+    end
+    if n then return "N" end
+    if w then return "W" end
+    return nil
+end
+
+-- 표적 없이 소리 쪽으로 가던 중이면 그 자리. 넘거나 밀고 지나간 뒤 다시 그리로 보낸다 (trLeapUpdate). 아니면 nil
+function trFence.soundGoal(zombie)
+    local pfb = zombie:getPathFindBehavior2()
+    if pfb and pfb:isGoalSound() then
+        return { x = math.floor(pfb:getTargetX()), y = math.floor(pfb:getTargetY()), z = math.floor(pfb:getTargetZ()) }
+    end
+    return nil
+end
+
+-- 담장 기준으로 좀비와 표적이 어느 편인지. "opposite" / "same" / "unknown"(담장 방향을 못 읽음)
+-- 표적이 없으면: 두드리는 중일 때만 넘을 담장으로 본다 (소리에 끌려가다 막힌 것)
+local function trFenceSide(zombie, target, object, properties, thumping)
+    if not target then return thumping and "opposite" or "same" end
+    if math.floor(target:getZ()) ~= math.floor(zombie:getZ()) then return "same" end
+    local sq = object:getSquare()
+    if not sq then return "unknown" end
+    local edge = trFence.edgeOf(zombie, object, properties)
+    if not edge then return "unknown" end
+    local n = edge == "N"
     local zs, ts
     if n then
         zs, ts = zombie:getY() >= sq:getY(), target:getY() >= sq:getY()
@@ -727,22 +767,27 @@ local trClimbTryFwd = nil
 -- 담장 방향(북/서 변)을 읽어 담장 선·넘는 방향·좀비까지 거리를 구하고, 넘어간 쪽 2칸이 비어 있어야 한다
 -- (경로가 담장 너머 약 1.6타일까지 가고 그동안 충돌을 끈다). 못 쓰면 false -> 예전 ClimbWall 애님으로.
 local function trFenceVault(zombie, target, object, properties, via)
-    if not trPassStartFwd or not target then return false end
+    if not trPassStartFwd then return false end
     local sq = object:getSquare()
     if not sq then return false end
-    local n = properties:has(IsoFlagType.TallHoppableN) or properties:has(IsoFlagType.WallN)
-        or properties:has(IsoFlagType.WallNTrans) or properties:has(IsoFlagType.collideN)
-    local w = properties:has(IsoFlagType.TallHoppableW) or properties:has(IsoFlagType.WallW)
-        or properties:has(IsoFlagType.WallWTrans) or properties:has(IsoFlagType.collideW)
-    if n == w then return false, "fence direction unknown" end
+    local edge = trFence.edgeOf(zombie, object, properties)
+    if not edge then return false, "fence direction unknown" end
+    local n = edge == "N"
     local line, pos, tpos, base, lat, dx, dy
     if n then
-        line, pos, tpos, base, lat = sq:getY(), zombie:getY(), target:getY(), sq:getX(), zombie:getX()
+        line, pos, base, lat = sq:getY(), zombie:getY(), sq:getX(), zombie:getX()
+        tpos = target and target:getY()
     else
-        line, pos, tpos, base, lat = sq:getX(), zombie:getX(), target:getX(), sq:getY(), zombie:getY()
+        line, pos, base, lat = sq:getX(), zombie:getX(), sq:getY(), zombie:getY()
+        tpos = target and target:getX()
     end
+    -- 넘는 방향: 표적이 있으면 표적 쪽, 없으면 좀비가 선 쪽의 반대쪽
     local s = 1
-    if tpos < line then s = -1 end
+    if tpos then
+        if tpos < line then s = -1 end
+    elseif pos >= line then
+        s = -1
+    end
     if n then dx, dy = 0, s else dx, dy = s, 0 end
     local dist = (line - pos) * s
     if dist < -0.05 then return false, "already past fence line" end
@@ -767,8 +812,12 @@ local function trFenceVault(zombie, target, object, properties, via)
     end
     local nearX, nearY
     if n then nearX, nearY = lat, line else nearX, nearY = line, lat end
-    trPassStartFwd(zombie, "WallVault", { nearX = nearX, nearY = nearY, dx = dx, dy = dy, dist = dist })
+    -- 표적 없이 소리 쪽으로 가던 중이면 넘은 뒤 그 자리로 다시 간다 (trLeapUpdate)
+    local goal = nil
+    if not target then goal = trFence.soundGoal(zombie) end
+    trPassStartFwd(zombie, "WallVault", { nearX = nearX, nearY = nearY, dx = dx, dy = dy, dist = dist, goal = goal })
     print("[Tracer] highfence vault start zid=" .. tostring(zombie:getOnlineID()) .. " via=" .. via
+        .. " target=" .. tostring(target ~= nil) .. " goal=" .. (goal and (tostring(goal.x) .. "," .. tostring(goal.y)) or "none")
         .. " fence=" .. tostring(sq:getX()) .. "," .. tostring(sq:getY()) .. " edge=" .. (n and "N" or "W")
         .. " dir=(" .. tostring(dx) .. "," .. tostring(dy) .. ") dist=" .. string.format("%.2f", dist))
     return true
@@ -778,7 +827,9 @@ end
 local function trFenceHandle(zombie, object, properties, thumping)
     local k = zkey(zombie)
     local target = zombie:getTarget()
-    local side = trFenceSide(zombie, target, object, properties)
+    -- 표적이 없으면 이 클라가 맡은 좀비가 두드리는 중일 때만 다룬다
+    if not target and (not thumping or (isClient() and zombie:isRemoteZombie())) then return end
+    local side = trFenceSide(zombie, target, object, properties, thumping)
     if side == "same" then
         if thumping then
             -- 같은 편인데 담장을 두드리고 있다: 풀고 표적에게 가는 경로를 다시 잡는다
@@ -805,10 +856,15 @@ local function trFenceHandle(zombie, object, properties, thumping)
     end
     if (thumping or zombie:isCollidedThisFrame())
         and zombie:isFacingObject(object, 0.5) then
-        if thumping then zombie:setThumpTarget(nil) end
         -- 12-10: 새 넘기 동작(경로 방식)을 먼저 시도하고, 못 쓰는 자리면 예전 ClimbWall 애님으로
         local started, why = trFenceVault(zombie, target, object, properties, thumping and "thump" or "collide")
         if started then return end
+        if why and string.sub(why, 1, 24) == "no room behind fence k=1" then
+            -- 담장 바로 뒤 칸이 막혔다: 예전 넘기 동작은 그 칸 안에 내려놓아 끼인다. 두드리던 것은 그대로 둔다 (바닐라 두드리기)
+            trFenceLog(zombie, k, "not vaulted (landing square blocked), left to vanilla thump")
+            return
+        end
+        if thumping then zombie:setThumpTarget(nil) end
         if why then trFenceLog(zombie, k, "vault fallback to climbwall: " .. why) end
         zombie:setVariable("hitreaction", "TRClimbWallReactionStart")
         trFence.active[k] = getTimestampMs()
@@ -868,7 +924,6 @@ local function updateTracerWallClimb(zombie)
     -- -> 충돌 프레임에 발동 (원본 ClimbWallFunction 이식). 이 지점은
     -- Started=false 확정 구간이므로 재트리거가 항상 열려 있다.
     if zombie:isOnFloor() or zombie:isStaggerBack() then return end
-    if not zombie:getTarget() then return end
     local baseSq = zombie:getCurrentSquare()
     if not baseSq then return end
 
@@ -881,6 +936,8 @@ local function updateTracerWallClimb(zombie)
             return
         end
     end
+    -- 아래 스캔은 직진을 강제하므로 표적이 있을 때만 한다
+    if not zombie:getTarget() then return end
 
     local fdx, fdy, countX, countY
     if zombie:getForwardDirection():getX() >= 0 then
@@ -1682,11 +1739,20 @@ local function trLeapUpdate(zombie)
     if endedAt then
         if getTimestampMs() - endedAt > 600 then
             trLeap.after[k] = nil
+            trFence.goal[k] = nil
         elseif tostring(zombie:getCurrentActionContextStateName()) == "idle" then
             local target = zombie:getTarget()
+            local goal = trFence.goal[k]
             if target and instanceof(target, "IsoGameCharacter") then
                 zombie:pathToCharacter(target)
                 trLeap.after[k] = nil
+                trFence.goal[k] = nil
+            elseif goal then
+                zombie:pathToSound(goal.x, goal.y, goal.z)
+                trLeap.after[k] = nil
+                trFence.goal[k] = nil
+                print("[Tracer] pass done, back to sound zid=" .. tostring(zombie:getOnlineID())
+                    .. " goal=" .. tostring(goal.x) .. "," .. tostring(goal.y))
             end
         end
         return false
@@ -2247,6 +2313,7 @@ local function trPassEnd(zombie, st, why)
     if why == "done" then
         zombie:reportEvent("ActiveAnimFinishing")
         trLeap.after[k] = getTimestampMs()     -- 끝난 뒤 멈춰 서면 추격을 다시 거는 처리는 trLeapUpdate 와 공용
+        trFence.goal[k] = st.goal              -- 표적 없이 소리 쪽으로 가다 담장을 넘었다: 그 자리로 다시 간다
     end
     print("[Tracer] pass end (" .. why .. ") kind=" .. tostring(st.kind) .. " zid=" .. tostring(zombie:getOnlineID())
         .. " at=(" .. string.format("%.2f,%.2f", zombie:getX(), zombie:getY())
@@ -2318,7 +2385,8 @@ end
 local function trPassStart(zombie, kind, o)
     local P = trPassPaths[kind]
     local st = { zombie = zombie, kind = kind, P = P, t0 = getTimestampMs(), p0 = 0, shift = 0, takeoff = 0,
-        nearX = o.nearX, nearY = o.nearY, dx = o.dx, dy = o.dy, width = o.width or 0, door = o.door, hit = false }
+        nearX = o.nearX, nearY = o.nearY, dx = o.dx, dy = o.dy, width = o.width or 0, door = o.door, hit = false,
+        goal = o.goal }
     local A = P.a
     local n = #A
     -- 도움닫기 끝(a 가 0 을 지나는 지점)
@@ -2373,7 +2441,8 @@ local function trPassStart(zombie, kind, o)
     print("[Tracer] pass start kind=" .. kind .. " zid=" .. tostring(zombie:getOnlineID())
         .. " dir=(" .. tostring(o.dx) .. "," .. tostring(o.dy) .. ") dist=" .. string.format("%.2f", o.dist)
         .. " p0=" .. string.format("%.2f", st.p0) .. " cut=" .. string.format("%.2f", st.cutPct)
-        .. " width=" .. tostring(st.width) .. " maxS=" .. tostring(o.maxS) .. " surface=" .. tostring(o.top))
+        .. " width=" .. tostring(st.width) .. " maxS=" .. tostring(o.maxS) .. " surface=" .. tostring(o.top)
+        .. " target=" .. tostring(zombie:getTarget() ~= nil) .. " goal=" .. (o.goal and (tostring(o.goal.x) .. "," .. tostring(o.goal.y)) or "none"))
 end
 
 trPassStartFwd = trPassStart
@@ -2503,12 +2572,16 @@ local function trPassTry(zombie)
     trPass.scan[k] = now
 
     if isClient() and zombie:isRemoteZombie() then return false end
+    -- 12-31: 표적이 없어도 두드리는 중이면 한다 (소리에 끌려가다 문·가구에 막힌 것. 높은 담장과 같은 규칙).
+    -- 표적도 없고 두드리지도 않으면 안 한다: 배회하다 마주친 문을 다 열고 다니지 않게
     local target = zombie:getTarget()
-    if not target then return false end
+    if not target and zombie:getThumpTarget() == nil then return false end
     local sq = zombie:getCurrentSquare()
     if not sq then return false end
     local z = sq:getZ()
-    if math.floor(target:getZ()) ~= z then return false end
+    if target and math.floor(target:getZ()) ~= z then return false end
+    local goal = nil
+    if not target then goal = trFence.soundGoal(zombie) end
     if zombie:isOnFloor() then return false end
     if zombie:getVariableBoolean("TRWallUpActive") or zombie:getVariableBoolean("TRWallUpStarted")
         or zombie:getVariableBoolean("TRClimbWallStarted") then return false end
@@ -2534,14 +2607,17 @@ local function trPassTry(zombie)
     local line, pos, tpos, base, lat
     if dx ~= 0 then
         if dx > 0 then line = x + 1 else line = x end
-        pos, tpos, base, lat = zombie:getX(), target:getX(), y, zombie:getY()
+        pos, base, lat = zombie:getX(), y, zombie:getY()
+        tpos = target and target:getX()
     else
         if dy > 0 then line = y + 1 else line = y end
-        pos, tpos, base, lat = zombie:getY(), target:getY(), x, zombie:getX()
+        pos, base, lat = zombie:getY(), x, zombie:getX()
+        tpos = target and target:getY()
     end
     local s = dx + dy
     local dist = (line - pos) * s
-    local beyond = (tpos - line) * s
+    local beyond = 1000                                -- 표적이 없으면 보는 쪽으로 지나간다
+    if tpos then beyond = (tpos - line) * s end
     if dist < 0 or beyond <= 0 then return false end
 
     -- 1) 문
@@ -2578,7 +2654,7 @@ local function trPassTry(zombie)
         if lat < mid - 0.15 then lat = mid - 0.15 elseif lat > mid + 0.15 then lat = mid + 0.15 end
         local nearX, nearY
         if dx ~= 0 then nearX, nearY = line, lat else nearX, nearY = lat, line end
-        trPassStart(zombie, "DoorBarge", { nearX = nearX, nearY = nearY, dx = dx, dy = dy, dist = dist, maxS = maxS, door = door })
+        trPassStart(zombie, "DoorBarge", { nearX = nearX, nearY = nearY, dx = dx, dy = dy, dist = dist, maxS = maxS, door = door, goal = goal })
         return true
     end
 
@@ -2626,7 +2702,7 @@ local function trPassTry(zombie)
     if lat < base + 0.3 then lat = base + 0.3 elseif lat > base + 0.7 then lat = base + 0.7 end
     local nearX, nearY
     if dx ~= 0 then nearX, nearY = line, lat else nearX, nearY = lat, line end
-    trPassStart(zombie, "HoodSlide", { nearX = nearX, nearY = nearY, dx = dx, dy = dy, dist = dist, maxS = maxS, width = depth, top = top })
+    trPassStart(zombie, "HoodSlide", { nearX = nearX, nearY = nearY, dx = dx, dy = dy, dist = dist, maxS = maxS, width = depth, top = top, goal = goal })
     return true
 end
 
@@ -3288,7 +3364,7 @@ local SENSES = {
     slammer = { sight = 1, hearing = 2 },   -- 매의 눈 / 보통
     rumbler = { sight = 2, hearing = 1 },   -- 보통 / 귀신같이 들림
     cultist = { sight = 3, hearing = 1 },   -- 잘 안 보임 / 귀신같이 들림. 쥐 장판이 깔린 동안은 cultist.lua 가 따로 찾아낸다
-    scorpia = { sight = 1, hearing = 3 },   -- 매의 눈 / 잘 안 들림
+    scorpia = { sight = 1, hearing = 2 },   -- 매의 눈 / 보통
 }
 local VAR_SENSES = "KVSensesInit"
 
