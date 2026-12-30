@@ -329,12 +329,17 @@ local function tick(z, k)
             return
         end
     end
+    -- 몸을 바로 그 방향으로 돌린다. setForwardDirection 만 쓰면 그려지는 몸은 천천히 따라 돌아서, 표적이 움직인 뒤에는
+    -- 스파이크가 판정 자리(e.dx, e.dy 로 계산)와 다른 곳에 그려진다 (12-30 인게임: 7.7칸에서 약 2칸 어긋남).
+    -- 판정은 맞는 사람의 클라가 하므로 남의 소유 좀비도 이 화면에서 같은 방향으로 그린다
+    local dirOk = e.dx ~= nil and e.dy ~= nil and e.dx * e.dx + e.dy * e.dy > 0.01
     if not isOwner(z) then
         e.held = false   -- 남의 소유 좀비는 고정하지 못한다 (모션만 보인다)
+        if dirOk then z:setTargetAndCurrentDirection(e.dx, e.dy) end
         return
     end
     if HOLD[st] and SLAM.holdAI(z) then e.held = true end
-    z:setForwardDirection(e.dx, e.dy)
+    if dirOk then z:setTargetAndCurrentDirection(e.dx, e.dy) end
 end
 
 -- 어그로가 끌려 가는 곳. 표적이 있으면 표적, 없으면 소리가 난 자리. 반환: x, y, z, 이유

@@ -13,6 +13,8 @@ local C    = KnoxScorpia
 local RUMB = KnoxRumbler   -- staggerPlayer 는 KnoxVariants/rumbler.lua 가 채운다
 local LOG  = "[KnoxVariants][Scorpia] "
 
+local AIM_WAIT_MS = 300   -- 맞는 때가 됐는데 소유 클라가 정한 자리가 아직 안 왔으면 이만큼 더 기다린다 (자리 고정에서 타격까지가 짧다)
+
 local M = {}
 
 -- (x0, y0) 에서 (x1, y1) 까지의 거리와 방향
@@ -78,10 +80,11 @@ function M.step(z, e, el, owner)
         if el >= C.MID_AIM_MS then aim(z, e) end
     end
     if el >= C.MID_HIT_MS and not e.struck then
-        e.struck = true
         if e.aimed then
+            e.struck = true
             strike(z, e)
-        else
+        elseif el >= C.MID_HIT_MS + AIM_WAIT_MS then
+            e.struck = true
             print(LOG .. string.lower(e.clip) .. " no aim from owner zid=" .. tostring(z:getOnlineID()))
         end
     end
