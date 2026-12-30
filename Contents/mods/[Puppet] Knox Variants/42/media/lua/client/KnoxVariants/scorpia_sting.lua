@@ -4,6 +4,7 @@
 --   M.step(z, e, now, owner) : 이번 업데이트에 틀 클립. 반환: 클립, 재생 위치(0~1), 거리 섞기 값. 끝났으면 nil, 이유
 --   M.ended(z, e, why, owner): 끝나거나 끊겼다. 소리를 끄고 끌려오던 내 플레이어를 놓는다
 --   M.absorbs(e)             : 지금 맞아도 비틀거리지 않는 단계인지 (거두기·마무리·반동 버티기)
+--   M.targetOf, M.canBeHit   : 표적 고르기와 맞을 수 있는 사람인지. 중거리 공격(scorpia_mid.lua)도 쓴다
 --
 -- 기록 e 에 붙는 값: phase = "warn" | "pierce" | "pull" | "retrieve"(거두기) | "slash"(마무리) | "recoil"(반동 버티기),
 --   t0 = 워닝 시작, t1 = 피어스 시작, tr = 마지막 단계 시작, dx·dy = 쏜 방향, d = 겨눈 거리(맞은 뒤에는 지금 단계를 시작할 때 떨어진 거리),
@@ -346,6 +347,7 @@ ISTimedActionQueue.addAfter = function(previousAction, action)
 end
 
 -- ── 맞았는지 ────────────────────────────────────────────────────────────────
+--- 스파이크에 맞을 수 있는 사람인지. 반환: true 또는 false, 이유
 local function canBeHit(p, z)
     if p:isDead() then return false, "dead" end
     if p:getVehicle() then return false, "in vehicle" end
@@ -355,8 +357,12 @@ local function canBeHit(p, z)
     local st = stateOf(p)
     if p:isOnFloor() or (p:isBumped() and p:isBumpFall()) or st == "knockeddown" or st == "getup" then return false, "down" end
     if string.find(st, "climb", 1, true) then return false, "climbing" end
+    -- 벽 앞에서 막힌 스파이크가 벽 바로 뒤에 붙어 선 사람까지 맞히지 않게 한다
+    local d, dx, dy = dist2(z:getX(), z:getY(), p:getX(), p:getY())
+    if d > 0.01 and C.spikeReach(z:getX(), z:getY(), z:getZ(), dx / d, dy / d, d) < d then return false, "wall" end
     return true, nil
 end
+M.canBeHit = canBeHit
 
 -- 스콜피아 기록에 찔린 사람을 적는다
 local function hook(e, p, cap, d, dx, dy, dragAt, fin)
@@ -400,13 +406,13 @@ local function strike(z, e)
 end
 
 -- ── 진행 ────────────────────────────────────────────────────────────────────
---- 소유 클라: 지금 쓸 수 있는 표적과 거리. 없으면 nil, 이유(로그에 남길 만한 것만)
-function M.targetOf(z)
+--- 소유 클라: min ~ max 칸에 있고 지금 쓸 수 있는 표적과 거리. 없으면 nil, 이유(로그에 남길 만한 것만)
+function M.targetOf(z, min, max)
     local t = z:getTarget()
     if not t or not instanceof(t, "IsoPlayer") or t:isDead() or t:getVehicle() then return nil end
     if math.floor(t:getZ()) ~= math.floor(z:getZ()) then return nil end
     local d, dx, dy = dist2(z:getX(), z:getY(), t:getX(), t:getY())
-    if d < C.STING_MIN or d > C.STING_MAX then return nil end
+    if d < min or d > max then return nil end
     if C.isCaught(t) or t:isOnFloor() then return nil, "target down or caught" end
     dx, dy = dx / d, dy / d
     if C.spikeReach(z:getX(), z:getY(), z:getZ(), dx, dy, d) < d then return nil, "wall in the way" end

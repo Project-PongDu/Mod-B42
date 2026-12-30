@@ -24,7 +24,8 @@ uniform float FinalScale = 1.0;
 // The spike is one long tube of vertebrae plus a twin blade. No bone chain exists for it, so the curve is rebuilt here from two bones:
 //   Bip01_BackPack = where the blade root goes, Bip01_Prop1 height = how strongly the clip steers it (y <= 2: idle sway, y >= 9.8: full control),
 //   Bip01_Prop1 sideways = how taut the line is while steered (|x| <= 1: hanging curve, |x| >= 8: straight from a hook above the back to the blade),
-//   Bip01_Prop1 height above 10 = how far that hook is yanked backwards (18: all the way, then the line folds over the head to the blade).
+//   Bip01_Prop1 height above 10 = how far that hook is yanked backwards (18: all the way, then the line folds over the head to the blade),
+//   Bip01_Prop1 depth = how far the steered line is wound around the body (|z| <= 1: not at all, |z| >= 8: one full turn from the back down to the right ankle).
 // Mesh rules (exporter must follow): SkinWeights block order Spine1, BackPack, Pelvis, Prop1 and every spike vertex uses all four, so
 // boneIndices.xyzw are always those bones no matter how a body mod orders the skeleton. BackPack share = 1 - distance from blade / bind length.
 // Spare vertebrae sit at the root in the bind pose and only come out when the line is long: their distance goes past the bind length by
@@ -64,6 +65,19 @@ const vec3 KS_FOLD_S[6] = vec3[6](
 	vec3(-0.11800, 1.06500, -0.09000),
 	vec3(-0.05000, 1.09500, -0.09000));
 const float KS_FOLD_PELVIS[6] = float[6](0.0, 0.0, 0.12, 0.4, 0.75, 1.0);
+// winding path around the body, top to bottom. KS_COIL_FOLLOW: 0 = moves with Spine1, 1 = with Pelvis, 2 = stays with the ground
+const vec3 KS_COIL[9] = vec3[9](
+	vec3(-0.16400, 0.83800, -0.24400),
+	vec3(-0.19800, 0.94700, -0.11600),
+	vec3(-0.15900, 0.88200, 0.10700),
+	vec3(0.07200, 0.76700, 0.19500),
+	vec3(0.17600, 0.55100, -0.00900),
+	vec3(0.07000, 0.44400, -0.17000),
+	vec3(-0.11100, 0.35900, -0.16500),
+	vec3(-0.20800, 0.26200, -0.03500),
+	vec3(-0.19800, 0.08200, 0.11200));
+const float KS_COIL_FOLLOW[9] = float[9](0.0, 0.0, 0.0, 0.4, 1.0, 1.0, 1.5, 2.0, 2.0);
+const float KS_COIL_LEN = 1.7;
 const vec3 KS_BIND_C[33] = vec3[33](
 	vec3(-0.28304, 1.05008, 0.27134),
 	vec3(-0.29504, 1.06817, 0.24362),
@@ -136,6 +150,15 @@ const vec3 KS_BIND_T[33] = vec3[33](
 vec3 ksSeg0[7]; vec3 ksSeg1[7]; vec3 ksSeg2[7]; vec3 ksSeg3[7];
 vec3 ksEval(int s, float u) { return ksSeg0[s] + u * (ksSeg1[s] + u * (ksSeg2[s] + u * ksSeg3[s])); }
 vec3 ksEvalD(int s, float u) { return ksSeg1[s] + u * (2.0 * ksSeg2[s] + u * 3.0 * ksSeg3[s]); }
+vec3 ksCoilPt[9];
+vec3 ksCoil(float x)
+{
+	x = clamp(x * 8.0, 0.0, 7.9999);
+	int i = int(x);
+	float f = x - float(i);
+	vec3 a = ksCoilPt[max(i - 1, 0)], b = ksCoilPt[i], c = ksCoilPt[i + 1], d = ksCoilPt[min(i + 2, 8)];
+	return b + 0.5 * f * (c - a + f * (2.0 * a - 5.0 * b + 4.0 * c - d + f * (3.0 * (b - c) + d - a)));
+}
 float ksAngle(vec3 axis, vec3 a, vec3 b) { return atan(dot(cross(a, b), axis), dot(a, b)); }
 vec3 ksFloor(vec3 p, float r, mat4 m, mat4 inv) { vec4 q = m * vec4(p, 1.0); if (q.y >= r) return p; q.y = r; return (inv * q).xyz; }
 vec3 ksUp(vec3 y) { return normalize(cross(y, vec3(1.0, 0.0, 0.0))); }
@@ -153,6 +176,7 @@ vec3 ksSpike(vec3 vtx, vec3 nrm, vec4 bw, vec4 bi, out vec3 outN)
 	float steer = clamp((MatrixPalette[int(bi.w)][3].y - 2.0) / 7.8, 0.0, 1.0);
 	float taut = clamp((abs(MatrixPalette[int(bi.w)][3].x) - 1.0) / 7.0, 0.0, 1.0);
 	float yank = clamp((MatrixPalette[int(bi.w)][3].y - 10.0) / 8.0, 0.0, 1.0);
+	float coil = clamp((abs(MatrixPalette[int(bi.w)][3].z) - 1.0) / 7.0, 0.0, 1.0);
 	vec3 v = vec3(vtx.xy, -vtx.z);
 	vec3 n = normalize(vec3(nrm.xy, -nrm.z));
 	bool thorn = dot(nrm, nrm) > 20.25;
@@ -201,6 +225,22 @@ vec3 ksSpike(vec3 vtx, vec3 nrm, vec4 bw, vec4 bi, out vec3 outN)
 	vec3 ky = mat3(inv) * vec3(-0.09, 0.37, -0.56);
 	vec3 kyUp = mat3(inv) * vec3(0.0, 1.0, 0.0);
 	vec3 kyTop = KS_ROOT + ky + kyUp * 0.075 + mat3(inv) * vec3(0.0, 0.0, 0.12);
+	// wound line: follows the path as far as it is wound, then leaves it smoothly for the blade
+	float coilTo = max(0.0, (coil - 0.1) / 0.9), coilIn = coilTo * KS_COIL_LEN, coilOut = 1.0;
+	vec3 coilA = vec3(0.0), coilB = vec3(0.0), coilC = vec3(0.0);
+	if (coil > 0.0)
+	{
+		for (int i = 0; i < 9; i++)
+		{
+			vec4 q = vec4(KS_COIL[i], 1.0);
+			vec3 a = (pelv * q).xyz;
+			ksCoilPt[i] = KS_COIL_FOLLOW[i] <= 1.0 ? mix(q.xyz, a, KS_COIL_FOLLOW[i]) : mix(a, (inv * q).xyz, KS_COIL_FOLLOW[i] - 1.0);
+		}
+		coilA = ksCoil(coilTo);
+		coilOut = max(0.001, distance(coilA, tip));
+		coilB = coilA + normalize(ksCoil(min(1.0, coilTo + 0.03)) - ksCoil(max(0.0, coilTo - 0.03))) * min(0.5, coilOut * 0.30);
+		coilC = tip - tipDir * min(0.9, coilOut * 0.38);
+	}
 	vec3 foldUp = vec3(0.0, 0.0, -1.0);
 	float foldRoll = 0.0;
 	if (fold > 0.0) foldUp = normalize(mix(vec3(0.0, 0.0, -1.0), vec3(-0.85749, 0.51450, 0.00000), back));
@@ -226,6 +266,13 @@ vec3 ksSpike(vec3 vtx, vec3 nrm, vec4 bw, vec4 bi, out vec3 outN)
 				q = mix(q, l, yank);
 			}
 			p = mix(p, q, steer);
+			if (coil > 0.0 && i < 5)
+			{
+				float a = float(i) / 5.0 * (coilIn + coilOut);
+				float r = (a - coilIn) / coilOut, w = 1.0 - r;
+				vec3 l = a <= coilIn ? ksCoil(a / KS_COIL_LEN) : coilA * (w * w * w) + coilB * (3.0 * w * w * r) + coilC * (3.0 * w * r * r) + tip * (r * r * r);
+				p = mix(p, l, smoothstep(0.0, 0.1, coil) * steer);
+			}
 		}
 		if (fold > 0.0)
 		{

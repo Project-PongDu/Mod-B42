@@ -1,7 +1,7 @@
 -- 스콜피아 클라 로직 (B42). 규칙·클립·신호 설명은 shared/KnoxScorpia.lua 머리 주석.
 --
 --   M.update(z)      : variants.lua applyVariant 가 스콜피아마다 매 좀비 업데이트에 부른다 (모든 클라)
---                      스팅의 단계 진행과 찔린 플레이어는 scorpia_sting.lua 가 맡고, 재생·고정·끊김은 여기서 다른 동작과 같이 다룬다
+--                      스팅의 단계 진행과 찔린 플레이어는 scorpia_sting.lua, 중거리 공격의 자리 고정과 판정은 scorpia_mid.lua 가 맡고, 재생·고정·끊김은 여기서 다른 동작과 같이 다룬다
 --   M.onShove(z, attacker, crit) : 밀쳤다. crit = 넘어짐 판정이었다 (variants.lua 가 판정을 끈 뒤 때린 사람의 클라에서 부른다)
 --   M.clearVars(z)   : 다른 종류로 (재)초기화될 때 남은 변수를 지운다
 --
@@ -17,6 +17,7 @@ require "KnoxScorpia"
 require "KnoxSlammer"
 require "KnoxRumbler"
 local sting = require("KnoxVariants/scorpia_sting")
+local mid   = require("KnoxVariants/scorpia_mid")
 local C    = KnoxScorpia
 local SLAM = KnoxSlammer
 local RUMB = KnoxRumbler   -- staggerPlayer 는 KnoxVariants/rumbler.lua 가 채운다
@@ -24,7 +25,7 @@ local LOG  = "[KnoxVariants][Scorpia] "
 
 local M = {}
 
--- 동작 시작 뒤 at ms 에 한 번 나는 소리. ahead = 그 동작을 시작한 자리에서 앞으로 이만큼 떨어진 곳에서 난다 (칸. 없으면 스콜피아 몸에서 난다)
+-- 동작 시작 뒤 at ms 에 한 번 나는 소리. ahead = 그 동작을 시작한 자리에서 앞으로 이만큼 떨어진 곳에서 난다 (칸. "aim" 이면 겨눈 자리. 없으면 스콜피아 몸에서 난다)
 -- 동작은 클라마다 따로 재생하므로 소리도 따로 낸다. playSound 는 다른 클라에 다시 방송하므로 playSoundImpl 만 쓴다
 local STRIDE_CUES = {
     { at = 270, name = "StridePlant", ahead = 8.3 },   -- 스파이크가 땅에 박히는 때 0.305초
@@ -33,6 +34,9 @@ local STRIDE_CUES = {
 local CUES = {
     StrideL = STRIDE_CUES, StrideR = STRIDE_CUES,
     BraceCounter = { { at = 420, name = "Counter" } },   -- 음원은 0.12초에 가장 크다. 뼈날을 다 뻗는 때 C.COUNTER_HIT_MS
+    -- 스팅 음원을 같이 쓴다: StingRecoil 은 0.19초에 촥 감기고, StingThrow 는 0.15초에 터진다
+    Lash = { { at = 120, name = "StingRecoil" }, { at = 980, name = "StingThrow" } },
+    Slam = { { at = 980, name = "StingThrow" }, { at = 1320, name = "StridePlant", ahead = "aim" }, { at = 2290, name = "StingRecoil" } },
 }
 
 local _seq   = {}   -- [키] = { z, clip, t0, dx, dy, held, goal }  재생 중인 동작 (스팅은 단계마다 clip 이 바뀐다)
@@ -40,9 +44,11 @@ local _ready = {}   -- [키] = 스트라이드를 다시 쓸 수 있는 시각
 local _next  = {}   -- [키] = 다음 스트라이드 판단 시각
 local _stingReady = {}   -- [키] = 스팅을 다시 쓸 수 있는 시각
 local _stingNext  = {}   -- [키] = 다음 스팅 판단 시각
+local _midReady = {}     -- [키] = 중거리 공격을 다시 쓸 수 있는 시각
+local _midNext  = {}     -- [키] = 다음 중거리 공격 판단 시각
 local _foot  = {}   -- [키] = 다음에 딛고 시작할 발 ("L" / "R")
 local _fall  = {}   -- [키] = "car" | "crawler"  넘어지게 두기로 한 이유. 다시 일어서거나 기기 시작하면 지운다
-local _skip  = { sting = {}, stride = {} }   -- [동작][키] = 마지막으로 남긴 "안 씀" 이유 (로그 반복 방지)
+local _skip  = { sting = {}, mid = {}, stride = {} }   -- [동작][키] = 마지막으로 남긴 "안 씀" 이유 (로그 반복 방지)
 
 local function zkey(z)
     if isClient() or isServer() then return z:getOnlineID() end
@@ -92,7 +98,8 @@ local function cues(z, e, el)
         local q = list[n]
         local h
         if q.ahead then
-            h = getWorld():getFreeEmitter(e.x + e.dx * q.ahead, e.y + e.dy * q.ahead, z:getZ()):playSoundImpl("KnoxScorpia_" .. q.name, false, nil)
+            local far = q.ahead == "aim" and e.d or q.ahead
+            h = getWorld():getFreeEmitter(e.x + e.dx * far, e.y + e.dy * far, z:getZ()):playSoundImpl("KnoxScorpia_" .. q.name, false, nil)
         else
             h = z:getEmitter():playSoundImpl("KnoxScorpia_" .. q.name, nil)
             e.snd = h
@@ -110,6 +117,7 @@ local function finish(k, e, why)
     z:setVariable(C.VAR_ANIM, "")
     if why ~= "done" and e.snd and e.snd ~= 0 and CUES[e.clip] then z:getEmitter():stopSoundLocal(e.snd) end
     if C.isStride(e.clip) then _ready[k] = KnoxClock.now() + C.STRIDE_COOLDOWN_MS end
+    if C.isMid(e.clip) then _midReady[k] = KnoxClock.now() + C.MID_COOLDOWN_MS end
     if C.isSting(e.clip) then
         _stingReady[k] = KnoxClock.now() + C.STING_COOLDOWN_MS
         sting.ended(z, e, why, isOwner(z))
@@ -147,7 +155,7 @@ end
 -- 맞아도 비틀거리지 않는 동작 중인지 (버티기, 반격, 스팅의 거두기·마무리·반동 버티기)
 local function bracing(k)
     local e = _seq[k]
-    if e == nil or C.isStride(e.clip) then return false end
+    if e == nil or C.isStride(e.clip) or C.isMid(e.clip) then return false end
     return not C.isSting(e.clip) or sting.absorbs(e)
 end
 
@@ -306,6 +314,7 @@ local function tick(z, k)
             e.stabbed = true
             stab(z, e)
         end
+        if C.isMid(e.clip) then z:setVariable(C.VAR_REACH, mid.step(z, e, el, isOwner(z))) end
         t = el / len
     end
     -- 애니 변수는 다른 코드나 좀비 재로드로 지워질 수 있어 계속 세운다
@@ -352,7 +361,7 @@ local function thinkSting(z, k)
     if now < (_stingNext[k] or 0) or now < (_stingReady[k] or 0) then return false end
     _stingNext[k] = now + C.STING_CHECK_MS
     if not CHASE[stateOf(z)] then return false end
-    local t, d, dx, dy = sting.targetOf(z)
+    local t, d, dx, dy = sting.targetOf(z, C.STING_MIN, C.STING_MAX)
     if not t then
         if d then skip(z, k, "sting", d) end
         return false
@@ -360,6 +369,30 @@ local function thinkSting(z, k)
     _skip.sting[k] = nil
     sting.begin(play(z, k, "StingWarn", dx, dy, string.format("target %.1f tiles away", d)))
     if isClient() then C.sendSting(getPlayer(), "StingWarn", { zid = z:getOnlineID() }) end
+    return true
+end
+
+-- 중거리 공격을 쓸지 (소유 클라). 반환: true 면 시작했다
+local function thinkMid(z, k)
+    if _seq[k] or not isOwner(z) then return false end
+    local now = KnoxClock.now()
+    if now < (_midNext[k] or 0) or now < (_midReady[k] or 0) then return false end
+    _midNext[k] = now + C.MID_CHECK_MS
+    if not CHASE[stateOf(z)] then return false end
+    local t, d, dx, dy = sting.targetOf(z, C.MID_MIN, C.MID_MAX)
+    local why = d
+    if t then
+        local ok, no = sting.canBeHit(t, z)
+        if not ok then t, why = nil, no end
+    end
+    if not t then
+        if why then skip(z, k, "mid", why) end
+        return false
+    end
+    _skip.mid[k] = nil
+    local e = play(z, k, C.MID_CLIPS[ZombRand(#C.MID_CLIPS) + 1], dx, dy, string.format("target %.2f tiles away", d))
+    e.d = d
+    tell(z, e.clip, dx, dy)
     return true
 end
 
@@ -408,7 +441,7 @@ function M.update(z)
     if guardFall(z, k, stateOf(z)) then return end
     climbSafe(z)
     tick(z, k)
-    if not thinkSting(z, k) then thinkStride(z, k) end
+    if not thinkSting(z, k) and not thinkMid(z, k) then thinkStride(z, k) end
 end
 
 function M.onShove(z, attacker, crit)
@@ -442,6 +475,7 @@ Events.OnZombieDead.Add(function(z)
     end
     _seq[k], _ready[k], _next[k], _foot[k], _fall[k], _skip.stride[k] = nil, nil, nil, nil, nil, nil
     _stingReady[k], _stingNext[k], _skip.sting[k] = nil, nil, nil
+    _midReady[k], _midNext[k], _skip.mid[k] = nil, nil, nil
     if z:getVariableBoolean(C.VAR_KIND) then z:setVariable(C.VAR_KIND, false) end
 end)
 
@@ -465,9 +499,18 @@ local function onPlay(args)
     local k = zkey(z)
     local cur = _seq[k]
     if cur and (cur.clip == clip or bracing(k)) then return end                 -- 이미 재생 중. 버티기는 다른 동작으로 끊지 않는다
-    if C.isStride(clip) and isOwner(z) then return end                          -- 내가 시작한 스트라이드의 방송이 늦게 왔다
+    if (C.isStride(clip) or C.isMid(clip)) and isOwner(z) then return end       -- 내가 시작한 동작의 방송이 늦게 왔다
     if z:isOnFloor() or z:isCrawling() or _fall[k] then return end
-    play(z, k, clip, dx, dy, "server")
+    local e = play(z, k, clip, dx, dy, "server")
+    if C.isMid(clip) then e.d = C.MID_NEAR end   -- 칠 자리는 MidAim 이 알려 준다. 그 전의 자세는 거리와 상관없다
+end
+
+local function onMidAim(args)
+    local zid = tonumber(args["zid"])
+    local z = zid and findZombie(zid)
+    if not z or z:isDead() or isOwner(z) then return end
+    local e = _seq[zkey(z)]
+    if e and e.clip == args["clip"] then mid.onAim(z, e, args) end
 end
 
 local STING = {}
@@ -508,7 +551,8 @@ end
 
 Events.OnServerCommand.Add(function(module, command, args)
     if module ~= C.NET or not args then return end
-    local fn = command == "Play" and onPlay or STING[command] and function(a) onSting(command, a) end
+    local fn = command == "Play" and onPlay or command == "MidAim" and onMidAim or command == "MidHit" and mid.onHit
+        or STING[command] and function(a) onSting(command, a) end
     if not fn then return end
     local ok, err = pcall(fn, args)
     if not ok then print(LOG .. "ERROR command " .. command .. ": " .. tostring(err)) end

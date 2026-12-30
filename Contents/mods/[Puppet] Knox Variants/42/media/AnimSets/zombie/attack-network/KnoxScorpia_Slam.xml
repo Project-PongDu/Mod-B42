@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 스콜피아 중거리 공격, 내려찍기 (3.18초): 스파이크를 등 뒤로 넘겼다가 앞 땅에 채찍처럼 내려찍는다. 0.72초에 칠 자리가 정해지고 1.33초에 닿는다.
+     SlamNear(0)와 SlamFar(1)를 KnoxScorpiaReach(FLOAT)만큼 섞는다. 섞는 칸은 삼각형이어야 해서 셋째 점이 하나 더 있고, KnoxScorpiaReachY 는 안 쓰므로 늘 0 이다.
+     client/KnoxVariants/scorpia.lua 가 KnoxScorpiaAnim(STRING)으로 고르고 KnoxScorpiaSlamT(0~1)로 재생 위치를 정한다. 제자리 동작이다.
+     상태 폴더: attack, attack-network, bumped, face-target, idle, lunge, lunge-network, pathfind, thump, turnalerted, walktoward, walktoward-network.
+     수정 시 같은 이름 파일을 전부 같이 바꿀 것. -->
+<animNode>
+	<m_Name>KnoxScorpia_Slam</m_Name>
+	<m_ConditionPriority>1000</m_ConditionPriority>
+	<m_AnimName>Zombie_KnoxScorpia_SlamNear</m_AnimName>
+	<m_Priority>10</m_Priority>
+	<m_useDeferredMovement>true</m_useDeferredMovement>
+	<m_DeferredBoneName>Translation_Data</m_DeferredBoneName>
+	<m_Looped>false</m_Looped>
+	<m_BlendTime>0.12</m_BlendTime>
+	<m_BlendOutTime>0.15</m_BlendOutTime>
+	<m_StopAnimOnExit>true</m_StopAnimOnExit>
+	<m_SyncTrackingEnabled>false</m_SyncTrackingEnabled>
+	<m_TrackTimeToVariable>KnoxScorpiaSlamT</m_TrackTimeToVariable>
+	<m_Scalar>KnoxScorpiaReach</m_Scalar>
+	<m_Scalar2>KnoxScorpiaReachY</m_Scalar2>
+	<m_2DBlends referenceID="1">
+		<m_AnimName>Zombie_KnoxScorpia_SlamNear</m_AnimName>
+		<m_XPos>0.00</m_XPos>
+		<m_YPos>0.00</m_YPos>
+		<m_SpeedScale>1.00</m_SpeedScale>
+	</m_2DBlends>
+	<m_2DBlends referenceID="2">
+		<m_AnimName>Zombie_KnoxScorpia_SlamFar</m_AnimName>
+		<m_XPos>1.00</m_XPos>
+		<m_YPos>0.00</m_YPos>
+		<m_SpeedScale>1.00</m_SpeedScale>
+	</m_2DBlends>
+	<m_2DBlends referenceID="3">
+		<m_AnimName>Zombie_KnoxScorpia_SlamFar</m_AnimName>
+		<m_XPos>1.00</m_XPos>
+		<m_YPos>1.00</m_YPos>
+		<m_SpeedScale>1.00</m_SpeedScale>
+	</m_2DBlends>
+	<m_2DBlendTri>
+		<node1>1</node1>
+		<node2>2</node2>
+		<node3>3</node3>
+	</m_2DBlendTri>
+	<m_Conditions>
+		<m_Name>KnoxScorpiaAnim</m_Name>
+		<m_Type>STRING</m_Type>
+		<m_StringValue>Slam</m_StringValue>
+	</m_Conditions>
+</animNode>

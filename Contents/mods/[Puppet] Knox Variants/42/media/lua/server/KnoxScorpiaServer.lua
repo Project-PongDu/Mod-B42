@@ -1,10 +1,10 @@
--- KnoxScorpiaServer: 스콜피아 동작 시작 알림을 다른 클라에 전하고 반격과 스팅 피해를 넣는다 (MP 서버, SP). 규칙·수치는 shared/KnoxScorpia.lua 머리 주석.
---   클라가 보내는 것 : Start { zid, clip, dx, dy }  스트라이드(소유 클라)·버티기(소유 클라 또는 밀친 사람)·반격(밀친 사람)을 시작했다
+-- KnoxScorpiaServer: 스콜피아 동작 시작 알림을 다른 클라에 전하고 반격·스팅·중거리 공격 피해를 넣는다 (MP 서버, SP). 규칙·수치는 shared/KnoxScorpia.lua 머리 주석.
+--   클라가 보내는 것 : Start { zid, clip, dx, dy }  스트라이드·중거리 공격(소유 클라)·버티기(소유 클라 또는 밀친 사람)·반격(밀친 사람)을 시작했다
 --                      Stab  { zid }                 반격에 맞았다 (맞은 본인)
---                      Sting*                        스팅 단계 알림 (내용은 shared/KnoxScorpia.lua 의 C.sendSting 주석)
+--                      Sting*, Mid*                  스팅과 중거리 공격 알림 (내용은 shared/KnoxScorpia.lua 의 C.sendSting 주석)
 --   클라에 보내는 것 : Play  { zid, clip, dx, dy }  모든 클라. 이미 재생 중인 클라는 무시한다
---                      StingWarn, StingPierce, StingDrag, StingFree, StingDrop  모든 클라
--- 판단은 클라가 한다. 서버는 그 좀비가 스콜피아인지, 보낸 사람이 가까이 있는지, 정말 반격 중이었는지만 확인한다.
+--                      StingWarn, StingPierce, StingDrag, StingFree, StingDrop, MidAim, MidHit  모든 클라
+-- 판단은 클라가 한다. 서버는 그 좀비가 스콜피아인지, 보낸 사람이 가까이 있는지, 정말 그 공격 중이었는지만 확인한다.
 require "KnoxClock"
 require "KnoxScorpia"
 require "KnoxBody"
@@ -17,10 +17,12 @@ local MAX_DIST  = 100    -- 보낸 사람과 좀비 사이 (칸). 좀비가 클�
 local REPEAT_MS = 700    -- 같은 좀비의 같은 동작 알림이 겹쳐 오면(소유 클라와 밀친 사람이 둘 다 보냄) 한 번만 전한다
 local STAB_MS   = 4000   -- 반격 시작부터 맞았다는 알림을 받아 주는 시간. 다 뻗는 0.56초 + 왕복 지연
 local STING_MS  = 8000   -- 피어스 시작부터 맞았다는 알림을 받아 주는 시간
-local STING_LAG = 4      -- 맞은 사람의 서버 좌표가 겨눈 자리에서 이만큼 벗어나도 받아 준다 (칸). 서버 좌표는 마지막 패킷 값이라 뒤처진다
+local MID_MS    = 4000   -- 중거리 공격이 칠 자리를 정한 때부터 맞았다는 알림을 받아 주는 시간
+local AIM_LAG   = 4      -- 맞은 사람의 서버 좌표가 겨눈 자리에서 이만큼 벗어나도 받아 준다 (칸). 서버 좌표는 마지막 패킷 값이라 뒤처진다
 local _sting = {}        -- [zid] = { t, x, y, who, pid, fin }  쏘고 있는 스팅 (MP)
 local _last = {}         -- [zid] = { clip, t }
 local _counter = {}      -- [zid] = { t, hit = { [플레이어 이름] = true } }  최근 반격 (MP). 찌른 직후 죽어도 피해가 들어가게 사망 때 지우지 않는다
+local _mid = {}          -- [zid] = { t, clip, x, y, hit = { [플레이어 이름] = true } }  칠 자리를 정한 중거리 공격 (MP). 사망 때 지우지 않는 까닭은 위와 같다
 
 local function findZombie(zid)
     local cell = getCell()
@@ -33,12 +35,17 @@ local function findZombie(zid)
     return nil
 end
 
-local function openCounter(zid, t)
+-- ms 보다 오래된 기록을 지운다
+local function purge(list, t, ms)
     local old = {}
-    for id, c in pairs(_counter) do
-        if t - c.t > STAB_MS then old[#old + 1] = id end
+    for id, c in pairs(list) do
+        if t - c.t > ms then old[#old + 1] = id end
     end
-    for _, id in ipairs(old) do _counter[id] = nil end
+    for _, id in ipairs(old) do list[id] = nil end
+end
+
+local function openCounter(zid, t)
+    purge(_counter, t, STAB_MS)
     _counter[zid] = { t = t, hit = {} }
 end
 
@@ -70,8 +77,11 @@ end
 
 -- ── 피해 ────────────────────────────────────────────────────────────────────
 -- 전체 체력은 ReduceGeneralHealth 로 깎는다 (한 부위 AddDamage 는 부위 가중치 때문에 적힌 값보다 적게 깎인다. KnoxSlammerServer.lua 참고)
--- what = 로그에 쓸 이름, health = 깎을 체력, deepPct = 깊은 상처 확률(%), parts = 상처가 날 수 있는 부위
-local function hurt(p, what, health, deepPct, parts)
+-- what = 로그에 쓸 이름
+-- r = { health = 깎을 체력, parts = 상처가 날 수 있는 부위, deep = 깊은 상처 확률(%), scratch = 긁힘 확률(%), armor = true 면 옷이 상처를 막을 수 있다 }
+--   깊은 상처도 긁힘도 아니면 찢어진 상처다. 옷이 막는 방법은 바닐라 좀비의 할퀴기와 같다(BodyDamage.AddRandomDamageFromZombie):
+--   그 부위 옷의 긁힘 방어도(%)만큼 상처가 막히고 옷이 찢어질 수 있다. 막혀도 체력은 깎인다
+local function hurt(p, what, r)
     local who = tostring(p:getUsername())
     if p:isGodMod() or p:isInvincible() then
         print(LOG .. what .. " hurt skipped (god) player=" .. who)
@@ -79,21 +89,37 @@ local function hurt(p, what, health, deepPct, parts)
     end
     local bd = p:getBodyDamage()
     local before = bd:getOverallBodyHealth()
-    local name = parts[ZombRand(#parts) + 1]
+    local name = r.parts[ZombRand(#r.parts) + 1]
     local part = bd:getBodyPart(BodyPartType[name])
-    local roll = ZombRand(100)
-    local deep = roll < deepPct
-    if deep then
-        part:generateDeepWound()
-    else
-        part:setCut(true, true)   -- 둘째 true = 좀비 감염 없음
+    local roll, deep = ZombRand(100), r.deep or 0
+    local kind = roll < deep and "deep" or roll < deep + (r.scratch or 0) and "scratch" or "cut"
+    local def = "-"
+    if r.armor then
+        local idx = BodyPartType.ToIndex(BodyPartType[name])
+        local blood = BloodBodyPartType.FromIndex(idx)
+        local defense, droll = p:getBodyPartClothingDefense(idx, false, false), ZombRand(100)
+        def = string.format("%d/%.0f", droll, defense)
+        if droll < defense then
+            kind = "blocked"
+            p:addHoleFromZombieAttacks(blood, true)
+        else
+            p:addHole(blood, true)
+        end
+        p:syncVisuals()
     end
-    bd:ReduceGeneralHealth(health)
+    if kind == "deep" then
+        part:generateDeepWound()
+    elseif kind == "scratch" then
+        part:setScratched(true, true)   -- 둘째 true = 좀비 감염 없음
+    elseif kind == "cut" then
+        part:setCut(true, true)
+    end
+    bd:ReduceGeneralHealth(r.health)
     for i = 0, BodyPartType.ToIndex(BodyPartType.MAX) - 1 do
         KnoxBody.syncPart(bd:getBodyPart(BodyPartType.FromIndex(i)))
     end
     bd:calculateOverallHealth()
-    print(LOG .. what .. " hurt player=" .. who .. " injury=" .. (deep and "deep:" or "cut:") .. name .. " roll=" .. roll
+    print(LOG .. what .. " hurt player=" .. who .. " injury=" .. kind .. ":" .. name .. " roll=" .. roll .. " def=" .. def
         .. string.format(" health %.1f -> %.1f", before, bd:getOverallBodyHealth()))
 end
 
@@ -116,16 +142,20 @@ function C.onStab(player, zid, z)
         end
         c.hit[who] = true
     end
-    hurt(player, "counter", C.COUNTER_HEALTH, C.COUNTER_DEEP, C.COUNTER_PARTS)
+    hurt(player, "counter", { health = C.COUNTER_HEALTH, parts = C.COUNTER_PARTS, deep = C.COUNTER_DEEP })
 end
 
 -- ── 스팅 ────────────────────────────────────────────────────────────────────
 local function hurtSting(player)
-    hurt(player, "sting", C.STING_HEALTH, C.STING_DEEP, C.STING_PARTS)
+    hurt(player, "sting", { health = C.STING_HEALTH, parts = C.STING_PARTS, deep = C.STING_DEEP })
 end
 
 local function hurtSlash(player)
-    hurt(player, "slash", C.SLASH_HEALTH, C.SLASH_DEEP, C.SLASH_PARTS)
+    hurt(player, "slash", { health = C.SLASH_HEALTH, parts = C.SLASH_PARTS, deep = C.SLASH_DEEP, armor = true })
+end
+
+local function hurtMid(player, clip)
+    hurt(player, clip, { health = C.MID_HEALTH, parts = C.MID_PARTS, scratch = C.MID_SCRATCH, armor = true })
 end
 
 -- 보낸 사람 가까이에 있는 살아 있는 스콜피아인지. 아니면 nil, 이유
@@ -137,16 +167,16 @@ local function scorpiaNear(player, zid)
     return z, nil
 end
 
-local STING = {}
+local STEP = {}
 
-function STING.StingWarn(player, zid, a)
+function STEP.StingWarn(player, zid, a)
     local z, why = scorpiaNear(player, zid)
     if not z then return why end
     sendServerCommand(C.NET, "StingWarn", { zid = zid })
     return nil
 end
 
-function STING.StingPierce(player, zid, a)
+function STEP.StingPierce(player, zid, a)
     local z, why = scorpiaNear(player, zid)
     if not z then return why end
     local dx, dy, d = tonumber(a.dx), tonumber(a.dy), tonumber(a.d)
@@ -156,14 +186,14 @@ function STING.StingPierce(player, zid, a)
     return nil, string.format("aim=%.1f,%.1f d=%.1f", _sting[zid].x, _sting[zid].y, d)
 end
 
-function STING.StingHit(player, zid, a)
+function STEP.StingHit(player, zid, a)
     local s = zid and _sting[zid]
     if not s then return "no sting" end
     if s.who then return "already caught " .. s.who end
     if KnoxClock.now() - s.t > STING_MS then return "too late" end
     if player:isDead() then return "dead" end
     local ox, oy = player:getX() - s.x, player:getY() - s.y
-    if ox * ox + oy * oy > STING_LAG * STING_LAG then return string.format("server position %.1f tiles off", math.sqrt(ox * ox + oy * oy)) end
+    if ox * ox + oy * oy > AIM_LAG * AIM_LAG then return string.format("server position %.1f tiles off", math.sqrt(ox * ox + oy * oy)) end
     local x, y, dx, dy, d, cap = tonumber(a.x), tonumber(a.y), tonumber(a.dx), tonumber(a.dy), tonumber(a.d), tonumber(a.cap)
     if not x or not y or not dx or not dy or not d or not cap or cap < 0 or cap > C.STING_DRAG then return "bad args" end
     s.who, s.pid = tostring(player:getUsername()), player:getOnlineID()
@@ -173,7 +203,7 @@ function STING.StingHit(player, zid, a)
     return nil, string.format("d=%.1f cap=%.1f fin=%s", d, cap, tostring(s.fin))
 end
 
-function STING.StingSlash(player, zid, a)
+function STEP.StingSlash(player, zid, a)
     local s = zid and _sting[zid]
     if not s or s.pid ~= player:getOnlineID() then return "not caught" end
     if not s.fin then return "no finisher for this sting" end
@@ -184,7 +214,7 @@ function STING.StingSlash(player, zid, a)
     return nil
 end
 
-function STING.StingFree(player, zid, a)
+function STEP.StingFree(player, zid, a)
     local s = zid and _sting[zid]
     if not s or s.pid ~= player:getOnlineID() then return "not caught" end
     _sting[zid] = nil
@@ -192,21 +222,55 @@ function STING.StingFree(player, zid, a)
     return nil, "ms=" .. tostring(a.ms) .. " why=" .. tostring(a.why)
 end
 
-function STING.StingDrop(player, zid, a)
+function STEP.StingDrop(player, zid, a)
     if not zid then return "bad args" end
     _sting[zid] = nil
     sendServerCommand(C.NET, "StingDrop", { zid = zid, why = tostring(a.why) })
     return nil, "why=" .. tostring(a.why)
 end
 
+-- ── 중거리 공격 ─────────────────────────────────────────────────────────────
+function STEP.MidAim(player, zid, a)
+    local z, why = scorpiaNear(player, zid)
+    if not z then return why end
+    local clip, dx, dy, d = tostring(a.clip), tonumber(a.dx), tonumber(a.dy), tonumber(a.d)
+    if not C.isMid(clip) or not dx or not dy or not d or d < 0 or d > C.MID_MAX + 0.01 then return "bad args" end
+    local t = KnoxClock.now()
+    purge(_mid, t, MID_MS)
+    _mid[zid] = { t = t, clip = clip, x = z:getX() + dx * d, y = z:getY() + dy * d, hit = {} }
+    sendServerCommand(C.NET, "MidAim", { zid = zid, clip = clip, dx = dx, dy = dy, d = d })
+    return nil, string.format("clip=%s aim=%.1f,%.1f d=%.1f", clip, _mid[zid].x, _mid[zid].y, d)
+end
+
+function STEP.MidHit(player, zid, a)
+    local s = zid and _mid[zid]
+    if not s then return "no attack" end
+    if KnoxClock.now() - s.t > MID_MS then return "too late" end
+    if player:isDead() then return "dead" end
+    local who = tostring(player:getUsername())
+    if s.hit[who] then return "already hit" end
+    local ox, oy = player:getX() - s.x, player:getY() - s.y
+    if ox * ox + oy * oy > AIM_LAG * AIM_LAG then return string.format("server position %.1f tiles off", math.sqrt(ox * ox + oy * oy)) end
+    s.hit[who] = true
+    hurtMid(player, s.clip)
+    sendServerCommand(C.NET, "MidHit", { zid = zid, pid = player:getOnlineID() })
+    return nil, "clip=" .. s.clip
+end
+
 -- SP 는 이 함수를 직접 부른다: 할 일은 피해뿐이다
 function C.onSting(player, step, args)
     if not isServer() then
         if player:isDead() then return end
-        if step == "StingHit" then hurtSting(player) elseif step == "StingSlash" then hurtSlash(player) end
+        if step == "StingHit" then
+            hurtSting(player)
+        elseif step == "StingSlash" then
+            hurtSlash(player)
+        elseif step == "MidHit" then
+            hurtMid(player, args.clip)
+        end
         return
     end
-    local fn = STING[step]
+    local fn = STEP[step]
     if not fn then return end
     local zid = tonumber(args["zid"])
     local why, note = fn(player, zid, args)
