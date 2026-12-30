@@ -339,9 +339,9 @@ vec3 ksSpike(vec3 vtx, vec3 nrm, vec4 bw, vec4 bi, out vec3 outN)
 		sl[i] = sl[i - 1] + distance(sp[i], sp[i - 1]);
 	}
 	float len = sl[28];
-	float stretch = clamp(len / KS_REST_LEN, 1.0, 4.5);
+	float stretch = clamp(len / KS_REST_LEN, 1.0, 4.7); // 4.7: the whole tube (bind length + spare vertebrae = 2.4424) covers the longest line, 15 tiles = 10.62
 	float thin = 1.0 / sqrt(1.0 + 0.42 * (stretch - 1.0));
-	float dn = blade ? 0.0 : dist * stretch * (KS_REST_LEN / KS_BIND_LEN); // longer curve: vertebrae spread out up to 4.5 times, then the spare ones come out. shorter: the rest stays inside the back
+	float dn = blade ? 0.0 : dist * stretch * (KS_REST_LEN / KS_BIND_LEN); // longer curve: vertebrae spread out up to 4.7 times, then the spare ones come out. shorter: the rest stays inside the back
 	float at = clamp(len - dn, 0.0, len);
 
 	// 5. position, direction and twist at that distance
