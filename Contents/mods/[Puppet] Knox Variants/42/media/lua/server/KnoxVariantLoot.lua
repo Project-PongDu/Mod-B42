@@ -8,7 +8,7 @@
 --
 -- 새 특좀 장비를 이 방식으로 고정하려면 COSMETIC_LOOT 에 한 줄 추가 + 장식 의류(xml·스크립트·GUID)를 만든다.
 -- 장식 루팅 아이템은 그 장식을 실제로 입었을 때만 지급한다 (아웃핏 subItems 로 여럿 중 하나를 고르는 장비용).
--- REWARD_LOOT 는 장식과 무관한 처치 보상(트레이서 권총, 밴시 의약품, 로치 공구, 컬티스트 왕진 도구)이다.
+-- REWARD_LOOT 는 장식과 무관한 처치 보상(트레이서 권총, 밴시 의약품, 로치 공구, 컬티스트 왕진 도구, 스콜피아 뼈·공예 재료)이다.
 --
 -- [루팅은 특좀 한 마리당 한 번]
 -- 처치 보상: 처음 소환된 특좀(기본 아웃핏)이 죽을 때만 준다. 강령술로 일어난 특좀은 옷 ID 가 부활 아웃핏
@@ -122,7 +122,21 @@ local REWARD_ITEMS = {
         { item = "Base.MortarPestle", n = 1 },                            -- 막자사발과 막자
         { oneOf = { "Base.Comfrey", "Base.Plantain", "Base.WildGarlic2" }, n = 3 },   -- 나래지치 / 질경이 / 곰파 (한 종류로 3개)
         { item = "Base.Scalpel", n = 1, chance = 50 },                    -- 메스 (50%)
-        { item = "KnoxVariants.KnoxHereticHolyWater", n = 1, chance = 15 },   -- 이교도의 성수 (15%, 전용 아이템, shared/KnoxHolyWater.lua)
+        { item = "KnoxVariants.KnoxHereticHolyWater", n = 1, chance = 10 },   -- 이교도의 성수 (10%, 전용 아이템, shared/KnoxHolyWater.lua)
+    },
+    -- 스콜피아(뼈·가죽 공예가): 몸에서 나온 뼈 + 공예 재료·도구
+    scorpia = {
+        { item = "Base.SmallAnimalBone", nMin = 5, nMax = 7 },            -- 뼛조각 5~7
+        { item = "Base.AnimalBone", nMin = 3, nMax = 4 },                 -- 동물 뼈 3~4
+        { item = "Base.SharpBone_Long", n = 2 },                          -- 긴 날카로운 뼈 2
+        { item = "Base.SharpBoneFragment", n = 2 },                       -- 날카로운 뼈 조각 2
+        { item = "Base.LeatherStrips", nMin = 3, nMax = 5 },              -- 가죽 조각 3~5
+        { item = "Base.JawboneBovide", n = 1, chance = 50 },              -- 턱뼈 (50%)
+        { item = "Base.AnimalSinew", nMin = 1, nMax = 2, chance = 50 },   -- 동물 힘줄 1~2 (50%)
+        { oneOf = { "Base.SmallPunchSet", "Base.SmallFileSet" }, n = 1, chance = 50 },   -- 펀치 세트 / 줄 세트 (50%)
+        { oneOf = { "Base.ArmorMag2", "Base.WeaponMag1" }, n = 1, chance = 25 },   -- 뼈 방어구 / 뼈 무기 제작 잡지 (25%)
+        { item = "Base.BookCarving4", n = 1, chance = 10 },               -- 조각 4권 (10%)
+        { item = "KnoxVariants.KnoxBoneAmulet0", n = 1, chance = 10 },    -- 뼈 부적 목걸이 (10%, 전용 아이템, server/KnoxBoneAmuletServer.lua)
     },
 }
 
@@ -132,9 +146,9 @@ local function giveRewardItems(z, inv, kind, zid)
     for i = 1, #list do
         local e = list[i]
         local chance = e.chance or 100
+        local item = e.item
+        if e.oneOf then item = e.oneOf[ZombRand(#e.oneOf) + 1] end
         if chance >= 100 or ZombRand(100) < chance then
-            local item = e.item
-            if e.oneOf then item = e.oneOf[ZombRand(#e.oneOf) + 1] end
             local n = e.n
             if not n then n = e.nMin + ZombRand(e.nMax - e.nMin + 1) end
             local got = 0
@@ -143,7 +157,7 @@ local function giveRewardItems(z, inv, kind, zid)
             end
             parts[#parts + 1] = item .. " x" .. got .. "/" .. n
         else
-            parts[#parts + 1] = tostring(e.item) .. " (chance " .. chance .. " miss)"
+            parts[#parts + 1] = item .. " (chance " .. chance .. " miss)"
         end
     end
     print(LOG .. "reward added kind=" .. kind .. " " .. table.concat(parts, ", ") .. " zid=" .. zid)
@@ -154,6 +168,7 @@ local REWARD_LOOT = {
     banshee = giveRewardItems,
     roach    = giveRewardItems,
     cultist  = giveRewardItems,
+    scorpia  = giveRewardItems,
 }
 
 Events.OnZombieDead.Add(function(z)
