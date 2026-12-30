@@ -388,11 +388,12 @@ local function thinkSting(z, k)
     if c and now > c.untilMs then _combo[k], c = nil, nil end
     -- 콤보면 방금 맞힌 사람이 넘어지는 중이거나 엔진이 표적에서 뺐어도 그 사람에게 쓴다
     if not CHASE[st] and not (c and HOLD[st]) then return false end
-    local skipMs
+    -- 워닝은 콤보여도 줄이지 않는다 (12-30 사용자). 서 있을지 누워 있을지는 스파이크를 놓는 순간에 보고 클립을 고른다
     local t, d, dx, dy
+    local combo = false
     if c then
         t, d, dx, dy = sting.targetOf(z, C.STING_MIN, C.STING_MAX, c.p)
-        if t then skipMs = C.COMBO_SKIP_MS end
+        combo = t ~= nil
     end
     if not t then
         if not CHASE[st] then return false end
@@ -405,8 +406,8 @@ local function thinkSting(z, k)
     if d <= C.MID_MAX and now >= (_midReady[k] or 0) then return false end   -- 중거리 공격이 닿는 거리. 그쪽을 쓸 수 있으면 스팅을 아낀다
     _skip.sting[k] = nil
     _combo[k] = nil
-    sting.begin(play(z, k, "StingWarn", dx, dy, string.format("target %.1f tiles away", d) .. (skipMs and string.format(" combo skip=%dms", skipMs) or "")), skipMs, t)
-    if isClient() then C.sendSting(getPlayer(), "StingWarn", { zid = z:getOnlineID(), skip = skipMs }) end
+    sting.begin(play(z, k, "StingWarn", dx, dy, string.format("target %.1f tiles away", d) .. (combo and " combo" or "")), nil, t)
+    if isClient() then C.sendSting(getPlayer(), "StingWarn", { zid = z:getOnlineID() }) end
     return true
 end
 
