@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 스콜피아 스팅 마무리 (1.33초): 스파이크를 뒤로 확 빼 사람을 띄우고(0.10~0.22초), 날아오는 사람을 오른팔 뼈날로 올려 벤다. 0.37초에 닿는다.
+<!-- 스콜피아 스팅 마무리 (1.68초): 스파이크를 뒤로 확 빼 사람을 띄우고(0.10~0.22초), 몸을 낮게 감으며 기다리다가 날아온 사람을 오른팔 뼈날로 올려 벤다. 0.72초에 닿는다 (가까이서 시작하면 기다리는 토막을 빨리 돌린다).
      StingSlashNear(0)와 StingSlashFar(1)를 KnoxScorpiaReach(FLOAT)만큼 섞는다. 섞는 칸은 삼각형이어야 해서 셋째 점이 하나 더 있고, KnoxScorpiaReachY 는 안 쓰므로 늘 0 이다.
      client/KnoxVariants/scorpia.lua 가 KnoxScorpiaAnim(STRING)으로 고르고 KnoxScorpiaStingSlashT(0~1)로 재생 위치를 정한다. 앞으로 0.3타일 나간다(Translation_Data).
      상태 폴더: attack, attack-network, bumped, face-target, idle, lunge, lunge-network, pathfind, thump, turnalerted, walktoward, walktoward-network.

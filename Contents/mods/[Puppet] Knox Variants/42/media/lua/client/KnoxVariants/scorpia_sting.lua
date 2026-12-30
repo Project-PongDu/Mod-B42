@@ -36,11 +36,11 @@ local WAIT_MS    = 3000    -- 소유 클라의 피어스 알림을 이만큼 기
 local LATE_MS    = 1200    -- 거두기를 시작하고 이만큼 안에 "맞았다"가 오면 끌기로 바꾼다
 local LAG_MS     = 100     -- 풀려났다는 알림이 이보다 늦게 오면 그만큼 건너뛰지 않고 처음부터 튼다
 local HIT_MS     = 400     -- 찔린 순간의 동작 길이
-local LAUNCH_MS  = 450     -- 챔질에 떠서 날아오는 동작 길이 (C.SLASH_HIT_MS 에 맞는다)
+local LAUNCH_MS  = 800     -- 챔질에 떠서 날아오는 동작 길이 (클립에서는 0.72초에 맞는다)
 local FALL_MS    = 1067    -- 마무리에 맞고 쓰러지는 동작 길이
 local LINGER_MS  = 1500    -- 다 쓰러진 뒤 bumped 를 벗어날 때까지 기다리는 한도
 local UP_WAIT_MS = 400     -- 남의 플레이어는 그 사람 화면에서 일어나기를 이만큼 기다렸다가 일으킨다 (내 화면이 앞서 있으면 먼저 일어났다가 다시 눕는다)
-local SLASH_SND  = 220     -- 마무리 시작부터 베는 소리까지 (음원은 0.13초에 타격이 온다)
+local SLASH_SND  = 150     -- 베는 소리는 맞기 이만큼 전부터 낸다 (음원은 0.13초에 타격이 온다)
 local RECOIL_SND = 150     -- 반동 버티기 시작부터 스파이크가 돌아와 감기는 소리까지 (음원은 0.19초에 촥 감긴다. 스파이크가 다 돌아오는 때는 0.36초)
 local ENTER_MS   = 600     -- 이만큼 지나도 bumped 상태가 아니면 놓는다
 local LOST_MS    = 2000    -- 스콜피아가 이만큼 업데이트되지 않으면 놓는다
@@ -97,6 +97,7 @@ local function catch(p, z, v)
     _caught[p] = v
     v.t0, v.z, v.done, v.mx, v.my = KnoxClock.now(), z, 0, v.dx, v.dy
     v.pullMs = C.stingPullMs(v.cap)
+    v.hit = C.slashHitMs(v.gap + C.SLASH_DIST)
     if v.mine then
         ISTimedActionQueue.clear(p)
         if p:isGrappling() then p:LetGoOfGrappled("Dropped") end
@@ -278,12 +279,14 @@ local function stepCaught(p, v)
     end
     -- 마무리: 떠서 날아온다
     local y = x - v.pullMs
-    if y < C.SLASH_HIT_MS then
-        setClip(p, v, "Launch", y / LAUNCH_MS)
-        move(p, v, v.cap + v.gap * C.slashFlown(y))
+    if y < v.hit then
+        local out = C.SLASH_OUT_MS
+        local c = y < out and y or out + (y - out) * C.SLASH_FLY_MS / (v.hit - out)   -- 가까이서 시작했으면 떠 있는 토막을 빨리 돌린다
+        setClip(p, v, "Launch", c / LAUNCH_MS)
+        move(p, v, v.cap + v.gap * C.slashFlown(y, v.hit))
         return
     end
-    throwBack(p, v, v.dragAt + v.pullMs + C.SLASH_HIT_MS)
+    throwBack(p, v, v.dragAt + v.pullMs + v.hit)
     stepThrown(p, v, now, st)
 end
 
@@ -380,13 +383,13 @@ local function strike(z, e)
                 dx, dy = dx / d, dy / d
                 -- 마무리까지 가려면 스콜피아 바로 앞까지 길이 트여 있어야 한다
                 local near = d <= C.STING_MELEE
-                local want = clamp(d - C.STING_CLOSE, 0, C.STING_DRAG)
-                local need = near and math.max(0, d - C.SLASH_DIST) or want
+                local shoved = clamp(d - C.STING_CLOSE, 0, C.STING_DRAG)   -- 밀치고 벗어날 때 끌려오는 거리
+                local need = near and math.max(0, d - C.SLASH_DIST) or shoved
                 local cap, wall = need, nil
                 if need > 0 then cap, wall = THROW.limit(p:getX(), p:getY(), p:getZ(), dx, dy, need) end
                 if wall then print(LOG .. "drag path blocked at " .. tostring(wall) .. string.format(" free=%.2f/%.2f", cap, need)) end
-                cap = math.min(cap, want)
                 local fin = near and wall == nil
+                cap = math.min(cap, fin and clamp(d - C.STING_YANK, 0, C.STING_DRAG) or shoved)
                 hook(e, p, cap, d, -dx, -dy, e.t1 + C.CLIP_MS.StingPierce, fin)
                 catch(p, z, { mine = true, e = e, x0 = p:getX(), y0 = p:getY(), dx = dx, dy = dy, cap = cap, dragAt = e.dragAt, fin = fin, gap = d - cap - C.SLASH_DIST })
                 C.sendSting(p, "StingHit", { zid = z:getOnlineID(), x = p:getX(), y = p:getY(), dx = dx, dy = dy, d = d, cap = cap, fin = fin })
@@ -513,11 +516,13 @@ function M.step(z, e, now, owner)
         end
     end
     if e.phase == "slash" then
+        local hit = C.slashHitMs(e.d)
         local el, len = now - e.tr, C.CLIP_MS.StingSlash
-        if el >= len then return nil, "done" end
+        local at = C.slashClipMs(el, hit)
+        if at >= len then return nil, "done" end
         cue(z, e, el, 0, "StingYank")
-        cue(z, e, el, SLASH_SND, "StingSlash")
-        return "StingSlash", el / len, C.stingReach("StingSlash", C.SLASH_DIST + (e.d - C.SLASH_DIST) * (1 - C.slashFlown(el)))
+        cue(z, e, el, hit - SLASH_SND, "StingSlash")
+        return "StingSlash", at / len, C.stingReach("StingSlash", C.SLASH_DIST + (e.d - C.SLASH_DIST) * (1 - C.slashFlown(el, hit)))
     end
     if e.phase == "recoil" then
         local el, len = now - e.tr, C.CLIP_MS.StingRecoil

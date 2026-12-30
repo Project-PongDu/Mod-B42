@@ -23,10 +23,10 @@
 ---              워닝    : 스파이크를 올가미처럼 머리 위로 돌리며 경고음을 낸다. 그동안 표적을 따라본다.
 ---              피어스  : 시작하는 순간 표적이 서 있던 자리로 쏜다. C.STING_HIT_MS 에 그 자리에 있는 사람이 맞는다.
 ---                        벽과 닫힌 문, 막아 둔 창문에는 막힌다. 창문과 담장은 지나간다. 누워 있거나 차에 탄 사람은 안 맞는다.
----              리트리브: 빗나가면 스파이크만 거둔다. 맞으면 끌고 온다 (최대 C.STING_DRAG 칸, 앞 C.STING_CLOSE 칸까지만).
----              마무리  : 맞은 거리가 C.STING_MELEE 칸 안이면 앞 C.STING_CLOSE 칸에 들어온 순간 스파이크를 뒤로 확 빼 공중으로 띄우고(그때 스파이크가 뽑힌다),
----                        날아오는 사람을 오른팔 뼈날로 올려 벤다 (C.SLASH_HIT_MS). 맞은 사람은 스콜피아에게서 5칸 떨어진 자리까지 날아가 쓰러진다. 벽에 막히면 거기까지만 날아간다.
----              취소    : 그보다 멀리서 맞았거나 끌려오는 길이 막혔으면 바닐라 밀기를 하며 스파이크에서 벗어난다.
+---              리트리브: 빗나가면 스파이크만 거둔다. 맞으면 끌고 온다 (최대 C.STING_DRAG 칸).
+---              마무리  : 맞은 거리가 C.STING_MELEE 칸 안이면 앞 C.STING_YANK 칸에 들어온 순간 스파이크를 뒤로 확 빼 공중으로 띄우고(챔질. 그때 스파이크가 뽑힌다),
+---                        포물선으로 날아오는 사람을 오른팔 뼈날로 올려 벤다 (C.slashHitMs). 맞은 사람은 스콜피아에게서 5칸 떨어진 자리까지 날아가 쓰러진다. 벽에 막히면 거기까지만 날아간다.
+---              취소    : 그보다 멀리서 맞았거나 끌려오는 길이 막혔으면 앞 C.STING_CLOSE 칸까지만 끌려오고 바닐라 밀기를 하며 스파이크에서 벗어난다 (챔질이 시작되는 칸보다 늘 바깥이다).
 ---                        스콜피아는 당기던 힘이 풀려 뒤로 넘어질 뻔하다가 스파이크로 뒷바닥을 짚고 버틴다 (StingRecoil).
 ---              끌려오는 사람: 풀려나거나 쓰러질 때까지 아무것도 못 한다. 벗어날 방법은 동료가 스콜피아를 휘청이게 하는 것뿐이다.
 ---                        다른 좀비에게 맞으면 피해는 그대로 들어가지만 피격 동작은 나오지 않는다 (바닐라 bumped + BumpFall 상태에는 피격으로 가는 길이 없다).
@@ -48,9 +48,9 @@
 --- [클립] media/anims_X/Zombie/Zombie_KnoxScorpia_<이름>.x
 ---   Idle 6.0초 / Walk 1.0초 / StrideL·StrideR 1.5초 / BraceBack 1.9초 / BraceFront 1.8초 / BraceCounter 1.6초
 ---   StingWarn 1.95초 / StingPierceNear·Far 0.933초 / StingPullNear·Far 1.2초(0.9초에 되풀이) / StingRetrieveNear·Far 1.767초
----   StingSlashNear·Far 1.333초 (앞으로 0.3칸) / StingRecoilNear·Far 2.2초 (뒤로 0.2칸)
+---   StingSlashNear·Far 1.683초 (앞으로 0.3칸. 0.72초에 벤다) / StingRecoilNear·Far 2.2초 (뒤로 0.2칸)
 ---     Near·Far 는 몸은 같고 스파이크가 닿는 거리만 다르다(C.STING_NEAR 칸과 15칸). 노드가 C.VAR_REACH 만큼 섞는다 (m_2DBlends).
----   찔린 사람: media/anims_X/Bob/Bob_KnoxScorpia_StingHit 0.4초 / StingDragged 1.2초(0.9초에 되풀이) / StingLaunch 0.45초 / StingFall 1.067초.
+---   찔린 사람: media/anims_X/Bob/Bob_KnoxScorpia_StingHit 0.4초 / StingDragged 1.2초(0.9초에 되풀이) / StingLaunch 0.8초 (0.72초에 베인다) / StingFall 1.067초.
 ---     이동은 클립에 없고 코드가 한다 (떠 있는 높이만 클립에 있다)
 ---   Crawl 0.7초 / CrawlIdle / CrawlTurnL·R / CrawlLungeStart·Success·Fail
 ---   엔진은 뼈 크기 키를 적용하지 않는다(AnimationPlayer 가 위치·회전만 섞는다). 그래서 셰이더에 보내는 신호는 빈 뼈의 높이로 넣었다:
@@ -88,7 +88,7 @@ C.CLIP_MS = {
     StingPierce   = 933,
     StingPull     = 900,    -- 당김 한 번. 클립은 1.2초
     StingRetrieve = 1767,
-    StingSlash    = 1333,
+    StingSlash    = 1683,
     StingRecoil   = 2200,
 }
 
@@ -112,14 +112,15 @@ C.COUNTER_PARTS      = { "Torso_Upper", "Torso_Lower", "UpperArm_L", "UpperArm_R
 
 -- 스팅
 C.STING_MAX          = 15     -- 닿는 거리 (칸)
-C.STING_MIN          = 3      -- 표적이 이보다 가까우면 안 쓴다 (임시값)
+C.STING_MIN          = 5      -- 표적이 이보다 가까우면 안 쓴다 (칸). 돌리는 동안 더 다가온 사람은 맞을 수 있다
 C.STING_COOLDOWN_MS  = 10000  -- 다 거둔 뒤부터 (임시값)
 C.STING_CHECK_MS     = 300    -- 판단 간격
 C.STING_HIT_MS       = 533    -- 피어스 시작부터 맞는 때까지
 C.STING_RADIUS       = 0.6    -- 겨눈 자리에서 이 안에 있으면 맞는다 (칸, 임시값)
 C.STING_MELEE        = 7      -- 맞은 거리가 이 안이면 마무리까지 이어진다 (칸)
 C.STING_DRAG         = 6      -- 끌려오는 거리 한도 (칸)
-C.STING_CLOSE        = 3      -- 스콜피아 앞 이만큼까지만 끌려온다. 마무리는 여기서 시작한다 (칸)
+C.STING_YANK         = 5      -- 마무리(챔질)는 스콜피아 앞 이만큼에 들어온 순간 시작한다 (칸)
+C.STING_CLOSE        = 6      -- 마무리까지 안 가는 사람은 스콜피아 앞 이만큼까지만 끌려온다 (칸). C.STING_YANK 보다 커야 한다
 C.STING_PULL_TILES   = 2.5    -- 당김 한 번(C.CLIP_MS.StingPull)에 끌려오는 거리 (칸)
 C.STING_HEALTH       = 25     -- 전체 체력(100)에서 깎는 양
 C.STING_DEEP         = 30     -- % 깊은 상처. 나머지는 찢어진 상처
@@ -128,7 +129,8 @@ C.STING_NEAR         = { StingPierce = 2, StingPull = 1.15, StingRetrieve = 1.15
 
 -- 스팅 마무리 (시각은 마무리 시작부터. 클립 StingSlash·StingLaunch 와 맞물려 있어 따로 바꾸면 어긋난다)
 C.SLASH_OUT_MS       = 220    -- 스파이크가 뽑히며 몸이 뜨는 때
-C.SLASH_HIT_MS       = 370    -- 뼈날에 맞는 때
+C.SLASH_FLY_MS       = 500    -- 뽑힌 뒤 맞을 때까지 날아오는 시간. C.STING_YANK 칸에서 시작했을 때
+C.SLASH_FLY_MIN_MS   = 300    -- 3칸 안에서 시작했을 때. 그 사이는 거리만큼 섞는다
 C.SLASH_DIST         = 1.15   -- 맞는 자리: 스콜피아 앞 (칸)
 C.SLASH_THROW        = 4.15   -- 맞고 뒤로 날아가는 거리 (칸). 1.15 + 4.15 - 스콜피아가 나아간 0.3 = 5칸 떨어진 자리
 C.SLASH_THROW_MS     = 615    -- 날아가는 시간. 이때 땅에 닿는다
@@ -169,6 +171,7 @@ end
 
 --- dist 칸을 끌려오는 데 걸리는 시간 (ms)
 function C.stingPullMs(dist)
+    if dist <= 0 then return 0 end
     local a, b = 0, C.CLIP_MS.StingPull * (dist / C.STING_PULL_TILES + 1)
     for _ = 1, 24 do
         local m = (a + b) / 2
@@ -177,11 +180,29 @@ function C.stingPullMs(dist)
     return b
 end
 
---- 마무리 시작 뒤 ms 에, 시작한 자리에서 맞는 자리까지 가는 길의 몇 할을 왔는지 (0~1). 뽑힌 뒤에는 고른 속도로 날아온다
-function C.slashFlown(ms)
-    if ms >= C.SLASH_HIT_MS then return 1 end
-    if ms >= C.SLASH_OUT_MS then return 0.17 + 0.83 * (ms - C.SLASH_OUT_MS) / (C.SLASH_HIT_MS - C.SLASH_OUT_MS) end
-    return 0.17 * (math.max(0, ms) / C.SLASH_OUT_MS) ^ 7.16
+--- dist 칸 앞에서 마무리를 시작했을 때 뼈날에 맞는 때 (ms). 가까우면 덜 날아오므로 빨리 맞는다
+function C.slashHitMs(dist)
+    local k = math.max(0, math.min(1, (dist - 3) / (C.STING_YANK - 3)))
+    return C.SLASH_OUT_MS + C.SLASH_FLY_MIN_MS + (C.SLASH_FLY_MS - C.SLASH_FLY_MIN_MS) * k
+end
+
+--- 마무리 시작 뒤 ms 에, 시작한 자리에서 맞는 자리까지 가는 길의 몇 할을 왔는지 (0~1). hit = C.slashHitMs
+-- 뽑힐 때까지 확 빨라지고, 뽑힌 뒤에는 평균의 1.21배로 시작해 갈수록 느려진다. 지수는 이어지는 자리에서 속도가 같아지는 값이다
+function C.slashFlown(ms, hit)
+    if ms >= hit then return 1 end
+    local out, fly = C.SLASH_OUT_MS, hit - C.SLASH_OUT_MS
+    if ms < out then return 0.109 * (math.max(0, ms) / out) ^ (0.891 * 1.21 * out / (0.109 * fly)) end
+    local x = (ms - out) / fly
+    return 0.109 + 0.891 * (1.21 * x - 0.21 * x * x)
+end
+
+--- 마무리 시작 뒤 ms 에 틀 StingSlash 클립의 시각 (ms). 클립은 C.STING_YANK 칸에서 시작한 것이라, 가까우면 기다리는 토막(뽑힌 뒤 440ms)만 빨리 돌린다
+function C.slashClipMs(ms, hit)
+    local out, wait = C.SLASH_OUT_MS, 440
+    local cut = out + C.SLASH_FLY_MS - hit
+    if ms < out then return ms end
+    if ms < out + wait - cut then return out + (ms - out) * wait / (wait - cut) end
+    return ms + cut
 end
 
 --- 마무리에 맞은 뒤 ms 동안 뒤로 날아간 거리 (칸)
