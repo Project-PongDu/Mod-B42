@@ -46,7 +46,7 @@ local _stingReady = {}   -- [키] = 스팅을 다시 쓸 수 있는 시각
 local _stingNext  = {}   -- [키] = 다음 스팅 판단 시각
 local _midReady = {}     -- [키] = 중거리 공격을 다시 쓸 수 있는 시각
 local _midNext  = {}     -- [키] = 다음 중거리 공격 판단 시각
-local _combo = {}        -- [키] = { p, hitAt, untilMs }  중거리 공격에 맞힌 사람. 이 안에 그 사람에게 쓰는 스팅은 워닝이 짧다
+local _combo = {}        -- [키] = { p, untilMs }  중거리 공격에 맞힌 사람. 이 안에 그 사람에게 쓰는 스팅은 워닝이 짧다
 local _foot  = {}   -- [키] = 다음에 딛고 시작할 발 ("L" / "R")
 local _fall  = {}   -- [키] = "car" | "crawler"  넘어지게 두기로 한 이유. 다시 일어서거나 기기 시작하면 지운다
 local _skip  = { sting = {}, mid = {}, stride = {} }   -- [동작][키] = 마지막으로 남긴 "안 씀" 이유 (로그 반복 방지)
@@ -120,7 +120,7 @@ local function finish(k, e, why)
     if C.isStride(e.clip) then _ready[k] = KnoxClock.now() + C.STRIDE_COOLDOWN_MS end
     if C.isMid(e.clip) then
         _midReady[k] = KnoxClock.now() + C.MID_COOLDOWN_MS
-        if e.victim and why == "done" then _combo[k] = { p = e.victim, hitAt = e.t0 + C.MID_HIT_MS, untilMs = KnoxClock.now() + C.COMBO_MS } end
+        if e.victim and why == "done" then _combo[k] = { p = e.victim, untilMs = KnoxClock.now() + C.COMBO_MS } end
     end
     if C.isSting(e.clip) then
         _stingReady[k] = KnoxClock.now() + C.STING_COOLDOWN_MS
@@ -149,6 +149,7 @@ local function play(z, k, clip, dx, dy, why)
     if e then finish(k, e, "replaced by " .. clip) end
     _seq[k] = { z = z, clip = clip, t0 = KnoxClock.now(), dx = dx, dy = dy, held = false, x = z:getX(), y = z:getY() }
     z:setVariable(C.progressVar(clip), 0)
+    z:setVariable(C.VAR_REACH_Y, 0)
     z:setVariable(C.VAR_ANIM, clip)
     print(LOG .. "play zid=" .. tostring(z:getOnlineID()) .. " clip=" .. clip .. " why=" .. tostring(why)
         .. " owner=" .. tostring(isOwner(z)) .. " state=" .. stateOf(z)
@@ -298,14 +299,17 @@ local function tick(z, k)
     e.z = z
     local t
     if C.isSting(e.clip) then
-        local clip, reach
-        clip, t, reach = sting.step(z, e, KnoxClock.now(), isOwner(z))
+        local clip, reach, low
+        clip, t, reach, low = sting.step(z, e, KnoxClock.now(), isOwner(z))
         if not clip then
             finish(k, e, t)
             return
         end
         e.clip = clip
-        if reach then z:setVariable(C.VAR_REACH, reach) end
+        if reach then
+            z:setVariable(C.VAR_REACH, reach)
+            z:setVariable(C.VAR_REACH_Y, low)
+        end
     else
         local len = C.CLIP_MS[e.clip]
         local el = KnoxClock.now() - e.t0
@@ -319,7 +323,17 @@ local function tick(z, k)
             e.stabbed = true
             stab(z, e)
         end
-        if C.isMid(e.clip) then z:setVariable(C.VAR_REACH, mid.step(z, e, el, isOwner(z))) end
+        if C.isMid(e.clip) then
+            z:setVariable(C.VAR_REACH, mid.step(z, e, el, isOwner(z)))
+            -- 콤보: 맞혔고 바로 스팅을 쓸 수 있으면 남은 동작을 끊는다. 같은 업데이트에 thinkSting 이 이어 받는다
+            if e.victim and isOwner(z) and el >= C.MID_HIT_MS + C.COMBO_CUT_MS and KnoxClock.now() >= (_stingReady[k] or 0)
+                and sting.targetOf(z, C.STING_MIN, C.STING_MAX, e.victim) then
+                _stingNext[k] = nil
+                finish(k, e, "done")
+                print(LOG .. "combo into sting zid=" .. tostring(z:getOnlineID()) .. " player=" .. tostring(e.victim:getUsername()))
+                return
+            end
+        end
         t = el / len
     end
     -- 애니 변수는 다른 코드나 좀비 재로드로 지워질 수 있어 계속 세운다
@@ -370,12 +384,20 @@ local function thinkSting(z, k)
     local now = KnoxClock.now()
     if now < (_stingNext[k] or 0) or now < (_stingReady[k] or 0) then return false end
     _stingNext[k] = now + C.STING_CHECK_MS
-    if not CHASE[stateOf(z)] then return false end
-    local c = _combo[k]
+    local c, st = _combo[k], stateOf(z)
     if c and now > c.untilMs then _combo[k], c = nil, nil end
-    -- 콤보면 아직 누워 있어도 시작한다. 다 일어난 직후에 닿도록 워닝을 줄인다
-    local skipMs = c and z:getTarget() == c.p and C.comboSkipMs(now - c.hitAt) or nil
-    local t, d, dx, dy = sting.targetOf(z, C.STING_MIN, C.STING_MAX, skipMs ~= nil)
+    -- 콤보면 방금 맞힌 사람이 넘어지는 중이거나 엔진이 표적에서 뺐어도 그 사람에게 쓴다
+    if not CHASE[st] and not (c and HOLD[st]) then return false end
+    local skipMs
+    local t, d, dx, dy
+    if c then
+        t, d, dx, dy = sting.targetOf(z, C.STING_MIN, C.STING_MAX, c.p)
+        if t then skipMs = C.COMBO_SKIP_MS end
+    end
+    if not t then
+        if not CHASE[st] then return false end
+        t, d, dx, dy = sting.targetOf(z, C.STING_MIN, C.STING_MAX)
+    end
     if not t then
         if d then skip(z, k, "sting", d) end
         return false
@@ -383,7 +405,7 @@ local function thinkSting(z, k)
     if d <= C.MID_MAX and now >= (_midReady[k] or 0) then return false end   -- 중거리 공격이 닿는 거리. 그쪽을 쓸 수 있으면 스팅을 아낀다
     _skip.sting[k] = nil
     _combo[k] = nil
-    sting.begin(play(z, k, "StingWarn", dx, dy, string.format("target %.1f tiles away", d) .. (skipMs and string.format(" combo skip=%dms", math.floor(skipMs)) or "")), skipMs)
+    sting.begin(play(z, k, "StingWarn", dx, dy, string.format("target %.1f tiles away", d) .. (skipMs and string.format(" combo skip=%dms", skipMs) or "")), skipMs, t)
     if isClient() then C.sendSting(getPlayer(), "StingWarn", { zid = z:getOnlineID(), skip = skipMs }) end
     return true
 end
@@ -395,10 +417,10 @@ local function thinkMid(z, k)
     if now < (_midNext[k] or 0) or now < (_midReady[k] or 0) then return false end
     _midNext[k] = now + C.MID_CHECK_MS
     if not CHASE[stateOf(z)] then return false end
-    local t, d, dx, dy = sting.targetOf(z, C.MID_MIN, C.MID_MAX, true)
+    local t, d, dx, dy = sting.targetOf(z, C.MID_MIN, C.MID_MAX)
     local why = d
     if t then
-        local ok, no = sting.canBeHit(t, z, true)
+        local ok, no = sting.canBeHit(t, z)
         if not ok then t, why = nil, no end
     end
     if not t then
@@ -456,6 +478,7 @@ function M.update(z)
     local k = zkey(z)
     if guardFall(z, k, stateOf(z)) then return end
     climbSafe(z)
+    if isOwner(z) then sting.watch(z) end
     tick(z, k)
     if not thinkSting(z, k) and not thinkMid(z, k) then thinkStride(z, k) end
 end
@@ -555,7 +578,7 @@ function STING.StingPierce(z, k, e, a)
         e = play(z, k, "StingWarn", dx, dy, "server, no warning seen")
         sting.begin(e)
     end
-    if e.phase == "warn" then sting.fire(z, e, dx, dy, d) end
+    if e.phase == "warn" then sting.fire(z, e, dx, dy, d, a.low) end
 end
 
 function STING.StingAim(z, k, e, a)

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 스콜피아의 스팅에 찔린 플레이어 (bumped): 앉은 채 밀쳐서 스파이크를 빼내고 뒤로 도로 눕는다 (1.3초, 1.1초에 등이 땅에 닿는다). client/KnoxVariants/scorpia_sting.lua 가 KnoxStingAnim(STRING)으로 고르고 KnoxStingFreeLowT(0~1)로 재생 위치를 정한다.
+     몸이 끌려가는 것도 그 파일이 한다(클립에 루트모션 없음). bumped 에서 나가는 것도 그 파일이 정하므로 이벤트를 두지 않는다. -->
+<animNode>
+	<m_Name>KnoxSting_FreeLow</m_Name>
+	<m_AnimName>Bob_KnoxScorpia_StingFreeLow</m_AnimName>
+	<m_ConditionPriority>20</m_ConditionPriority>
+	<m_useDeferredMovement>false</m_useDeferredMovement>
+	<m_Looped>false</m_Looped>
+	<m_BlendTime>0.10</m_BlendTime>
+	<m_SyncTrackingEnabled>false</m_SyncTrackingEnabled>
+	<m_TrackTimeToVariable>KnoxStingFreeLowT</m_TrackTimeToVariable>
+	<m_Conditions>
+		<m_Name>KnoxStingAnim</m_Name>
+		<m_Type>STRING</m_Type>
+		<m_StringValue>FreeLow</m_StringValue>
+	</m_Conditions>
+</animNode>

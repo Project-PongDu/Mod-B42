@@ -57,7 +57,7 @@ local function strike(z, e)
         local p = getSpecificPlayer(i)
         if p then
             local off = math.sqrt((p:getX() - tx) ^ 2 + (p:getY() - ty) ^ 2)
-            local ok, why = sting.canBeHit(p, z, true)
+            local ok, why = sting.canBeHit(p, z)
             if ok and off > C.MID_RADIUS then ok, why = false, "not there" end
             if ok or off < 4 then
                 print(LOG .. string.lower(e.clip) .. " strike zid=" .. tostring(z:getOnlineID()) .. " player=" .. tostring(p:getUsername())

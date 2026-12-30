@@ -185,7 +185,7 @@ function STEP.StingPierce(player, zid, a)
     local dx, dy, d = tonumber(a.dx), tonumber(a.dy), tonumber(a.d)
     if not dx or not dy or not d or d < 0 or d > C.STING_MAX + 0.01 then return "bad args" end
     _sting[zid] = { t = KnoxClock.now(), x = z:getX() + dx * d, y = z:getY() + dy * d }
-    sendServerCommand(C.NET, "StingPierce", { zid = zid, dx = dx, dy = dy, d = d })
+    sendServerCommand(C.NET, "StingPierce", { zid = zid, dx = dx, dy = dy, d = d, low = a.low == true })
     return nil, string.format("aim=%.1f,%.1f d=%.1f", _sting[zid].x, _sting[zid].y, d)
 end
 
@@ -199,8 +199,8 @@ function STEP.StingAim(player, zid, a)
     local dx, dy, d = tonumber(a.dx), tonumber(a.dy), tonumber(a.d)
     if not dx or not dy or not d or d < 0 or d > C.STING_MAX + 0.01 then return "bad args" end
     s.x, s.y = z:getX() + dx * d, z:getY() + dy * d
-    sendServerCommand(C.NET, "StingAim", { zid = zid, dx = dx, dy = dy, d = d })
-    return nil, string.format("aim=%.1f,%.1f d=%.1f", s.x, s.y, d)
+    sendServerCommand(C.NET, "StingAim", { zid = zid, dx = dx, dy = dy, d = d, low = a.low == true })
+    return nil, string.format("aim=%.1f,%.1f d=%.1f low=%s", s.x, s.y, d, tostring(a.low == true))
 end
 
 function STEP.StingHit(player, zid, a)
@@ -216,8 +216,8 @@ function STEP.StingHit(player, zid, a)
     s.who, s.pid = tostring(player:getUsername()), player:getOnlineID()
     s.fin = a.fin == true and d <= C.STING_MELEE
     hurtSting(player)
-    sendServerCommand(C.NET, "StingDrag", { zid = zid, pid = s.pid, x = x, y = y, dx = dx, dy = dy, d = d, cap = cap, fin = s.fin })
-    return nil, string.format("d=%.1f cap=%.1f fin=%s", d, cap, tostring(s.fin))
+    sendServerCommand(C.NET, "StingDrag", { zid = zid, pid = s.pid, x = x, y = y, dx = dx, dy = dy, d = d, cap = cap, fin = s.fin, low = a.low == true, roll = a.roll == true })
+    return nil, string.format("d=%.1f cap=%.1f fin=%s low=%s roll=%s", d, cap, tostring(s.fin), tostring(a.low == true), tostring(a.roll == true))
 end
 
 function STEP.StingSlash(player, zid, a)

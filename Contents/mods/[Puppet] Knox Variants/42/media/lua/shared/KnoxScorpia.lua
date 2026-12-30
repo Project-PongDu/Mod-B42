@@ -29,12 +29,17 @@
 ---              피해: 전체 체력 -C.MID_HEALTH. 상처(긁힘 C.MID_SCRATCH %, 나머지 찢어진 상처)는 그 부위 옷의 긁힘 방어도만큼 막힌다. 좀비 감염 없음.
 ---   콤보     : (12-30 사용자 결정)
 ---              1) 스팅 -> 올려베기로 쓰러짐 -> 중거리 공격: 쓰러진 사람도 노리므로 저절로 이어진다.
----              2) 중거리 공격에 맞아 밀려남 -> 스팅: C.COMBO_MS 안에 그 사람에게 쓰는 스팅은 워닝 앞부분을 건너뛰어, 다 일어난 직후에 닿는다 (C.comboSkipMs).
+---              2) 중거리 공격에 맞아 넘어짐 -> 스팅: 맞히고 C.COMBO_CUT_MS 뒤에 남은 동작을 끊고 바로 스팅으로 잇는다. 그 사람에게 쓰는 스팅은 워닝 앞부분(C.COMBO_SKIP_MS)을 건너뛰어,
+---                 일어나다 만 사람에게 닿는다 (맞은 때부터 약 2.1초). 바로 이을 수 없으면(쿨타임, 벽) 동작을 끝까지 하고, C.COMBO_MS 안에 스팅을 쓰면 워닝만 짧다.
 ---   스팅     : 스파이크로 멀리 있는 플레이어를 찔러 끌고 온다. 워닝 -> 피어스 -> 리트리브 (2026-12-30 사용자 결정).
 ---              워닝    : 스파이크를 올가미처럼 머리 위로 돌리며 경고음을 낸다. 그동안 표적을 따라본다.
 ---              피어스  : 스파이크를 놓는 순간(C.STING_AIM_MS)까지 표적을 따라보다가 그때 서 있던 자리로 고정한다. C.STING_HIT_MS 에 그 자리에 있는 사람이 맞는다.
 ---                        (12-30 사용자: 시작할 때 고정하면 걷기만 해도 피해진다. 고정 뒤 0.2초라 걷는 사람(0.39칸)은 맞고 달리는 사람(0.76칸)은 피한다)
----                        벽과 닫힌 문, 막아 둔 창문에는 막힌다. 창문과 담장은 지나간다. 누워 있거나 차에 탄 사람은 안 맞는다.
+---                        벽과 닫힌 문, 막아 둔 창문에는 막힌다. 창문과 담장은 지나간다. 차에 탄 사람과 넘어지는 중인 사람은 안 맞는다.
+---              누운 사람: 누웠거나 앉았거나 일어나기 시작한 지 C.LOW_UP_MS 가 안 된 사람에게는 바닥을 찍는다 (12-30 사용자). 스파이크를 놓는 순간에 정하고, 겨누는 곳은 좌표가 아니라 가슴이다.
+---                        맞으면 앉은 채 끌려온다. 중간에 풀려나면 뒤로 도로 누웠다가 일어난다. 나머지(끌리는 거리, 챔질, 피해)는 선 사람과 같다.
+---                        빗나가면 땅에 박혔다가 거둔다. 서 있는 사람에게 쏜 스파이크는 누운 사람 위로 지나간다.
+---              맞은 쪽 : 등을 보이고 있었거나 다른 쪽을 보고 누워 있었으면 C.STING_TURN_MS 동안 스콜피아 쪽으로 돌아간다. 엎드려 있었으면 굴러서 등으로 눕는다. 맞는 순간 비명을 지른다 (C.STING_SCREAM).
 ---              리트리브: 빗나가면 스파이크만 거둔다. 맞으면 어디서 맞았든 C.STING_DRAG 칸을 끌고 오려 한다.
 ---              마무리  : 다 끌려오기 전에 앞 C.STING_YANK 칸에 들어오면(= 맞은 거리가 C.STING_MELEE 칸 안. 12-30 사용자 결정) 그 순간 스파이크를 뒤로 확 빼 공중으로 띄우고(챔질. 그때 스파이크가 뽑힌다),
 ---                        포물선으로 날아오는 사람을 오른팔 뼈날로 올려 벤다 (C.slashHitMs). 맞은 사람은 스콜피아에게서 2칸 떨어진 자리까지 날아가 쓰러진다 (12-30 사용자: 5칸은 너무 멀다). 벽에 막히면 거기까지만 날아간다.
@@ -65,8 +70,10 @@
 ---   StingWarn 1.95초 / StingPierceNear·Far 0.933초 / StingPullNear·Far 1.2초(0.9초에 되풀이) / StingRetrieveNear·Far 1.767초
 ---   StingSlashNear·Far 1.683초 (앞으로 0.3칸. 0.72초에 벤다) / StingRecoilNear·Far 2.2초 (뒤로 0.2칸)
 ---     Near·Far 는 몸은 같고 스파이크가 닿는 거리만 다르다(C.STING_NEAR 칸과 15칸). 노드가 C.VAR_REACH 만큼 섞는다 (m_2DBlends).
+---     누운 사람용은 이름에 Low 가 붙는다(StingPullLowNear 등). 몸은 같고 스파이크 끝의 길만 낮다. 피어스는 둘이다: PierceMiss = 땅에 박힌 채, PierceLow = 들리는 가슴을 따라 올라온다. 노드가 C.VAR_REACH_Y 로 고른다.
 ---   LashNear·Far 2.55초 / SlamNear·Far 3.183초. 제자리. 1.05초(C.MID_AIM_MS)까지 표적을 따라보고 1.33초에 닿는다. 클립의 스파이크는 1.12초에 풀려 나간다. Near·Far 는 C.MID_NEAR 칸과 C.MID_MAX 칸
 ---   찔린 사람: media/anims_X/Bob/Bob_KnoxScorpia_StingHit 0.4초 / StingDragged 1.2초(0.9초에 되풀이) / StingLaunch 0.8초 (0.72초에 베인다) / StingFall 1.067초.
+---     누운 사람: StingHitLow 0.4초 (엎드려 있었으면 StingHitRoll) / StingDraggedLow 1.2초 / StingLaunchLow 0.8초 / StingFreeLow 1.3초 (풀려나 도로 눕는다). 마무리에 맞은 뒤는 같은 StingFall.
 ---     이동은 클립에 없고 코드가 한다 (떠 있는 높이만 클립에 있다)
 ---   Crawl 0.7초 / CrawlIdle / CrawlTurnL·R / CrawlLungeStart·Success·Fail
 ---   엔진은 뼈 크기 키를 적용하지 않는다(AnimationPlayer 가 위치·회전만 섞는다). 그래서 셰이더에 보내는 신호는 빈 뼈의 높이로 넣었다:
@@ -92,7 +99,8 @@ C.KIND = "scorpia"
 C.VAR_KIND = "KVScorpia"         -- BOOL. 걷기·서기·기어가기 노드의 조건
 C.VAR_ANIM = "KnoxScorpiaAnim"   -- STRING. "" 또는 C.CLIP_MS 의 클립 이름
 C.VAR_REACH = "KnoxScorpiaReach" -- FLOAT. 스팅과 중거리 공격 클립의 Near(0) 와 Far(1) 를 섞는 비율
-C.VAR_CAUGHT = "KnoxStingAnim"   -- STRING (플레이어). 스파이크에 찔려 쓰러질 때까지 "Hit" / "Dragged" / "Launch" / "Fall", 평소 ""
+C.VAR_REACH_Y = "KnoxScorpiaReachY" -- FLOAT. 스팅 클립을 고른다: 0 = 선 사람, 1 = 누운 사람, 2 = 누운 사람을 찔렀다 (피어스만). 중거리 공격은 늘 0
+C.VAR_CAUGHT = "KnoxStingAnim"   -- STRING (플레이어). 스파이크에 찔려 쓰러질 때까지 "Hit" / "Dragged" / "Launch" / "Fall" (누운 사람은 "HitLow" / "HitRoll" / "DraggedLow" / "LaunchLow" / "FreeLow"), 중거리 공격에 맞으면 "Knock", 평소 ""
 
 -- 클립 길이 (ms)
 C.CLIP_MS = {
@@ -162,15 +170,19 @@ C.STING_YANK         = 5      -- 마무리(챔질)는 스콜피아 앞 이만큼
 C.STING_MELEE        = C.STING_YANK + C.STING_DRAG   -- 맞은 거리가 이 안이면 끌려오다 챔질 칸에 닿아 마무리까지 이어진다 (칸). 전에는 7로 따로 정했다
 C.STING_CLOSE        = 6      -- 길이 막혀 마무리까지 못 가는 사람은 스콜피아 앞 이만큼까지만 끌려온다 (칸). C.STING_YANK 보다 커야 한다
 C.STING_PULL_TILES   = 2.5    -- 당김 한 번(C.CLIP_MS.StingPull)에 끌려오는 거리 (칸)
+C.STING_TURN_MS      = 150    -- 맞은 사람이 스콜피아 쪽으로 돌아가는 시간
+C.STING_SCREAM       = "DeathEaten"   -- 꽂히는 순간의 비명 (바닐라 목소리 Voice<Male|Female>... 뒤에 붙는 이름). 짧은 것으로 바꾸려면 "PainFromBite"
+C.LOW_UP_MS          = 1250   -- 일어나기 시작한 지 이만큼까지는 누운 사람으로 친다. 바닐라 일어나기 1.88초 중 가슴이 아직 바닥 가까이에 있는 때까지 (빨리 일어나는 경우는 scorpia_sting.lua 의 lowUpMs)
+C.LOW_CHEST          = 0.28   -- 누워서 찔리는 클립의 첫 자세에서 가슴이 플레이어 좌표보다 뒤에 있는 거리 (칸)
 C.STING_HEALTH       = 12     -- 전체 체력(100)에서 깎는 양 (전에는 25)
 C.STING_DEEP         = 30     -- % 깊은 상처. 나머지는 찢어진 상처
 C.STING_PARTS        = { "Torso_Upper", "Torso_Lower", "UpperArm_L", "UpperArm_R", "ForeArm_L", "ForeArm_R", "Hand_L", "Hand_R" }   -- 이 중 무작위 한 곳. 머리와 목을 뺀 상체 전부 (12-30 사용자. 전에는 가슴만)
 C.STING_NEAR         = { StingPierce = 2, StingPull = 1.15, StingRetrieve = 1.15, StingSlash = 1.15, StingRecoil = 1.15 }   -- Near 클립이 닿는 거리 (칸). Far 는 전부 C.STING_MAX
 
 -- 콤보: 중거리 공격 -> 스팅
+C.COMBO_CUT_MS       = 600    -- 중거리 공격을 맞히고 이만큼 지나면 남은 동작을 끊고 스팅으로 잇는다 (쓸 수 있을 때만)
 C.COMBO_MS           = 2500   -- 중거리 공격 동작이 끝나고 이 안에 맞은 사람에게 스팅을 쓰면 콤보다
-C.COMBO_SKIP_MS      = 1000   -- 콤보일 때 건너뛰는 워닝 앞부분의 한도. 1.95초 중 뒤쪽 0.95초(두 번째로 채는 동작)는 꼭 튼다
-C.COMBO_LAND_MS      = 3400   -- 중거리 공격에 맞은 때부터 스팅이 닿을 때까지. 넘어지기 1.07초 + 바닐라 일어나기 1.88초 = 2.95초보다 뒤여야 맞는다 (일어나는 사람은 스팅에 안 맞는다)
+C.COMBO_SKIP_MS      = 1000   -- 콤보일 때 건너뛰는 워닝 앞부분. 1.95초 중 뒤쪽 0.95초(두 번째로 채는 동작)는 꼭 튼다
 
 -- 스팅 마무리 (시각은 마무리 시작부터. 클립 StingSlash·StingLaunch 와 맞물려 있어 따로 바꾸면 어긋난다)
 C.SLASH_OUT_MS       = 220    -- 스파이크가 뽑히며 몸이 뜨는 때
@@ -206,12 +218,6 @@ end
 
 function C.isMid(clip)
     return clip == "Lash" or clip == "Slam"
-end
-
---- 중거리 공격에 맞고 ms 지난 사람에게 스팅을 시작할 때 건너뛸 워닝 앞부분 (ms)
-function C.comboSkipMs(ms)
-    local warn = C.COMBO_LAND_MS - ms - C.STING_HIT_MS
-    return math.max(0, math.min(C.COMBO_SKIP_MS, C.CLIP_MS.StingWarn - warn))
 end
 
 --- 끌기 시작 뒤 ms 동안 끌려온 거리 (칸). 당길 때마다 확 끌려왔다가 천천히 온다
@@ -289,7 +295,7 @@ function C.sendStab(player, z)
     end
 end
 
--- 스팅 알림. 클라 -> 서버: StingWarn { zid, skip } (skip = 콤보일 때 건너뛰는 워닝 앞부분 ms) / StingPierce { zid, dx, dy, d } (소유 클라. 쏘기 시작한 방향) / StingAim { zid, dx, dy, d } (소유 클라. 고정한 자리), StingHit { zid, x, y, dx, dy, d, cap, fin } (fin = 마무리까지 간다) / StingSlash { zid } (마무리에 맞았다) /
+-- 스팅 알림. 클라 -> 서버: StingWarn { zid, skip } (skip = 콤보일 때 건너뛰는 워닝 앞부분 ms) / StingPierce { zid, dx, dy, d, low } (소유 클라. 쏘기 시작한 방향) / StingAim { zid, dx, dy, d, low } (소유 클라. 고정한 자리. low = 누운 사람을 노린다), StingHit { zid, x, y, dx, dy, d, cap, fin, low, roll } (fin = 마무리까지 간다, roll = 엎드려 있었다) / StingSlash { zid } (마무리에 맞았다) /
 -- StingFree { zid, ms, why } (맞은 본인. why = "shove" 면 밀치고 벗어났다),
 -- StingDrop { zid, why } (끊긴 것을 본 소유 클라). 서버는 같은 이름으로 모든 클라에 전한다 (StingHit 은 StingDrag 로 바뀌고 pid 가 붙는다. StingSlash 는 전하지 않는다). SP 는 서버 파일을 직접 부른다
 -- 중거리 공격도 같은 길로 보낸다: MidAim { zid, clip, dx, dy, d } (칠 자리를 정한 소유 클라), MidHit { zid, clip, x, y, dx, dy, dist } (맞은 본인. 맞은 자리와 밀려나는 방향·거리. 전할 때는 pid 가 붙는다)
