@@ -401,7 +401,7 @@ end
 --   후보: 문·창문·창문 바리케이드·넘을 수 있는 울타리·면 위의 모든 오브젝트·건너편 칸의 고체 오브젝트.
 --   휘는 울타리(BentFences, 바닐라 server/Items/BentFences.lua 에 등록된 철망·철제·나무 울타리 등)는
 --   같은 방향으로 bendFence 를 거듭 불러 단계를 올리고, 마지막 단계에서 바닐라 swapTiles 가 무너뜨린다(collapse).
---   [12-07] 한 번 충돌에 다 무너질 때까지 휜다(이전: 한 단계만). 해머링은 그대로 한 대상씩. [12-07] smashFence(obj, dir) 는 쓰지 않는다: index -1 로 부르면 휜 스프라이트가
+--   [12-07] 한 번 충돌에 다 무너질 때까지 휜다(이전: 한 단계만). 해머링도 12-31 부터 같다. [12-07] smashFence(obj, dir) 는 쓰지 않는다: index -1 로 부르면 휜 스프라이트가
 --   기본 단계 목록에 없어 getTileIndex 가 -1 -> resetFence 로 울타리를 원상복구하고 엉뚱한 칸을 본다(BentFences.java:459).
 --   반대편에서 휜 울타리는 그쪽 방향으로 마저 휜다(같은 방향 엔트리가 없으면 bendFence 가 아무것도 안 한다).
 --   그 밖에는 getThumpableFor 가 고른 것(바리케이드가 있으면 바리케이드 먼저)을 부수고 다음 것을 다시 고른다.
@@ -895,21 +895,22 @@ end
 --   대상 찾기: 서버 좀비의 getThumpTarget 은 비어 있을 수 있다(ThumpPacket.processServer 는 중계만 하고
 --   서버 사본에 대상을 세우지 않는다). 그래서 슬래머가 선 칸의 네 면을 바라보는 방향 순으로 보고
 --   돌진 파괴와 같은 topTarget(바리케이드 먼저)으로 첫 대상을 고른다.
---   부수기: 그 대상 하나만 끝까지 부순다(바리케이드는 판자를 전부, 그 뒤의 문은 남긴다).
---   돌진 파괴와 같은 destroyOne 을 쓰고, 바리케이드처럼 체력이 줄며 남아 있으면 다시 친다.
+--   부수기: 돌진 파괴와 같은 breakObstacles 로 그 면을 한 번에 다 부순다(바리케이드 + 문 등. 사용자 지시 12-31. 전에는 맨 앞 대상 하나만).
+--   하나만 부수는 쪽(breakThumpTarget)은 그라운드슬램과 스콜피아의 벽 내려찍기(S.breakFront)가 쓴다: 그 대상 하나를 끝까지 부순다
+--   (바리케이드는 판자를 전부, 그 뒤의 문은 남긴다). 바리케이드처럼 체력이 줄며 남아 있으면 다시 친다.
 --   건축물(IsoThumpable)은 샌드박스 ThumpOnConstruction 이 꺼져 있으면 Thump 가 아무것도 안 하므로
 --   직접 destroy() 하고 부서지는 소리를 낸다(사용자 지시: 건축물도 즉시 파괴).
 local THUMP_FACES = { "N", "S", "E", "W" }
 
 
--- 슬래머 칸의 네 면. 바라보는 방향과 가까운 면부터.
-local function thumpFaces(z)
+-- 좀비가 선 칸의 네 면. 바라보는 방향과 가까운 면부터. (vx, vy) 를 주면 서버가 아는 방향 대신 그 방향으로 본다
+local function thumpFaces(z, vx, vy)
     local sq = z:getCurrentSquare()
     if not sq then return {} end
     local cell = getCell()
     local fz = sq:getZ()
     local fwd = z:getForwardDirection()
-    local fx, fy = fwd:getX(), fwd:getY()
+    local fx, fy = vx or fwd:getX(), vy or fwd:getY()
     local list = {}
     for _, name in ipairs(THUMP_FACES) do
         local dir = DIRS[name]
@@ -970,7 +971,7 @@ local function thumpBreak(z)
         local t = topTarget(face, z)
         if t then
             local spr = spriteOf(t)
-            local res = breakThumpTarget(face, t, z)
+            local res = "broken=" .. breakObstacles(z, face.sq:getX(), face.sq:getY(), face.name)
             -- 부서짐 = 대상이 칸에서 빠졌거나 그 면의 맨 앞 장애물이 바뀜(창문 깨짐·바리케이드 다 벗김)
             local gone = t:getObjectIndex() == -1 or topTarget(face, z) ~= t
             return "face=" .. face.name .. string.format(" dot=%.2f", face.dot) .. " obj=" .. tostring(spr)
@@ -979,6 +980,20 @@ local function thumpBreak(z)
     end
     return "no target faces=" .. #faces .. " thumpTarget=" .. tostring(tt and spriteOf(tt))
         .. string.format(" at %.2f,%.2f", z:getX(), z:getY()), false
+end
+
+-- 스콜피아의 벽 내려찍기(server/KnoxScorpiaServer.lua): (dx, dy) 쪽 면의 맨 앞 장애물 하나만 부순다 (사용자 지시 12-31).
+-- 비스듬히 보고 있으면 둘째 면까지 본다. 반환: 결과 문자열 (로그용)
+function S.breakFront(z, dx, dy)
+    for _, face in ipairs(thumpFaces(z, dx, dy)) do
+        if face.dot <= 0.35 then break end
+        local t = topTarget(face, z)
+        if t then
+            local spr = spriteOf(t)
+            return "face=" .. face.name .. " obj=" .. tostring(spr) .. " result=" .. breakThumpTarget(face, t, z)
+        end
+    end
+    return "no target"
 end
 
 -- 소유 클라의 ThumpHit 보고 하나 = 주먹이 대상에 닿은 순간 하나.

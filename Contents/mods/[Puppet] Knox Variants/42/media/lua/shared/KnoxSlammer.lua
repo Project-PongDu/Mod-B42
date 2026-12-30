@@ -238,7 +238,7 @@ S.WARN_SOUND = "KnoxSlammer_ChargeWarn"
 -- 문 두드리기(thump) 전용 해머링 (AnimSets/zombie/thump/KnoxSlammer_Thump.xml, anims_X/Zombie/Zombie_KnoxSlammer_ZAttack.x).
 --   문·바리케이드·창문·건축물에 막혀 thump 상태가 되면 바닐라 두드리기 대신 해머링 클립을 튼다.
 --   VAR_THUMP 는 모든 클라가 슬래머에 true 로 세운다(client/KnoxVariants/variants.lua initVariant). 노드 조건이다.
---   주먹이 닿으면 대상을 확정으로 즉시 부순다(사용자 지시 12-07: 확률 없음, 서버 server/KnoxSlammerServer.lua).
+--   주먹이 닿으면 그 면의 장애물(바리케이드 + 문 등)을 확정으로 한 번에 다 부순다(사용자 지시 12-07: 확률 없음, 12-31: 한 번에 전부. 서버 server/KnoxSlammerServer.lua).
 --     바닐라 IsoDoor.Thump 는 1.5칸 안 좀비가 2마리 이상일 때만 피해를 줘서 슬래머 혼자서는 문을 못 부순다.
 --   판정 시각은 애니메이션을 직접 돌리는 소유 클라가 정한다(client/KnoxVariants/slammer.lua clientBlockThumpUpdate).
 --     thump 상태에 들어간 순간 해머링 클립이 0프레임부터 돌므로, 그 시각 + THUMP_HIT_MS(주먹이 닿는 프레임 41/72),
