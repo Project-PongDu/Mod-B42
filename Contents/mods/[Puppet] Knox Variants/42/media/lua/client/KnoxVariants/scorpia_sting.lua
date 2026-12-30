@@ -11,7 +11,7 @@
 -- 기록 e 에 붙는 값: phase = "warn" | "pierce" | "pull" | "retrieve"(거두기) | "slash"(마무리) | "recoil"(반동 버티기),
 --   t0 = 워닝 시작, t1 = 피어스 시작, tr = 마지막 단계 시작, dx·dy = 쏜 방향, d = 겨눈 거리(맞은 뒤에는 지금 단계를 시작할 때 떨어진 거리),
 --   locked = 칠 자리가 고정됐다 (그 전의 dx·dy·d 는 소유 클라가 표적을 따라보며 바꾼다),
---   p = 노리는 플레이어 (소유 클라. 누운 사람은 엔진이 표적에서 빼기도 해서 따로 들고 있다), low = 바닥을 찍는다 (누운 사람용 클립), y = 지금 C.VAR_REACH_Y,
+--   p = 노리는 플레이어 (소유 클라. 누운 사람은 엔진이 표적에서 빼기도 해서 따로 들고 있다), low = 바닥을 찍는다 (누운 사람용 클립), lowY = 지금 C.VAR_REACH_Y,
 --   caught = 찔린 플레이어, cap = 끌려올 거리, pullMs = 다 끌려오는 데 걸리는 시간, dragAt = 끌기 시작, fin = 마무리까지 간다,
 --   freed = 중간에 풀려난 때까지 끈 시간(ms), shoved = 밀치고 벗어났다
 -- 중간에 풀려나지 않으면 마무리와 취소는 모든 클라가 dragAt + pullMs 에 스스로 시작한다 (서버 알림을 기다리지 않는다).
@@ -20,6 +20,8 @@
 --   다른 좀비에게 맞아도 피해만 들어온다 (actiongroups/player/bumped/to_hitreaction.xml: BumpFall 이면 안 감. 쌓인 값은 IsoPlayer.postupdate 가 지운다).
 --   모드의 actiongroups 는 게임이 읽지 않으므로 전용 상태는 만들 수 없다.
 --   동작은 AnimSets/player/bumped/KnoxSting_*.xml 이 KnoxStingAnim(STRING)으로 고르고 KnoxSting<이름>T(0~1)로 재생 위치를 정한다.
+--   옮기는 것은 이 파일이 하므로 클립의 루트(Translation_Data)는 움직이면 안 된다. 노드의 m_useDeferredMovement=false 는 엔진이 적용하지 않아서
+--   (AnimationPlayer.play 가 트랙에 넘기지 않는다, 42.23) 클립에 이동이 들어 있으면 그만큼 더 움직인다.
 --   마무리에 맞으면 같은 bumped 안에서 쓰러지는 동작을 틀고, 다 쓰러지면 BumpFallAnimFinished 로 바닐라 일어나기로 넘긴다 (cultist_throw.lua 와 같은 방법).
 --   남의 플레이어도 같은 식으로 옮긴다: bumped 인 원격 플레이어는 엔진이 위치를 맞춰 주지 않는다 (IsoPlayer.updateRemotePlayer).
 require "KnoxClock"
@@ -334,8 +336,9 @@ local function stepThrown(p, v, now, st)
             _caught[p] = nil
             p:setVariable(VAR, "")
             if v.mine then unlock(p) end
+            -- moved = 좌표로 잰 실제 거리. thrown 과 다르면 다른 것이 같이 밀고 있다
             print(LOG .. "sting down player=" .. name(p) .. " mine=" .. tostring(v.mine) .. " state=" .. st
-                .. string.format(" thrown=%.2f/%.2f", v.done, v.lim))
+                .. string.format(" thrown=%.2f/%.2f moved=%.2f", v.done, v.lim, (dist2(v.x0, v.y0, p:getX(), p:getY()))))
         end
         return
     end
@@ -584,7 +587,7 @@ end
 
 -- skip = 콤보일 때 건너뛰는 워닝 앞부분 (ms). 콤보가 아니면 nil. p = 노리는 플레이어 (소유 클라만)
 function M.begin(e, skip, p)
-    e.phase, e.seen, e.short, e.p, e.y = "warn", e.t0, skip ~= nil, p, 0
+    e.phase, e.seen, e.short, e.p, e.lowY = "warn", e.t0, skip ~= nil, p, 0
     if skip then e.t0 = e.t0 - skip end
 end
 
@@ -662,8 +665,8 @@ local function lowMix(e, now, want)
     local cut = e.yPhase ~= e.phase or (e.phase == "pierce" and now - e.t1 < C.STING_AIM_MS)
     local step = (now - (e.yAt or now)) / LOW_MIX_MS
     e.yPhase, e.yAt = e.phase, now
-    e.y = cut and want or e.y + clamp(want - e.y, -step, step)
-    return e.y
+    e.lowY = cut and want or e.lowY + clamp(want - e.lowY, -step, step)
+    return e.lowY
 end
 
 function M.step(z, e, now, owner)
