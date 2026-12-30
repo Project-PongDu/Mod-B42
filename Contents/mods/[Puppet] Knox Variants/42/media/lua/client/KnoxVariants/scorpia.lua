@@ -537,6 +537,10 @@ function STING.StingPierce(z, k, e, a)
     if e.phase == "warn" then sting.fire(z, e, dx, dy, d) end
 end
 
+function STING.StingAim(z, k, e, a)
+    if not isOwner(z) then sting.onAim(z, e, a) end
+end
+
 function STING.StingDrag(z, k, e, a) sting.onDrag(z, e, a) end
 
 function STING.StingFree(z, k, e, a) sting.onFree(z, e, a) end

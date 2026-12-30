@@ -8,6 +8,7 @@
 --
 -- 기록 e 에 붙는 값: phase = "warn" | "pierce" | "pull" | "retrieve"(거두기) | "slash"(마무리) | "recoil"(반동 버티기),
 --   t0 = 워닝 시작, t1 = 피어스 시작, tr = 마지막 단계 시작, dx·dy = 쏜 방향, d = 겨눈 거리(맞은 뒤에는 지금 단계를 시작할 때 떨어진 거리),
+--   locked = 칠 자리가 고정됐다 (그 전의 dx·dy·d 는 소유 클라가 표적을 따라보며 바꾼다),
 --   caught = 찔린 플레이어, cap = 끌려올 거리, pullMs = 다 끌려오는 데 걸리는 시간, dragAt = 끌기 시작, fin = 마무리까지 간다,
 --   freed = 중간에 풀려난 때까지 끈 시간(ms), shoved = 밀치고 벗어났다
 -- 중간에 풀려나지 않으면 마무리와 취소는 모든 클라가 dragAt + pullMs 에 스스로 시작한다 (서버 알림을 기다리지 않는다).
@@ -34,6 +35,7 @@ local VAR        = C.VAR_CAUGHT
 local WARN_SND   = 450     -- 워닝 시작부터 돌리는 소리까지 (음원 0초 = 동작 0.45초)
 local THROW_SND  = 180     -- 피어스 시작부터 던지는 소리까지 (음원은 0.15초에 터진다. 스파이크를 놓는 때는 0.333초)
 local WAIT_MS    = 3000    -- 소유 클라의 피어스 알림을 이만큼 기다린다
+local AIM_WAIT_MS = 300    -- 맞는 때가 됐는데 고정한 자리를 못 받았으면 이만큼 더 기다린다. 그래도 안 오면 쏘기 시작한 방향으로 판정한다
 local LATE_MS    = 1200    -- 거두기를 시작하고 이만큼 안에 "맞았다"가 오면 끌기로 바꾼다
 local LAG_MS     = 100     -- 풀려났다는 알림이 이보다 늦게 오면 그만큼 건너뛰지 않고 처음부터 튼다
 local HIT_MS     = 400     -- 찔린 순간의 동작 길이
@@ -429,20 +431,48 @@ function M.fire(z, e, dx, dy, d)
     print(LOG .. "sting pierce zid=" .. tostring(z:getOnlineID()) .. string.format(" dir=%.2f,%.2f d=%.2f", dx, dy, d))
 end
 
--- 소유 클라: 워닝이 끝났다. 표적이 지금 서 있는 자리로 고정하고 쏜다. 반환: 쏘지 못하는 이유
-local function aim(z, e)
+-- 소유 클라: 표적이 지금 서 있는 자리. 반환: 방향 dx, dy, 벽에 막히기 전까지 닿는 거리, 표적까지 거리. 볼 수 없으면 nil, 이유
+local function sight(z)
     local t = z:getTarget()
-    if not t or not instanceof(t, "IsoPlayer") or t:isDead() then return "no target" end
-    if math.floor(t:getZ()) ~= math.floor(z:getZ()) then return "target on other floor" end
+    if not t or not instanceof(t, "IsoPlayer") or t:isDead() then return nil, "no target" end
+    if math.floor(t:getZ()) ~= math.floor(z:getZ()) then return nil, "target on other floor" end
     local d, dx, dy = dist2(z:getX(), z:getY(), t:getX(), t:getY())
     d = math.max(d, 0.01)
     dx, dy = dx / d, dy / d
     d = math.min(d, C.STING_MAX)
-    local reach = C.spikeReach(z:getX(), z:getY(), z:getZ(), dx, dy, d)
-    if reach < d then print(LOG .. "sting spike blocked zid=" .. tostring(z:getOnlineID()) .. string.format(" at %.1f of %.1f tiles", reach, d)) end
+    return dx, dy, C.spikeReach(z:getX(), z:getY(), z:getZ(), dx, dy, d), d
+end
+
+-- 소유 클라: 워닝이 끝났다. 표적 쪽으로 쏘기 시작한다 (칠 자리는 C.STING_AIM_MS 에 고정한다). 반환: 쏘지 못하는 이유
+local function aim(z, e)
+    local dx, dy, reach = sight(z)
+    if not dx then return dy end
     M.fire(z, e, dx, dy, reach)
     if isClient() then C.sendSting(getPlayer(), "StingPierce", { zid = z:getOnlineID(), dx = dx, dy = dy, d = reach }) end
     return nil
+end
+
+-- 소유 클라: 피어스 중 표적을 따라본다. final 이면 그 자리로 고정하고 알린다. 표적을 잃었으면 마지막으로 본 자리를 쓴다
+local function track(z, e, final)
+    local dx, dy, reach, d = sight(z)
+    if dx then e.dx, e.dy, e.d = dx, dy, reach end
+    if not final then return end
+    e.locked = true
+    if dx and reach < d then print(LOG .. "sting spike blocked zid=" .. tostring(z:getOnlineID()) .. string.format(" at %.1f of %.1f tiles", reach, d)) end
+    print(LOG .. "sting aim zid=" .. tostring(z:getOnlineID()) .. string.format(" dir=%.2f,%.2f d=%.2f", e.dx, e.dy, e.d) .. (dx and "" or " (target lost: " .. tostring(dy) .. ")"))
+    if isClient() then C.sendSting(getPlayer(), "StingAim", { zid = z:getOnlineID(), dx = e.dx, dy = e.dy, d = e.d }) end
+end
+
+-- 다른 클라: 소유 클라가 고정한 자리를 받았다
+function M.onAim(z, e, a)
+    local dx, dy, d = tonumber(a.dx), tonumber(a.dy), tonumber(a.d)
+    if not e or e.phase ~= "pierce" or e.locked or not dx or not dy or not d then return end
+    if e.struck then
+        print(LOG .. "sting aim came after the strike zid=" .. tostring(z:getOnlineID()))
+        return
+    end
+    e.locked, e.dx, e.dy, e.d = true, dx, dy, d
+    print(LOG .. "sting aim zid=" .. tostring(z:getOnlineID()) .. string.format(" dir=%.2f,%.2f d=%.2f (from owner)", dx, dy, d))
 end
 
 -- 끝 단계로 넘어간다. at = 그 단계가 시작된 시각
@@ -489,8 +519,10 @@ function M.step(z, e, now, owner)
             e.thrown = true
             sound(z, e, "StingThrow")
         end
-        if el >= C.STING_HIT_MS and not e.struck then
+        if owner and not e.locked then track(z, e, el >= C.STING_AIM_MS) end
+        if el >= C.STING_HIT_MS and not e.struck and (e.locked or el >= C.STING_HIT_MS + AIM_WAIT_MS) then
             e.struck = true
+            if not e.locked then print(LOG .. "sting no aim from owner, using pierce direction zid=" .. tostring(z:getOnlineID())) end
             if not e.caught then strike(z, e) end
         end
         if el < C.CLIP_MS.StingPierce then

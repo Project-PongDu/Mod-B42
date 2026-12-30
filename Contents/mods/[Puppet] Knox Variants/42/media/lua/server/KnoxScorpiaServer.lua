@@ -3,7 +3,7 @@
 --                      Stab  { zid }                 반격에 맞았다 (맞은 본인)
 --                      Sting*, Mid*                  스팅과 중거리 공격 알림 (내용은 shared/KnoxScorpia.lua 의 C.sendSting 주석)
 --   클라에 보내는 것 : Play  { zid, clip, dx, dy }  모든 클라. 이미 재생 중인 클라는 무시한다
---                      StingWarn, StingPierce, StingDrag, StingFree, StingDrop, MidAim, MidHit  모든 클라
+--                      StingWarn, StingPierce, StingAim, StingDrag, StingFree, StingDrop, MidAim, MidHit  모든 클라
 -- 판단은 클라가 한다. 서버는 그 좀비가 스콜피아인지, 보낸 사람이 가까이 있는지, 정말 그 공격 중이었는지만 확인한다.
 require "KnoxClock"
 require "KnoxScorpia"
@@ -17,6 +17,7 @@ local MAX_DIST  = 100    -- 보낸 사람과 좀비 사이 (칸). 좀비가 클�
 local REPEAT_MS = 700    -- 같은 좀비의 같은 동작 알림이 겹쳐 오면(소유 클라와 밀친 사람이 둘 다 보냄) 한 번만 전한다
 local STAB_MS   = 4000   -- 반격 시작부터 맞았다는 알림을 받아 주는 시간. 다 뻗는 0.56초 + 왕복 지연
 local STING_MS  = 8000   -- 피어스 시작부터 맞았다는 알림을 받아 주는 시간
+local AIM_MS    = 2000   -- 피어스 시작부터 고정한 자리 알림을 받아 주는 시간. 고정하는 0.33초 + 지연
 local MID_MS    = 4000   -- 중거리 공격이 칠 자리를 정한 때부터 맞았다는 알림을 받아 주는 시간
 local AIM_LAG   = 4      -- 맞은 사람의 서버 좌표가 겨눈 자리에서 이만큼 벗어나도 받아 준다 (칸). 서버 좌표는 마지막 패킷 값이라 뒤처진다
 local _sting = {}        -- [zid] = { t, x, y, who, pid, fin }  쏘고 있는 스팅 (MP)
@@ -184,6 +185,20 @@ function STEP.StingPierce(player, zid, a)
     _sting[zid] = { t = KnoxClock.now(), x = z:getX() + dx * d, y = z:getY() + dy * d }
     sendServerCommand(C.NET, "StingPierce", { zid = zid, dx = dx, dy = dy, d = d })
     return nil, string.format("aim=%.1f,%.1f d=%.1f", _sting[zid].x, _sting[zid].y, d)
+end
+
+function STEP.StingAim(player, zid, a)
+    local s = zid and _sting[zid]
+    if not s then return "no sting" end
+    if s.who then return "already caught " .. s.who end
+    if KnoxClock.now() - s.t > AIM_MS then return "too late" end
+    local z, why = scorpiaNear(player, zid)
+    if not z then return why end
+    local dx, dy, d = tonumber(a.dx), tonumber(a.dy), tonumber(a.d)
+    if not dx or not dy or not d or d < 0 or d > C.STING_MAX + 0.01 then return "bad args" end
+    s.x, s.y = z:getX() + dx * d, z:getY() + dy * d
+    sendServerCommand(C.NET, "StingAim", { zid = zid, dx = dx, dy = dy, d = d })
+    return nil, string.format("aim=%.1f,%.1f d=%.1f", s.x, s.y, d)
 end
 
 function STEP.StingHit(player, zid, a)

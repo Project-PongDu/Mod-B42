@@ -27,7 +27,8 @@
 ---              피해: 전체 체력 -C.MID_HEALTH + 비틀거림. 상처(긁힘 C.MID_SCRATCH %, 나머지 찢어진 상처)는 그 부위 옷의 긁힘 방어도만큼 막힌다. 좀비 감염 없음.
 ---   스팅     : 스파이크로 멀리 있는 플레이어를 찔러 끌고 온다. 워닝 -> 피어스 -> 리트리브 (2026-12-30 사용자 결정).
 ---              워닝    : 스파이크를 올가미처럼 머리 위로 돌리며 경고음을 낸다. 그동안 표적을 따라본다.
----              피어스  : 시작하는 순간 표적이 서 있던 자리로 쏜다. C.STING_HIT_MS 에 그 자리에 있는 사람이 맞는다.
+---              피어스  : 스파이크를 놓는 순간(C.STING_AIM_MS)까지 표적을 따라보다가 그때 서 있던 자리로 고정한다. C.STING_HIT_MS 에 그 자리에 있는 사람이 맞는다.
+---                        (12-30 사용자: 시작할 때 고정하면 걷기만 해도 피해진다. 고정 뒤 0.2초라 걷는 사람(0.39칸)은 맞고 달리는 사람(0.76칸)은 피한다)
 ---                        벽과 닫힌 문, 막아 둔 창문에는 막힌다. 창문과 담장은 지나간다. 누워 있거나 차에 탄 사람은 안 맞는다.
 ---              리트리브: 빗나가면 스파이크만 거둔다. 맞으면 끌고 온다 (최대 C.STING_DRAG 칸).
 ---              마무리  : 맞은 거리가 C.STING_MELEE 칸 안이면 앞 C.STING_YANK 칸에 들어온 순간 스파이크를 뒤로 확 빼 공중으로 띄우고(챔질. 그때 스파이크가 뽑힌다),
@@ -143,6 +144,7 @@ C.STING_MAX          = 15     -- 닿는 거리 (칸)
 C.STING_MIN          = 5      -- 표적이 이보다 가까우면 안 쓴다 (칸). 돌리는 동안 더 다가온 사람은 맞을 수 있다
 C.STING_COOLDOWN_MS  = 10000  -- 다 거둔 뒤부터 (임시값)
 C.STING_CHECK_MS     = 300    -- 판단 간격
+C.STING_AIM_MS       = 330    -- 피어스 시작부터 이때까지 표적을 따라보고, 이때 서 있던 자리로 고정한다. 클립에서 스파이크를 놓는 때(0.333초)
 C.STING_HIT_MS       = 533    -- 피어스 시작부터 맞는 때까지
 C.STING_RADIUS       = 0.6    -- 겨눈 자리에서 이 안에 있으면 맞는다 (칸, 임시값)
 C.STING_MELEE        = 7      -- 맞은 거리가 이 안이면 마무리까지 이어진다 (칸)
@@ -266,7 +268,7 @@ function C.sendStab(player, z)
     end
 end
 
--- 스팅 알림. 클라 -> 서버: StingWarn { zid } / StingPierce { zid, dx, dy, d } (소유 클라), StingHit { zid, x, y, dx, dy, d, cap, fin } (fin = 마무리까지 간다) / StingSlash { zid } (마무리에 맞았다) /
+-- 스팅 알림. 클라 -> 서버: StingWarn { zid } / StingPierce { zid, dx, dy, d } (소유 클라. 쏘기 시작한 방향) / StingAim { zid, dx, dy, d } (소유 클라. 고정한 자리), StingHit { zid, x, y, dx, dy, d, cap, fin } (fin = 마무리까지 간다) / StingSlash { zid } (마무리에 맞았다) /
 -- StingFree { zid, ms, why } (맞은 본인. why = "shove" 면 밀치고 벗어났다),
 -- StingDrop { zid, why } (끊긴 것을 본 소유 클라). 서버는 같은 이름으로 모든 클라에 전한다 (StingHit 은 StingDrag 로 바뀌고 pid 가 붙는다. StingSlash 는 전하지 않는다). SP 는 서버 파일을 직접 부른다
 -- 중거리 공격도 같은 길로 보낸다: MidAim { zid, clip, dx, dy, d } (칠 자리를 정한 소유 클라), MidHit { zid, clip } (맞은 본인. 전할 때는 pid 가 붙는다)
