@@ -18,7 +18,7 @@ local REPEAT_MS = 700    -- 같은 좀비의 같은 동작 알림이 겹쳐 오�
 local STAB_MS   = 4000   -- 반격 시작부터 맞았다는 알림을 받아 주는 시간. 다 뻗는 0.56초 + 왕복 지연
 local STING_MS  = 8000   -- 피어스 시작부터 맞았다는 알림을 받아 주는 시간
 local STING_LAG = 4      -- 맞은 사람의 서버 좌표가 겨눈 자리에서 이만큼 벗어나도 받아 준다 (칸). 서버 좌표는 마지막 패킷 값이라 뒤처진다
-local _sting = {}        -- [zid] = { t, x, y, who, pid }  쏘고 있는 스팅 (MP)
+local _sting = {}        -- [zid] = { t, x, y, who, pid, fin }  쏘고 있는 스팅 (MP)
 local _last = {}         -- [zid] = { clip, t }
 local _counter = {}      -- [zid] = { t, hit = { [플레이어 이름] = true } }  최근 반격 (MP). 찌른 직후 죽어도 피해가 들어가게 사망 때 지우지 않는다
 
@@ -124,6 +124,10 @@ local function hurtSting(player)
     hurt(player, "sting", C.STING_HEALTH, C.STING_DEEP, C.STING_PARTS)
 end
 
+local function hurtSlash(player)
+    hurt(player, "slash", C.SLASH_HEALTH, C.SLASH_DEEP, C.SLASH_PARTS)
+end
+
 -- 보낸 사람 가까이에 있는 살아 있는 스콜피아인지. 아니면 nil, 이유
 local function scorpiaNear(player, zid)
     local z = zid and findZombie(zid)
@@ -163,9 +167,21 @@ function STING.StingHit(player, zid, a)
     local x, y, dx, dy, d, cap = tonumber(a.x), tonumber(a.y), tonumber(a.dx), tonumber(a.dy), tonumber(a.d), tonumber(a.cap)
     if not x or not y or not dx or not dy or not d or not cap or cap < 0 or cap > C.STING_DRAG then return "bad args" end
     s.who, s.pid = tostring(player:getUsername()), player:getOnlineID()
+    s.fin = a.fin == true and d <= C.STING_MELEE
     hurtSting(player)
-    sendServerCommand(C.NET, "StingDrag", { zid = zid, pid = s.pid, x = x, y = y, dx = dx, dy = dy, d = d, cap = cap })
-    return nil, string.format("d=%.1f cap=%.1f", d, cap)
+    sendServerCommand(C.NET, "StingDrag", { zid = zid, pid = s.pid, x = x, y = y, dx = dx, dy = dy, d = d, cap = cap, fin = s.fin })
+    return nil, string.format("d=%.1f cap=%.1f fin=%s", d, cap, tostring(s.fin))
+end
+
+function STING.StingSlash(player, zid, a)
+    local s = zid and _sting[zid]
+    if not s or s.pid ~= player:getOnlineID() then return "not caught" end
+    if not s.fin then return "no finisher for this sting" end
+    if KnoxClock.now() - s.t > STING_MS then return "too late" end
+    _sting[zid] = nil
+    if player:isDead() then return "dead" end
+    hurtSlash(player)
+    return nil
 end
 
 function STING.StingFree(player, zid, a)
@@ -186,7 +202,8 @@ end
 -- SP 는 이 함수를 직접 부른다: 할 일은 피해뿐이다
 function C.onSting(player, step, args)
     if not isServer() then
-        if step == "StingHit" and not player:isDead() then hurtSting(player) end
+        if player:isDead() then return end
+        if step == "StingHit" then hurtSting(player) elseif step == "StingSlash" then hurtSlash(player) end
         return
     end
     local fn = STING[step]

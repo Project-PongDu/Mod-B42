@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 스콜피아 스팅 당기기 (1.2초 되풀이): 찌른 사람을 스파이크로 끌어당긴다.
+<!-- 스콜피아 스팅 당기기 (1.2초 클립을 0.9초에 되풀이): 찌른 사람을 스파이크로 끌어당긴다.
      StingPullNear(0)와 StingPullFar(1)를 KnoxScorpiaReach(FLOAT)만큼 섞는다. 섞는 칸은 삼각형이어야 해서 셋째 점이 하나 더 있고, KnoxScorpiaReachY 는 안 쓰므로 늘 0 이다.
      client/KnoxVariants/scorpia.lua 가 KnoxScorpiaAnim(STRING)으로 고르고 KnoxScorpiaStingPullT(0~1)로 재생 위치를 정한다. 제자리 동작이다.
      상태 폴더: attack, attack-network, bumped, face-target, idle, lunge, lunge-network, pathfind, thump, turnalerted, walktoward, walktoward-network.

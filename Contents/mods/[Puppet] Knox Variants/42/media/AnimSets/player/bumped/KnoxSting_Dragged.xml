@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 스콜피아의 스팅에 찔린 플레이어 (bumped): 끌려가는 동안 (1.2초 되풀이). client/KnoxVariants/scorpia_sting.lua 가 KnoxStingAnim(STRING)으로 고르고 KnoxStingDraggedT(0~1)로 재생 위치를 정한다.
+<!-- 스콜피아의 스팅에 찔린 플레이어 (bumped): 끌려가는 동안 (1.2초 클립을 0.9초에 되풀이). client/KnoxVariants/scorpia_sting.lua 가 KnoxStingAnim(STRING)으로 고르고 KnoxStingDraggedT(0~1)로 재생 위치를 정한다.
      몸이 끌려가는 것도 그 파일이 한다(클립에 루트모션 없음). bumped 에서 나가는 것도 그 파일이 정하므로 이벤트를 두지 않는다. -->
 <animNode>
 	<m_Name>KnoxSting_Dragged</m_Name>

@@ -112,7 +112,7 @@ local function play(z, k, clip, dx, dy, why)
     return _seq[k]
 end
 
--- 맞아도 비틀거리지 않는 동작 중인지 (버티기, 반격, 스파이크를 거두는 동안)
+-- 맞아도 비틀거리지 않는 동작 중인지 (버티기, 반격, 스팅의 거두기·마무리·반동 버티기)
 local function bracing(k)
     local e = _seq[k]
     if e == nil or C.isStride(e.clip) then return false end

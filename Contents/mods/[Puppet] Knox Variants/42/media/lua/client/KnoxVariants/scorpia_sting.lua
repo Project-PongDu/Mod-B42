@@ -1,23 +1,26 @@
--- 스콜피아 스팅 (B42, 클라): 워닝 -> 피어스 -> 리트리브의 진행과, 찔려서 끌려오는 플레이어. 규칙·수치는 shared/KnoxScorpia.lua 머리 주석.
+-- 스콜피아 스팅 (B42, 클라): 워닝 -> 피어스 -> 리트리브 -> 마무리나 취소의 진행과, 찔린 플레이어. 규칙·수치는 shared/KnoxScorpia.lua 머리 주석.
 --
 --   M.begin(e)               : 워닝을 시작한 기록 e 를 채운다 (scorpia.lua 가 부른다)
 --   M.step(z, e, now, owner) : 이번 업데이트에 틀 클립. 반환: 클립, 재생 위치(0~1), 거리 섞기 값. 끝났으면 nil, 이유
 --   M.ended(z, e, why, owner): 끝나거나 끊겼다. 소리를 끄고 끌려오던 내 플레이어를 놓는다
---   M.absorbs(e)             : 지금 맞아도 비틀거리지 않는 단계인지 (거두는 동안만)
+--   M.absorbs(e)             : 지금 맞아도 비틀거리지 않는 단계인지 (거두기·마무리·반동 버티기)
 --
--- 기록 e 에 붙는 값: phase = "warn" | "pierce" | "pull" | "retrieve", t0 = 워닝 시작, t1 = 피어스 시작, tr = 거두기 시작,
---   dx·dy = 쏜 방향, d = 겨눈 거리, caught = 찔린 플레이어, cap = 끌려올 거리, dragAt = 끌기 시작, freed = 풀려난 때까지 끈 시간(ms)
+-- 기록 e 에 붙는 값: phase = "warn" | "pierce" | "pull" | "retrieve"(거두기) | "slash"(마무리) | "recoil"(반동 버티기),
+--   t0 = 워닝 시작, t1 = 피어스 시작, tr = 마지막 단계 시작, dx·dy = 쏜 방향, d = 겨눈 거리(맞은 뒤에는 지금 단계를 시작할 때 떨어진 거리),
+--   caught = 찔린 플레이어, cap = 끌려올 거리, pullMs = 다 끌려오는 데 걸리는 시간, dragAt = 끌기 시작, fin = 마무리까지 간다,
+--   freed = 중간에 풀려난 때까지 끈 시간(ms), shoved = 밀치고 벗어났다
+-- 중간에 풀려나지 않으면 마무리와 취소는 모든 클라가 dragAt + pullMs 에 스스로 시작한다 (서버 알림을 기다리지 않는다).
 --
 -- [찔린 사람] 바닐라 bumped 상태에 넣고 BumpFall 을 켜 둔다. 이 상태에서는 엔진이 이동과 문 열기를 막고, 피격 동작으로 가는 길이 없어서
 --   다른 좀비에게 맞아도 피해만 들어온다 (actiongroups/player/bumped/to_hitreaction.xml: BumpFall 이면 안 감. 쌓인 값은 IsoPlayer.postupdate 가 지운다).
 --   모드의 actiongroups 는 게임이 읽지 않으므로 전용 상태는 만들 수 없다.
 --   동작은 AnimSets/player/bumped/KnoxSting_*.xml 이 KnoxStingAnim(STRING)으로 고르고 KnoxSting<이름>T(0~1)로 재생 위치를 정한다.
+--   마무리에 맞으면 같은 bumped 안에서 쓰러지는 동작을 틀고, 다 쓰러지면 BumpFallAnimFinished 로 바닐라 일어나기로 넘긴다 (cultist_throw.lua 와 같은 방법).
 --   남의 플레이어도 같은 식으로 옮긴다: bumped 인 원격 플레이어는 엔진이 위치를 맞춰 주지 않는다 (IsoPlayer.updateRemotePlayer).
 require "KnoxClock"
 require "KnoxScorpia"
 require "KnoxSlammer"
 require "KnoxCultistThrow"
-require "ISUI/ISUIElement"
 require "TimedActions/ISTimedActionQueue"
 local C     = KnoxScorpia
 local SLAM  = KnoxSlammer
@@ -31,19 +34,24 @@ local WARN_SND   = 450     -- 워닝 시작부터 돌리는 소리까지 (음원
 local THROW_SND  = 100     -- 피어스 시작부터 던지는 소리까지
 local WAIT_MS    = 3000    -- 소유 클라의 피어스 알림을 이만큼 기다린다
 local LATE_MS    = 1200    -- 거두기를 시작하고 이만큼 안에 "맞았다"가 오면 끌기로 바꾼다
-local OVER_MS    = 2500    -- 끌기가 끝나야 할 때를 이만큼 넘기면 풀린 것으로 본다 (알림을 못 받았을 때)
+local LAG_MS     = 100     -- 풀려났다는 알림이 이보다 늦게 오면 그만큼 건너뛰지 않고 처음부터 튼다
 local HIT_MS     = 400     -- 찔린 순간의 동작 길이
+local LAUNCH_MS  = 450     -- 챔질에 떠서 날아오는 동작 길이 (C.SLASH_HIT_MS 에 맞는다)
+local FALL_MS    = 1067    -- 마무리에 맞고 쓰러지는 동작 길이
+local LINGER_MS  = 1500    -- 다 쓰러진 뒤 bumped 를 벗어날 때까지 기다리는 한도
+local UP_WAIT_MS = 400     -- 남의 플레이어는 그 사람 화면에서 일어나기를 이만큼 기다렸다가 일으킨다 (내 화면이 앞서 있으면 먼저 일어났다가 다시 눕는다)
+local SLASH_SND  = 270     -- 마무리 시작부터 베는 소리까지
+local RECOIL_SND = 60      -- 반동 버티기 시작부터 스파이크가 뽑혀 돌아가는 소리까지
 local ENTER_MS   = 600     -- 이만큼 지나도 bumped 상태가 아니면 놓는다
 local LOST_MS    = 2000    -- 스콜피아가 이만큼 업데이트되지 않으면 놓는다
 local STUCK      = 1.2     -- 밀었는데도 이만큼 뒤처지면 충돌에 막힌 것으로 보고 그만 민다 (칸)
-local AFTER_MS   = 500     -- 풀려난 뒤 이만큼은 상호작용 키를 무시한다 (연타하던 키로 문이 열리지 않게)
+local SHOVE_MS   = 500     -- 풀려난 뒤 이 안에 대기 상태가 되면 바닐라 밀기를 한다
 local FREE_SKIP  = 120     -- 끌던 자세에서 거두기로 넘어갈 때 건너뛰는 시간. 거두기 클립의 이 시각 자세가 끌기 자세와 이어진다
 -- 거두기 클립의 토막 (ms): 버티기 / 감기(거리만큼 늘인다) / 일어서기
 local R_HOLD, R_REEL = 220, 1120
 
 local _caught = {}   -- [IsoPlayer] = 끌려오는 기록
-local _after  = {}   -- [IsoPlayer] = { untilMs, shoveBy, dx, dy }  풀려난 직후
-local _bar    = nil  -- 연타 게이지
+local _after  = {}   -- [IsoPlayer] = { shoveBy, dx, dy }  풀려난 직후 밀기를 기다리는 중
 
 local function name(p) return tostring(p:getUsername()) end
 local function stateOf(p) return SLAM.normState(p:getCurrentActionContextStateName()) or "" end
@@ -54,7 +62,8 @@ local function dist2(x0, y0, x1, y1)
     return math.sqrt(dx * dx + dy * dy), dx, dy
 end
 
-function M.absorbs(e) return e.phase == "retrieve" or e.freed ~= nil end
+local ABSORB = { retrieve = true, slash = true, recoil = true }
+function M.absorbs(e) return ABSORB[e.phase] == true or e.freed ~= nil end
 
 -- ── 소리 ────────────────────────────────────────────────────────────────────
 -- 단계는 클라마다 따로 진행하므로 소리도 따로 낸다. playSound 는 다른 클라에 다시 방송하므로 playSoundImpl 만 쓴다
@@ -81,38 +90,12 @@ local function setClip(p, v, clip, t)
     end
 end
 
-local function showBar(p, v)
-    if _bar then return end
-    local i = p:getPlayerNum()
-    local w, h = 260, 58
-    local x = getPlayerScreenLeft(i) + (getPlayerScreenWidth(i) - w) / 2
-    local y = getPlayerScreenTop(i) + getPlayerScreenHeight(i) * 0.64
-    local b = ISUIElement:new(x, y, w, h)
-    b.key = getKeyName(getCore():getKey(KeybindId.INTERACT))
-    b.label = getText("IGUI_KnoxVariants_sting_escape")
-    b.fill = 0
-    b.render = function(self)
-        self:drawRect(0, 0, self.width, self.height, 0.6, 0, 0, 0)
-        self:drawTextCentre("[" .. self.key .. "]  " .. self.label, self.width / 2, 9, 1, 1, 1, 1, UIFont.Medium)
-        self:drawRect(12, 40, self.width - 24, 8, 0.9, 0.2, 0.2, 0.2)
-        self:drawRect(12, 40, (self.width - 24) * self.fill, 8, 1, 0.94, 0.49, 0.35)
-    end
-    b:initialise()
-    b:addToUIManager()
-    _bar = b
-end
-
-local function hideBar()
-    if not _bar then return end
-    _bar:removeFromUIManager()
-    _bar = nil
-end
-
--- 스파이크에 꿰인다. v: mine = 내 플레이어, x0·y0 = 맞은 자리, dx·dy = 스콜피아 쪽 방향, cap = 끌려올 거리, dragAt = 끌기 시작
+-- 스파이크에 꿰인다. v: mine = 내 플레이어, x0·y0 = 맞은 자리, dx·dy = 스콜피아 쪽 방향, cap = 끌려올 거리, dragAt = 끌기 시작,
+--   fin = 마무리까지 간다, gap = 마무리 동안 더 날아올 거리
 local function catch(p, z, v)
     _after[p] = nil
     _caught[p] = v
-    v.t0, v.z, v.done, v.keys = KnoxClock.now(), z, 0, 0
+    v.t0, v.z, v.done, v.mx, v.my = KnoxClock.now(), z, 0, v.dx, v.dy
     v.pullMs = C.stingPullMs(v.cap)
     if v.mine then
         ISTimedActionQueue.clear(p)
@@ -133,7 +116,14 @@ local function catch(p, z, v)
     p:setTargetAndCurrentDirection(v.dx, v.dy)
     setClip(p, v, "Hit", 0)
     print(LOG .. "caught player=" .. name(p) .. " zid=" .. tostring(z:getOnlineID()) .. " mine=" .. tostring(v.mine) .. " from=" .. tostring(v.from)
-        .. string.format(" at=%.2f,%.2f dir=%.2f,%.2f cap=%.2f pull=%dms", v.x0, v.y0, v.dx, v.dy, v.cap, math.floor(v.pullMs)))
+        .. string.format(" at=%.2f,%.2f dir=%.2f,%.2f cap=%.2f pull=%dms", v.x0, v.y0, v.dx, v.dy, v.cap, math.floor(v.pullMs)) .. " fin=" .. tostring(v.fin))
+end
+
+-- 막아 둔 입력을 돌려준다 (내 플레이어)
+local function unlock(p)
+    p:setBannedAttacking(false)
+    p:setIgnoreAimingInput(false)
+    p:setIgnoreContextKey(false)
 end
 
 -- 풀려난다. shove = 바닐라 밀기를 하며 벗어난다
@@ -145,33 +135,38 @@ local function release(p, v, shove, why)
     p:setHitReaction("")
     p:setBumpFall(false)
     if v.mine then
-        hideBar()
         p:setBumpDone(true)
         p:setBumpType("")
         p:setDefaultState()
-        p:setBannedAttacking(false)
-        p:setIgnoreAimingInput(false)
-        _after[p] = { untilMs = now + AFTER_MS, shoveBy = shove and now + AFTER_MS or nil, dx = v.dx, dy = v.dy }
+        unlock(p)
+        if shove then _after[p] = { shoveBy = now + SHOVE_MS, dx = v.dx, dy = v.dy } end
     end
-    print(LOG .. "released player=" .. name(p) .. " why=" .. why .. " mine=" .. tostring(v.mine) .. " keys=" .. v.keys
+    print(LOG .. "released player=" .. name(p) .. " why=" .. why .. " mine=" .. tostring(v.mine) .. " shove=" .. tostring(shove)
         .. string.format(" dragged=%.2f/%.2f after=%dms", v.done, v.cap, math.floor(ms)))
     return ms
+end
+
+-- 내 플레이어가 풀려난 것을 스콜피아 기록과 서버에 알린다
+local function freeOwn(p, v, shove, why)
+    local ms = release(p, v, shove, why)
+    v.e.freed, v.e.shoved = ms, shove
+    C.sendSting(p, "StingFree", { zid = v.z:getOnlineID(), ms = ms, why = shove and "shove" or why })
 end
 
 -- 이번 업데이트 몫을 옮긴다 (컬티스트의 날아가기와 같은 방법)
 local function move(p, v, want)
     if want <= v.done or v.stuck then return end
     if v.mine then
-        local ahead = (p:getX() - v.x0) * v.dx + (p:getY() - v.y0) * v.dy
+        local ahead = (p:getX() - v.x0) * v.mx + (p:getY() - v.y0) * v.my
         if v.done - ahead > STUCK then
             v.stuck = true
-            print(LOG .. "drag stopped by collision player=" .. name(p) .. string.format(" at=%.2f want=%.2f", ahead, want))
+            print(LOG .. "stopped by collision player=" .. name(p) .. string.format(" at=%.2f want=%.2f", ahead, want))
             return
         end
         local step = (want - v.done) / math.max(1 - p:getSlowFactor(), 0.2)
-        p:moveUnmodded(v.dx * step, v.dy * step)
+        p:moveUnmodded(v.mx * step, v.my * step)
     else
-        local x, y = v.x0 + v.dx * want, v.y0 + v.dy * want
+        local x, y = v.x0 + v.mx * want, v.y0 + v.my * want
         p:setX(x)
         p:setY(y)
         p:setLastX(x)
@@ -181,12 +176,71 @@ local function move(p, v, want)
     v.done = want
 end
 
--- 게이지 (0~1): 끌려온 시간 + 연타
-local function gauge(v, x) return x / v.pullMs + v.keys * C.STING_KEY end
+-- 공중에서 뼈날에 맞았다: 뒤로 날아가기 시작한다. at = 맞은 시각
+local function throwBack(p, v, at)
+    local x, y = p:getX(), p:getY()
+    local short = math.max(0, v.cap + v.gap - v.done)   -- 맞는 자리까지 덜 온 거리 (프레임 사이거나 가구에 걸림). 떨어지는 자리가 늘 같게 그만큼 덜 날린다
+    local dist = math.max(0, C.SLASH_THROW - short)
+    local lim, wall = THROW.limit(x, y, p:getZ(), -v.dx, -v.dy, dist)
+    v.thrown, v.lim, v.short = at, lim, short
+    v.x0, v.y0, v.mx, v.my, v.done, v.stuck = x, y, -v.dx, -v.dy, 0, nil
+    p:setBumpFallType("pushedFront")
+    p:playerVoiceSound("PainFromFallLow")
+    local dx, dy = x - v.z:getX(), y - v.z:getY()
+    print(LOG .. "slashed player=" .. name(p) .. " zid=" .. tostring(v.z:getOnlineID()) .. " mine=" .. tostring(v.mine)
+        .. string.format(" at=%.2f,%.2f dist=%.2f throw=%.2f/%.2f", x, y, math.sqrt(dx * dx + dy * dy), lim, dist)
+        .. " wall=" .. tostring(wall))
+    if v.mine then C.sendSting(p, "StingSlash", { zid = v.z:getOnlineID() }) end
+end
+
+-- 맞고 날아가 쓰러지는 중. 스콜피아가 죽거나 멀어져도 끝까지 간다
+local function stepThrown(p, v, now, st)
+    if v.over then
+        if not v.mine and now - v.over > UP_WAIT_MS then p:setVariable("BumpFallAnimFinished", true) end
+        -- 일어나기로 넘어간 뒤에 클립 변수를 지운다 (먼저 지우면 바닐라 넘어짐 노드가 잠깐 나온다)
+        if st ~= "bumped" or now - v.over > LINGER_MS then
+            _caught[p] = nil
+            p:setVariable(VAR, "")
+            if v.mine then unlock(p) end
+            print(LOG .. "down player=" .. name(p) .. " mine=" .. tostring(v.mine) .. " state=" .. st
+                .. string.format(" thrown=%.2f/%.2f", v.done, v.lim))
+        end
+        return
+    end
+    if p:isDead() or (v.mine and p:isDeathDragDown()) then
+        release(p, v, false, "dead while thrown")
+        return
+    end
+    if v.mine then
+        p:setBannedAttacking(true)
+        if st ~= "bumped" then   -- 다른 것이 상태를 바꿨다
+            v.over = now
+            return
+        end
+    end
+    local t = now - v.thrown
+    p:setTargetAndCurrentDirection(v.dx, v.dy)
+    setClip(p, v, "Fall", math.min(t / FALL_MS, 0.999))
+    move(p, v, math.min(v.lim, C.slashThrown(t) - v.short))
+    if not v.landed and t >= C.SLASH_THROW_MS then
+        v.landed = true
+        p:setFallOnFront(false)
+        p:setOnFloor(true)
+        p:getEmitter():playSoundImpl("FallHeavy", nil)
+    end
+    if t >= FALL_MS then
+        if v.mine then p:setVariable("BumpFallAnimFinished", true) end
+        v.over = now
+    end
+end
 
 local function stepCaught(p, v)
     local now = KnoxClock.now()
     local st = stateOf(p)
+    if v.thrown then
+        stepThrown(p, v, now, st)
+        return
+    end
     if v.mine then
         local z, why = v.z, nil
         if p:isDead() or p:isDeathDragDown() then why = "dead"   -- isDeathDragDown: 물려 죽는 동작을 기다리는 중. 대기 상태로 돌아가야 나온다
@@ -194,13 +248,11 @@ local function stepCaught(p, v)
         elseif now - (v.e.seen or now) > LOST_MS then why = "scorpia lost"
         elseif st ~= "bumped" and now - v.t0 > ENTER_MS then why = "left bumped state=" .. st end
         if why then
-            local ms = release(p, v, false, why)
-            v.e.freed = ms
-            C.sendSting(p, "StingFree", { zid = z:getOnlineID(), ms = ms, why = why })
+            freeOwn(p, v, false, why)
             return
         end
-    elseif p:isDead() or v.z:isDead() or now > v.dragAt + v.pullMs + OVER_MS then
-        release(p, v, false, "remote over")
+    elseif p:isDead() or v.z:isDead() then
+        release(p, v, false, "remote dead")
         return
     end
     if st == "bumped" and not p:isBumpFall() then p:setBumpFall(true) end
@@ -211,45 +263,43 @@ local function stepCaught(p, v)
         setClip(p, v, "Hit", clamp((now - v.t0) / HIT_MS, 0, 0.99))
         return
     end
-    local len = C.CLIP_MS.StingPull
-    setClip(p, v, "Dragged", math.min((x % len) / len, 0.99))
-    move(p, v, math.min(v.cap, C.stingMoved(x)))
-    if not v.mine then return end
-    local down = p:isInteractButtonDown()
-    if down and not v.down then v.keys = v.keys + 1 end
-    v.down = down
-    local g = gauge(v, x)
-    showBar(p, v)
-    _bar.fill = clamp(g, 0, 1)
-    if g >= 1 then
-        local ms = release(p, v, true, x >= v.pullMs and "pulled all the way" or "broke free")
-        v.e.freed = ms
-        C.sendSting(p, "StingFree", { zid = v.z:getOnlineID(), ms = ms, why = "free" })
+    if x < v.pullMs then
+        local len = C.CLIP_MS.StingPull
+        setClip(p, v, "Dragged", math.min((x % len) / len, 0.99))
+        move(p, v, math.min(v.cap, C.stingMoved(x)))
+        if v.stuck then freeOwn(p, v, true, "stuck") end
+        return
     end
+    if not v.fin then
+        if v.mine then freeOwn(p, v, true, "pulled all the way") else release(p, v, false, "remote pulled all the way") end
+        return
+    end
+    -- 마무리: 떠서 날아온다
+    local y = x - v.pullMs
+    if y < C.SLASH_HIT_MS then
+        setClip(p, v, "Launch", y / LAUNCH_MS)
+        move(p, v, v.cap + v.gap * C.slashFlown(y))
+        return
+    end
+    throwBack(p, v, v.dragAt + v.pullMs + C.SLASH_HIT_MS)
+    stepThrown(p, v, now, st)
 end
 
 -- 풀려난 직후: 대기 상태가 된 다음 업데이트에 바닐라 밀기를 한다 (IsoPlayer 가 밀기 키를 받았을 때와 같은 순서)
 local function stepAfter(p, a)
-    local now = KnoxClock.now()
-    if a.shoveBy and not p:isDead() then
-        local st = stateOf(p)
-        if st ~= "bumped" then
-            a.shoveBy = nil
-            p:setTargetAndCurrentDirection(a.dx, a.dy)
-            p:setMeleeDelay(0)
-            p:setDoShove(true)
-            p:setDoGrapple(false)
-            p:setIsAiming(false)
-            p:AttemptAttack(0)
-            print(LOG .. "shove off player=" .. name(p) .. " state=" .. st)
-        elseif now > a.shoveBy then
-            a.shoveBy = nil
-            print(LOG .. "shove skipped player=" .. name(p) .. " state=" .. st)
-        end
-    end
-    if now >= a.untilMs then
+    local st = stateOf(p)
+    if p:isDead() or KnoxClock.now() > a.shoveBy then
         _after[p] = nil
-        p:setIgnoreContextKey(false)
+        print(LOG .. "shove skipped player=" .. name(p) .. " state=" .. st)
+    elseif st ~= "bumped" then
+        _after[p] = nil
+        p:setTargetAndCurrentDirection(a.dx, a.dy)
+        p:setMeleeDelay(0)
+        p:setDoShove(true)
+        p:setDoGrapple(false)
+        p:setIsAiming(false)
+        p:AttemptAttack(0)
+        print(LOG .. "shove off player=" .. name(p) .. " state=" .. st)
     end
 end
 
@@ -274,8 +324,6 @@ Events.OnTick.Add(function()
     if not list then return end
     for i = 1, #list do stepCaught(list[i], _caught[list[i]]) end
 end)
-
-Events.OnPlayerDeath.Add(function() hideBar() end)
 
 -- 꿰여 있는 동안은 어떤 행동도 시작하지 못한다 (인벤토리·단축키·우클릭 메뉴가 전부 이 함수로 들어온다)
 local function blocked(action)
@@ -305,6 +353,12 @@ local function canBeHit(p, z)
     return true, nil
 end
 
+-- 스콜피아 기록에 찔린 사람을 적는다
+local function hook(e, p, cap, d, dx, dy, dragAt, fin)
+    e.caught, e.cap, e.d, e.dx, e.dy, e.dragAt, e.fin = p, cap, d, dx, dy, dragAt, fin
+    e.pullMs = C.stingPullMs(cap)
+end
+
 -- 겨눈 자리에 있는 내 플레이어를 찌른다. 이 클라의 플레이어만 판정한다
 local function strike(z, e)
     local tx, ty = z:getX() + e.dx * e.d, z:getY() + e.dy * e.d
@@ -322,13 +376,18 @@ local function strike(z, e)
                 local d, dx, dy = dist2(p:getX(), p:getY(), z:getX(), z:getY())
                 d = math.max(d, 0.01)
                 dx, dy = dx / d, dy / d
-                local want = clamp(d - C.STING_STOP, 0, C.STING_DRAG)
-                local cap, wall = want, nil
-                if want > 0 then cap, wall = THROW.limit(p:getX(), p:getY(), p:getZ(), dx, dy, want) end
-                if wall then print(LOG .. "drag path blocked at " .. tostring(wall) .. string.format(" cap=%.2f/%.2f", cap, want)) end
-                e.caught, e.cap, e.d, e.dx, e.dy, e.dragAt = p, cap, d, -dx, -dy, e.t1 + C.CLIP_MS.StingPierce
-                catch(p, z, { mine = true, e = e, x0 = p:getX(), y0 = p:getY(), dx = dx, dy = dy, cap = cap, dragAt = e.dragAt })
-                C.sendSting(p, "StingHit", { zid = z:getOnlineID(), x = p:getX(), y = p:getY(), dx = dx, dy = dy, d = d, cap = cap })
+                -- 마무리까지 가려면 스콜피아 바로 앞까지 길이 트여 있어야 한다
+                local near = d <= C.STING_MELEE
+                local want = clamp(d - C.STING_CLOSE, 0, C.STING_DRAG)
+                local need = near and math.max(0, d - C.SLASH_DIST) or want
+                local cap, wall = need, nil
+                if need > 0 then cap, wall = THROW.limit(p:getX(), p:getY(), p:getZ(), dx, dy, need) end
+                if wall then print(LOG .. "drag path blocked at " .. tostring(wall) .. string.format(" free=%.2f/%.2f", cap, need)) end
+                cap = math.min(cap, want)
+                local fin = near and wall == nil
+                hook(e, p, cap, d, -dx, -dy, e.t1 + C.CLIP_MS.StingPierce, fin)
+                catch(p, z, { mine = true, e = e, x0 = p:getX(), y0 = p:getY(), dx = dx, dy = dy, cap = cap, dragAt = e.dragAt, fin = fin, gap = d - cap - C.SLASH_DIST })
+                C.sendSting(p, "StingHit", { zid = z:getOnlineID(), x = p:getX(), y = p:getY(), dx = dx, dy = dy, d = d, cap = cap, fin = fin })
                 return
             end
         end
@@ -375,9 +434,19 @@ local function aim(z, e)
     return nil
 end
 
-local function reel(z, e, now, from)
+-- 끝 단계로 넘어간다. at = 그 단계가 시작된 시각
+local function last(z, e, phase, at)
     hush(z, e, "StingPull")
-    e.phase, e.tr = "retrieve", now - from
+    e.phase, e.tr = phase, at
+    print(LOG .. phase .. " zid=" .. tostring(z:getOnlineID()) .. string.format(" dist=%.2f", e.d))
+end
+
+-- 단계 시작 뒤 at ms 에 소리를 한 번 낸다
+local function cue(z, e, el, at, what)
+    e.cued = e.cued or {}
+    if el < at or e.cued[what] then return end
+    e.cued[what] = true
+    sound(z, e, what)
 end
 
 function M.step(z, e, now, owner)
@@ -419,24 +488,40 @@ function M.step(z, e, now, owner)
         if e.caught then
             e.phase = "pull"
         else
-            reel(z, e, now, 0)
+            last(z, e, "retrieve", now)
         end
     end
     if e.phase == "pull" then
         local x = math.max(0, now - e.dragAt)
-        if e.freed == nil and x > C.stingPullMs(e.cap) + OVER_MS then e.freed = x end
-        if e.freed == nil then
+        if e.freed == nil and x < e.pullMs then
             local len = C.CLIP_MS.StingPull
             local n = math.floor(x / len)
             if n ~= e.pulls then
                 e.pulls = n
                 sound(z, e, "StingPull")
             end
-            e.left = e.d - math.min(e.cap, C.stingMoved(x))
-            return "StingPull", math.min(x / len - n, 0.999), C.stingReach("StingPull", e.left)
+            return "StingPull", math.min(x / len - n, 0.999), C.stingReach("StingPull", e.d - math.min(e.cap, C.stingMoved(x)))
         end
-        e.d = e.d - math.min(e.cap, C.stingMoved(e.freed))
-        reel(z, e, now, FREE_SKIP)
+        local ms = e.freed or e.pullMs
+        e.d = e.d - math.min(e.cap, C.stingMoved(ms))
+        if e.freed ~= nil and not e.shoved then
+            last(z, e, "retrieve", now - FREE_SKIP)
+        else
+            last(z, e, e.freed == nil and e.fin and "slash" or "recoil", math.max(e.dragAt + ms, now - LAG_MS))
+        end
+    end
+    if e.phase == "slash" then
+        local el, len = now - e.tr, C.CLIP_MS.StingSlash
+        if el >= len then return nil, "done" end
+        cue(z, e, el, 0, "StingYank")
+        cue(z, e, el, SLASH_SND, "StingSlash")
+        return "StingSlash", el / len, C.stingReach("StingSlash", C.SLASH_DIST + (e.d - C.SLASH_DIST) * (1 - C.slashFlown(el)))
+    end
+    if e.phase == "recoil" then
+        local el, len = now - e.tr, C.CLIP_MS.StingRecoil
+        if el >= len then return nil, "done" end
+        cue(z, e, el, RECOIL_SND, "StingRecoil")
+        return "StingRecoil", el / len, C.stingReach("StingRecoil", e.d)
     end
     -- 거두기: 감는 토막만 거리만큼 늘인다
     local el, len = now - e.tr, C.CLIP_MS.StingRetrieve
@@ -461,7 +546,7 @@ function M.ended(z, e, why, owner)
     end
     local p = e.caught
     local v = p and _caught[p]
-    if v and v.e == e then
+    if v and v.e == e and not v.thrown then   -- 이미 베여 날아가는 중이면 끝까지 쓰러진다
         local ms = release(p, v, false, "scorpia " .. why)
         if v.mine then C.sendSting(p, "StingFree", { zid = z:getOnlineID(), ms = ms, why = "dropped" }) end
     end
@@ -493,17 +578,17 @@ function M.onDrag(z, e, a)
         elseif e.phase == "retrieve" and e.freed == nil and now - e.tr < LATE_MS then
             e.phase = "pull"
         end
-        e.caught, e.cap, e.d, e.dx, e.dy, e.dragAt = p, cap, d, -dx, -dy, at
+        hook(e, p, cap, d, -dx, -dy, at, a.fin == true)
     end
-    catch(p, z, { mine = false, e = e or {}, x0 = tonumber(a.x), y0 = tonumber(a.y), dx = dx, dy = dy, cap = cap, dragAt = at })
+    catch(p, z, { mine = false, e = e or {}, x0 = tonumber(a.x), y0 = tonumber(a.y), dx = dx, dy = dy, cap = cap, dragAt = at, fin = a.fin == true, gap = d - cap - C.SLASH_DIST })
 end
 
 function M.onFree(z, e, a)
     local p = findPlayer(tonumber(a.pid))
     if not p or p:isLocalPlayer() then return end
-    if e and e.caught == p then e.freed = tonumber(a.ms) end
+    if e and e.caught == p and e.phase == "pull" then e.freed, e.shoved = tonumber(a.ms), a.why == "shove" end
     local v = _caught[p]
-    if v then release(p, v, false, "remote " .. tostring(a.why)) end
+    if v and not v.thrown then release(p, v, false, "remote " .. tostring(a.why)) end
 end
 
 return M

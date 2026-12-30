@@ -23,31 +23,39 @@
 ---              워닝    : 스파이크를 올가미처럼 머리 위로 돌리며 경고음을 낸다. 그동안 표적을 따라본다.
 ---              피어스  : 시작하는 순간 표적이 서 있던 자리로 쏜다. C.STING_HIT_MS 에 그 자리에 있는 사람이 맞는다.
 ---                        벽과 닫힌 문, 막아 둔 창문에는 막힌다. 창문과 담장은 지나간다. 누워 있거나 차에 탄 사람은 안 맞는다.
----              리트리브: 빗나가면 스파이크만 거둔다. 맞으면 맞은 자리에서 C.STING_DRAG 칸까지 끌고 온다 (앞 C.STING_STOP 칸에서 멈춤).
----              끌려오는 사람: 아무것도 못 한다. 상호작용 키를 연타하면 더 빨리 풀려난다. 다 끌려오거나 게이지가 차면 바닐라 밀기를 하며 풀려난다.
+---              리트리브: 빗나가면 스파이크만 거둔다. 맞으면 끌고 온다 (최대 C.STING_DRAG 칸, 앞 C.STING_CLOSE 칸까지만).
+---              마무리  : 맞은 거리가 C.STING_MELEE 칸 안이면 앞 C.STING_CLOSE 칸에 들어온 순간 스파이크를 뒤로 확 빼 공중으로 띄우고(그때 스파이크가 뽑힌다),
+---                        날아오는 사람을 오른팔 뼈날로 올려 벤다 (C.SLASH_HIT_MS). 맞은 사람은 스콜피아에게서 5칸 떨어진 자리까지 날아가 쓰러진다. 벽에 막히면 거기까지만 날아간다.
+---              취소    : 그보다 멀리서 맞았거나 끌려오는 길이 막혔으면 바닐라 밀기를 하며 스파이크에서 벗어난다.
+---                        스콜피아는 당기던 힘이 풀려 뒤로 넘어질 뻔하다가 스파이크로 뒷바닥을 짚고 버틴다 (StingRecoil).
+---              끌려오는 사람: 풀려나거나 쓰러질 때까지 아무것도 못 한다. 벗어날 방법은 동료가 스콜피아를 휘청이게 하는 것뿐이다.
 ---                        다른 좀비에게 맞으면 피해는 그대로 들어가지만 피격 동작은 나오지 않는다 (바닐라 bumped + BumpFall 상태에는 피격으로 가는 길이 없다).
 ---                        죽으면 스파이크에서 떨어져 바닐라대로 쓰러진다.
 ---              끊김    : 워닝부터 끌어오는 중까지 스콜피아가 맞아서 비틀거리거나 버티게 되면 끊기고, 끌려오던 사람은 놓인다.
+---                        거두기·마무리·반동 버티기 중에는 피해만 받고 비틀거리지 않는다.
 ---              피해    : 전체 체력 -C.STING_HEALTH + 상처 한 곳(C.STING_DEEP % 깊은 상처, 나머지 찢어진 상처). 좀비 감염 없음, 옷 방어 없음.
----                        돌리는 스파이크에는 피해가 없다.
+---                        마무리에 맞으면 -C.SLASH_HEALTH + 깊은 상처 하나가 더 들어간다. 돌리는 스파이크에는 피해가 없다.
 ---
 --- [권위 분리]
 ---   * 스트라이드 판단·이동·버티는 동안의 이동 고정은 소유 클라 (client/KnoxVariants/scorpia.lua).
 ---   * 넘어짐 막기와 동작 클립은 모든 클라가 각자 한다. 넘어짐 판정은 피격 패킷으로 모든 클라에 온다.
 ---   * 밀치기는 때린 사람의 클라가 넘어짐 판정을 끄므로 그 클라가 버티기나 반격을 시작하고 서버에 알린다.
 ---   * 반격에 맞았는지는 각 클라가 자기 플레이어만 자기 화면 기준으로 판정하고(비틀거림도 그 자리에서) 서버에 알린다.
----   * 스팅: 언제 쓰고 어디로 쏠지는 소유 클라, 맞았는지와 언제 풀려나는지는 맞는 사람의 클라가 정한다 (client/KnoxVariants/scorpia_sting.lua).
----     끌려오는 자리는 모든 클라가 같은 식(C.stingMoved)으로 옮긴다. bumped 상태의 원격 플레이어는 엔진이 위치를 맞춰 주지 않기 때문이다.
+---   * 스팅: 언제 쓰고 어디로 쏠지는 소유 클라, 맞았는지, 마무리까지 가는지, 언제 풀려나는지는 맞는 사람의 클라가 정한다 (client/KnoxVariants/scorpia_sting.lua).
+---     끌려오고 날아가는 자리는 모든 클라가 같은 식(C.stingMoved, C.slashFlown, C.slashThrown)으로 옮긴다. bumped 상태의 원격 플레이어는 엔진이 위치를 맞춰 주지 않기 때문이다.
 ---   * 서버(server/KnoxScorpiaServer.lua)는 시작 알림을 다른 클라에 전하고, 반격과 스팅 피해를 넣는다. SP 는 피해만 같은 파일을 직접 부른다.
 ---
 --- [클립] media/anims_X/Zombie/Zombie_KnoxScorpia_<이름>.x
 ---   Idle 6.0초 / Walk 1.0초 / StrideL·StrideR 1.5초 / BraceBack 1.9초 / BraceFront 1.8초 / BraceCounter 1.6초
----   StingWarn 1.95초 / StingPierceNear·Far 0.933초 / StingPullNear·Far 1.2초(되풀이) / StingRetrieveNear·Far 1.767초
+---   StingWarn 1.95초 / StingPierceNear·Far 0.933초 / StingPullNear·Far 1.2초(0.9초에 되풀이) / StingRetrieveNear·Far 1.767초
+---   StingSlashNear·Far 1.333초 (앞으로 0.3칸) / StingRecoilNear·Far 2.2초 (뒤로 0.2칸)
 ---     Near·Far 는 몸은 같고 스파이크가 닿는 거리만 다르다(C.STING_NEAR 칸과 15칸). 노드가 C.VAR_REACH 만큼 섞는다 (m_2DBlends).
----   찔린 사람: media/anims_X/Bob/Bob_KnoxScorpia_StingHit 0.4초 / StingDragged 1.2초(되풀이). 이동은 클립에 없고 코드가 한다
+---   찔린 사람: media/anims_X/Bob/Bob_KnoxScorpia_StingHit 0.4초 / StingDragged 1.2초(0.9초에 되풀이) / StingLaunch 0.45초 / StingFall 1.067초.
+---     이동은 클립에 없고 코드가 한다 (떠 있는 높이만 클립에 있다)
 ---   Crawl 0.7초 / CrawlIdle / CrawlTurnL·R / CrawlLungeStart·Success·Fail
 ---   엔진은 뼈 크기 키를 적용하지 않는다(AnimationPlayer 가 위치·회전만 섞는다). 그래서 셰이더에 보내는 신호는 빈 뼈의 높이로 넣었다:
 ---     Bip01_Prop1 높이 2 -> 10 : 스파이크를 Bip01_BackPack 자리로 직접 조종하는 세기 0 -> 1 (평소 0 이면 서 있는 모양으로 흔들린다)
+---     Bip01_Prop1 높이 10 -> 18 : 조종 중인 스파이크의 고리를 등 뒤로 빼는 정도 0 -> 1 (마무리의 챔질)
 ---     Bip01_Prop1 옆 자리 1 -> 8 : 조종 중인 줄이 팽팽한 정도 0 -> 1 (1 이면 등 위에서 날까지 곧은 줄)
 ---     Bip01_Prop2 높이 2 -> 10 : 턱을 다무는 정도 0 -> 1 (평소 20도 벌림)
 ---   바닐라 클립에서 두 뼈는 높이 1 아래라 신호가 0 이다.
@@ -67,7 +75,7 @@ C.KIND = "scorpia"
 C.VAR_KIND = "KVScorpia"         -- BOOL. 걷기·서기·기어가기 노드의 조건
 C.VAR_ANIM = "KnoxScorpiaAnim"   -- STRING. "" 또는 C.CLIP_MS 의 클립 이름
 C.VAR_REACH = "KnoxScorpiaReach" -- FLOAT. 스팅 클립의 Near(0) 와 Far(1) 를 섞는 비율
-C.VAR_CAUGHT = "KnoxStingAnim"   -- STRING (플레이어). 스파이크에 꿰인 동안 "Hit" / "Dragged", 평소 ""
+C.VAR_CAUGHT = "KnoxStingAnim"   -- STRING (플레이어). 스파이크에 찔려 쓰러질 때까지 "Hit" / "Dragged" / "Launch" / "Fall", 평소 ""
 
 -- 클립 길이 (ms)
 C.CLIP_MS = {
@@ -78,8 +86,10 @@ C.CLIP_MS = {
     BraceCounter = 1600,
     StingWarn     = 1950,
     StingPierce   = 933,
-    StingPull     = 1200,
+    StingPull     = 900,    -- 당김 한 번. 클립은 1.2초
     StingRetrieve = 1767,
+    StingSlash    = 1333,
+    StingRecoil   = 2200,
 }
 
 -- 스트라이드
@@ -107,14 +117,24 @@ C.STING_COOLDOWN_MS  = 10000  -- 다 거둔 뒤부터 (임시값)
 C.STING_CHECK_MS     = 300    -- 판단 간격
 C.STING_HIT_MS       = 533    -- 피어스 시작부터 맞는 때까지
 C.STING_RADIUS       = 0.6    -- 겨눈 자리에서 이 안에 있으면 맞는다 (칸, 임시값)
-C.STING_DRAG         = 7      -- 끌려오는 거리 (칸)
-C.STING_STOP         = 1.15   -- 스콜피아 앞 이만큼에서 멈춘다 (칸)
-C.STING_PULL_TILES   = 5 / 3  -- 당김 한 번(C.CLIP_MS.StingPull)에 끌려오는 거리 (칸)
-C.STING_KEY          = 0.06   -- 연타 한 번에 게이지가 차는 양. 게이지는 시간만큼도 차서 다 끌려올 때 1 이 된다
+C.STING_MELEE        = 7      -- 맞은 거리가 이 안이면 마무리까지 이어진다 (칸)
+C.STING_DRAG         = 6      -- 끌려오는 거리 한도 (칸)
+C.STING_CLOSE        = 3      -- 스콜피아 앞 이만큼까지만 끌려온다. 마무리는 여기서 시작한다 (칸)
+C.STING_PULL_TILES   = 2.5    -- 당김 한 번(C.CLIP_MS.StingPull)에 끌려오는 거리 (칸)
 C.STING_HEALTH       = 25     -- 전체 체력(100)에서 깎는 양
 C.STING_DEEP         = 30     -- % 깊은 상처. 나머지는 찢어진 상처
 C.STING_PARTS        = { "Torso_Upper" }   -- 찔리는 곳
-C.STING_NEAR         = { StingPierce = 2, StingPull = 1.15, StingRetrieve = 1.15 }   -- Near 클립이 닿는 거리 (칸). Far 는 전부 C.STING_MAX
+C.STING_NEAR         = { StingPierce = 2, StingPull = 1.15, StingRetrieve = 1.15, StingSlash = 1.15, StingRecoil = 1.15 }   -- Near 클립이 닿는 거리 (칸). Far 는 전부 C.STING_MAX
+
+-- 스팅 마무리 (시각은 마무리 시작부터. 클립 StingSlash·StingLaunch 와 맞물려 있어 따로 바꾸면 어긋난다)
+C.SLASH_OUT_MS       = 220    -- 스파이크가 뽑히며 몸이 뜨는 때
+C.SLASH_HIT_MS       = 370    -- 뼈날에 맞는 때
+C.SLASH_DIST         = 1.15   -- 맞는 자리: 스콜피아 앞 (칸)
+C.SLASH_THROW        = 4.15   -- 맞고 뒤로 날아가는 거리 (칸). 1.15 + 4.15 - 스콜피아가 나아간 0.3 = 5칸 떨어진 자리
+C.SLASH_THROW_MS     = 615    -- 날아가는 시간. 이때 땅에 닿는다
+C.SLASH_HEALTH       = 20     -- 전체 체력(100)에서 깎는 양
+C.SLASH_DEEP         = 100    -- % 깊은 상처
+C.SLASH_PARTS        = { "Torso_Upper", "Torso_Lower" }   -- 이 중 무작위 한 곳
 
 -- 차에 부딪힌 속도 (m/s). 바닐라는 5부터 넘어질 수 있고 9.8 부터 무조건 넘어진다 (임시값: 10 = 약 36km/h)
 C.CAR_FALL_SPEED  = 10
@@ -128,7 +148,7 @@ function C.isStride(clip)
     return clip == "StrideL" or clip == "StrideR"
 end
 
---- 스파이크에 꿰여 끌려오는 플레이어인지. 다른 특좀은 이때 넘어뜨리거나 날리지 않는다 (피해는 각자 그대로 넣는다)
+--- 스팅에 찔려 끌려오거나 마무리에 맞아 날아가는 플레이어인지. 다른 특좀은 이때 넘어뜨리거나 날리지 않는다 (피해는 각자 그대로 넣는다)
 function C.isCaught(p)
     return p:getVariableString(C.VAR_CAUGHT) ~= ""
 end
@@ -157,6 +177,18 @@ function C.stingPullMs(dist)
     return b
 end
 
+--- 마무리 시작 뒤 ms 에, 시작한 자리에서 맞는 자리까지 가는 길의 몇 할을 왔는지 (0~1). 뽑힌 뒤에는 고른 속도로 날아온다
+function C.slashFlown(ms)
+    if ms >= C.SLASH_HIT_MS then return 1 end
+    if ms >= C.SLASH_OUT_MS then return 0.17 + 0.83 * (ms - C.SLASH_OUT_MS) / (C.SLASH_HIT_MS - C.SLASH_OUT_MS) end
+    return 0.17 * (math.max(0, ms) / C.SLASH_OUT_MS) ^ 7.16
+end
+
+--- 마무리에 맞은 뒤 ms 동안 뒤로 날아간 거리 (칸)
+function C.slashThrown(ms)
+    return C.SLASH_THROW * (1 - (1 - math.max(0, math.min(1, ms / C.SLASH_THROW_MS))) ^ 1.6)
+end
+
 --- 스파이크가 dist 칸 앞에 닿게 하는 C.VAR_REACH 값
 function C.stingReach(clip, dist)
     local near = C.STING_NEAR[clip]
@@ -176,8 +208,9 @@ function C.sendStab(player, z)
     end
 end
 
--- 스팅 알림. 클라 -> 서버: StingWarn { zid } / StingPierce { zid, dx, dy, d } (소유 클라), StingHit { zid, x, y, dx, dy, d, cap } / StingFree { zid, ms, why } (맞은 본인),
--- StingDrop { zid, why } (끊긴 것을 본 소유 클라). 서버는 같은 이름으로 모든 클라에 전한다 (StingHit 은 StingDrag 로 바뀌고 pid 가 붙는다). SP 는 서버 파일을 직접 부른다
+-- 스팅 알림. 클라 -> 서버: StingWarn { zid } / StingPierce { zid, dx, dy, d } (소유 클라), StingHit { zid, x, y, dx, dy, d, cap, fin } (fin = 마무리까지 간다) / StingSlash { zid } (마무리에 맞았다) /
+-- StingFree { zid, ms, why } (맞은 본인. why = "shove" 면 밀치고 벗어났다),
+-- StingDrop { zid, why } (끊긴 것을 본 소유 클라). 서버는 같은 이름으로 모든 클라에 전한다 (StingHit 은 StingDrag 로 바뀌고 pid 가 붙는다. StingSlash 는 전하지 않는다). SP 는 서버 파일을 직접 부른다
 function C.sendSting(player, step, args)
     if isClient() then
         sendClientCommand(player, C.NET, step, args)

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 스콜피아의 스팅에 찔린 플레이어 (bumped): 챔질에 떠서 날아오는 동안 (0.45초, 0.37초에 맞는다). client/KnoxVariants/scorpia_sting.lua 가 KnoxStingAnim(STRING)으로 고르고 KnoxStingLaunchT(0~1)로 재생 위치를 정한다.
+     몸이 끌려가는 것도 그 파일이 한다(클립에 루트모션 없음). bumped 에서 나가는 것도 그 파일이 정하므로 이벤트를 두지 않는다. -->
+<animNode>
+	<m_Name>KnoxSting_Launch</m_Name>
+	<m_AnimName>Bob_KnoxScorpia_StingLaunch</m_AnimName>
+	<m_ConditionPriority>20</m_ConditionPriority>
+	<m_useDeferredMovement>false</m_useDeferredMovement>
+	<m_Looped>false</m_Looped>
+	<m_BlendTime>0.08</m_BlendTime>
+	<m_SyncTrackingEnabled>false</m_SyncTrackingEnabled>
+	<m_TrackTimeToVariable>KnoxStingLaunchT</m_TrackTimeToVariable>
+	<m_Conditions>
+		<m_Name>KnoxStingAnim</m_Name>
+		<m_Type>STRING</m_Type>
+		<m_StringValue>Launch</m_StringValue>
+	</m_Conditions>
+</animNode>

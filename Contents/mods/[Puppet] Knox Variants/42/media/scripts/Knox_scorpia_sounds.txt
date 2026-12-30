@@ -66,4 +66,52 @@ module Base
             distanceMax = 35,
         }
     }
+
+    /* hooking the caught player off the ground */
+    sound KnoxScorpia_StingYank
+    {
+        category = Zombie,
+        is3D = true,
+        maxInstancesPerEmitter = 1,
+
+        clip
+        {
+            file = media/sound/KnoxScorpia_StingYank.ogg,
+            volume = 1.0,
+            distanceMin = 3,
+            distanceMax = 45,
+        }
+    }
+
+    /* forearm blade slash on the airborne player */
+    sound KnoxScorpia_StingSlash
+    {
+        category = Zombie,
+        is3D = true,
+        maxInstancesPerEmitter = 1,
+
+        clip
+        {
+            file = media/sound/KnoxScorpia_StingSlash.ogg,
+            volume = 1.0,
+            distanceMin = 3,
+            distanceMax = 45,
+        }
+    }
+
+    /* caught player shoves off: spike snaps back and stabs the ground behind */
+    sound KnoxScorpia_StingRecoil
+    {
+        category = Zombie,
+        is3D = true,
+        maxInstancesPerEmitter = 1,
+
+        clip
+        {
+            file = media/sound/KnoxScorpia_StingRecoil.ogg,
+            volume = 1.0,
+            distanceMin = 3,
+            distanceMax = 40,
+        }
+    }
 }

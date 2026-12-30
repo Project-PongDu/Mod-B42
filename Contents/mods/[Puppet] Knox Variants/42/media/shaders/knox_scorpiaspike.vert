@@ -23,7 +23,8 @@ uniform float FinalScale = 1.0;
 // ---- Scorpia spike: shared by knox_scorpiaspike.vert and aim_outline_solid.vert, keep both copies identical ----
 // The spike is one long tube of vertebrae plus a twin blade. No bone chain exists for it, so the curve is rebuilt here from two bones:
 //   Bip01_BackPack = where the blade root goes, Bip01_Prop1 height = how strongly the clip steers it (y <= 2: idle sway, y >= 9.8: full control),
-//   Bip01_Prop1 sideways = how taut the line is while steered (|x| <= 1: hanging curve, |x| >= 8: straight from a hook above the back to the blade).
+//   Bip01_Prop1 sideways = how taut the line is while steered (|x| <= 1: hanging curve, |x| >= 8: straight from a hook above the back to the blade),
+//   Bip01_Prop1 height above 10 = how far that hook is yanked backwards (18: all the way, then the line folds over the head to the blade).
 // Mesh rules (exporter must follow): SkinWeights block order Spine1, BackPack, Pelvis, Prop1 and every spike vertex uses all four, so
 // boneIndices.xyzw are always those bones no matter how a body mod orders the skeleton. BackPack share = 1 - distance from blade / bind length.
 // Spare vertebrae sit at the root in the bind pose and only come out when the line is long: their distance goes past the bind length by
@@ -151,6 +152,7 @@ vec3 ksSpike(vec3 vtx, vec3 nrm, vec4 bw, vec4 bi, out vec3 outN)
 	mat4 pelv = inv * flip * MatrixPalette[int(bi.z)] * flip;
 	float steer = clamp((MatrixPalette[int(bi.w)][3].y - 2.0) / 7.8, 0.0, 1.0);
 	float taut = clamp((abs(MatrixPalette[int(bi.w)][3].x) - 1.0) / 7.0, 0.0, 1.0);
+	float yank = clamp((MatrixPalette[int(bi.w)][3].y - 10.0) / 8.0, 0.0, 1.0);
 	vec3 v = vec3(vtx.xy, -vtx.z);
 	vec3 n = normalize(vec3(nrm.xy, -nrm.z));
 	bool thorn = dot(nrm, nrm) > 20.25;
@@ -195,6 +197,10 @@ vec3 ksSpike(vec3 vtx, vec3 nrm, vec4 bw, vec4 bi, out vec3 outN)
 	lineLen -= lineOff;
 	vec3 ha = KS_ROOT + KS_ROOT_DIR * 0.21;
 	vec3 hb = lineAt - lineDir * 0.25;
+	// yanked line: up and back out of the root, a tight turn far behind, then forward over the head (world directions)
+	vec3 ky = mat3(inv) * vec3(-0.09, 0.37, -0.56);
+	vec3 kyUp = mat3(inv) * vec3(0.0, 1.0, 0.0);
+	vec3 kyTop = KS_ROOT + ky + kyUp * 0.075 + mat3(inv) * vec3(0.0, 0.0, 0.12);
 	vec3 foldUp = vec3(0.0, 0.0, -1.0);
 	float foldRoll = 0.0;
 	if (fold > 0.0) foldUp = normalize(mix(vec3(0.0, 0.0, -1.0), vec3(-0.85749, 0.51450, 0.00000), back));
@@ -212,6 +218,12 @@ vec3 ksSpike(vec3 vtx, vec3 nrm, vec4 bw, vec4 bi, out vec3 outN)
 				vec3 l = i < 3 ? KS_ROOT * (w * w * w) + ha * (3.0 * w * w * r) + hb * (3.0 * w * r * r) + lineAt * (r * r * r)
 					: lineAt + lineDir * (i == 3 ? min(0.30, lineLen / 3.0) : i == 4 ? lineLen * 0.55 : lineLen);
 				q = mix(q, l, taut);
+			}
+			if (yank > 0.0 && i < 5)
+			{
+				vec3 l = i == 0 ? KS_ROOT + ky * 0.36 : i == 1 ? KS_ROOT + ky * 0.78 - kyUp * 0.02 : i == 2 ? KS_ROOT + ky
+					: i == 3 ? kyTop : mix(kyTop, tip, 0.45) - kyUp * 0.05;
+				q = mix(q, l, yank);
 			}
 			p = mix(p, q, steer);
 		}
