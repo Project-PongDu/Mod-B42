@@ -371,6 +371,7 @@ local function thinkSting(z, k)
         if d then skip(z, k, "sting", d) end
         return false
     end
+    if d <= C.MID_MAX and now >= (_midReady[k] or 0) then return false end   -- 중거리 공격이 닿는 거리. 그쪽을 쓸 수 있으면 스팅을 아낀다
     _skip.sting[k] = nil
     sting.begin(play(z, k, "StingWarn", dx, dy, string.format("target %.1f tiles away", d)))
     if isClient() then C.sendSting(getPlayer(), "StingWarn", { zid = z:getOnlineID() }) end
