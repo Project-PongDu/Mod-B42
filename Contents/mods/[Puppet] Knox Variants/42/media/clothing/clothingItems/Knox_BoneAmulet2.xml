@@ -1,0 +1,11 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<clothingItem>
+	<m_MaleModel>skinned\clothes\Knox_BoneAmulet_M2</m_MaleModel>
+	<m_FemaleModel>skinned\clothes\Knox_BoneAmulet_F2</m_FemaleModel>
+	<m_GUID>33aee13a-187b-524e-947d-6d1539361e8e</m_GUID>
+	<m_Static>false</m_Static>
+	<m_AllowRandomHue>false</m_AllowRandomHue>
+	<m_AllowRandomTint>false</m_AllowRandomTint>
+	<m_AttachBone></m_AttachBone>
+	<textureChoices>KnoxVariants\BoneAmulet2</textureChoices>
+</clothingItem>

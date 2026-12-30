@@ -1,0 +1,69 @@
+/* 뼈 부적 목걸이: 스콜피아 처치 보상. 끝 숫자 = 단계 (0 송곳니 3개, 1 송곳니 2개, 2 송곳니 1개).
+   모양·아이콘·툴팁이 단계마다 달라 아이템을 셋으로 나눈다. 효과와 단계 교체는 lua/server/KnoxBoneAmuletServer.lua. */
+module Base
+{
+    model KnoxBoneAmuletGround0
+    {
+        mesh = WorldItems/Knox_BoneAmulet_G0,
+        texture = KnoxVariants/BoneAmulet0,
+    }
+
+    model KnoxBoneAmuletGround1
+    {
+        mesh = WorldItems/Knox_BoneAmulet_G1,
+        texture = KnoxVariants/BoneAmulet1,
+    }
+
+    model KnoxBoneAmuletGround2
+    {
+        mesh = WorldItems/Knox_BoneAmulet_G2,
+        texture = KnoxVariants/BoneAmulet2,
+    }
+}
+
+module KnoxVariants
+{
+    imports
+    {
+        Base
+    }
+
+    item KnoxBoneAmulet0
+    {
+        DisplayCategory = Accessory,
+        ItemType = base:clothing,
+        Weight = 0.1,
+        Icon = KnoxBoneAmulet0,
+        BodyLocation = base:necklace,
+        ClothingItem = Knox_BoneAmulet0,
+        Cosmetic = true,
+        Tooltip = Tooltip_KnoxBoneAmulet0,
+        WorldStaticModel = KnoxBoneAmuletGround0,
+    }
+
+    item KnoxBoneAmulet1
+    {
+        DisplayCategory = Accessory,
+        ItemType = base:clothing,
+        Weight = 0.1,
+        Icon = KnoxBoneAmulet1,
+        BodyLocation = base:necklace,
+        ClothingItem = Knox_BoneAmulet1,
+        Cosmetic = true,
+        Tooltip = Tooltip_KnoxBoneAmulet1,
+        WorldStaticModel = KnoxBoneAmuletGround1,
+    }
+
+    item KnoxBoneAmulet2
+    {
+        DisplayCategory = Accessory,
+        ItemType = base:clothing,
+        Weight = 0.1,
+        Icon = KnoxBoneAmulet2,
+        BodyLocation = base:necklace,
+        ClothingItem = Knox_BoneAmulet2,
+        Cosmetic = true,
+        Tooltip = Tooltip_KnoxBoneAmulet2,
+        WorldStaticModel = KnoxBoneAmuletGround2,
+    }
+}

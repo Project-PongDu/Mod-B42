@@ -296,4 +296,16 @@
 		<path>media/clothing/clothingItems/Shoes_CowboyBoots_Fancy.xml</path>
 		<guid>71ee1582-b3c9-4568-a249-76c86faa6855</guid>
 	</files>
+	<files>
+		<path>media/clothing/clothingItems/Knox_BoneAmulet0.xml</path>
+		<guid>73003ba7-2855-5e87-a705-4583c2366578</guid>
+	</files>
+	<files>
+		<path>media/clothing/clothingItems/Knox_BoneAmulet1.xml</path>
+		<guid>1e3896b8-2ebd-5dba-9836-53de16da9a1b</guid>
+	</files>
+	<files>
+		<path>media/clothing/clothingItems/Knox_BoneAmulet2.xml</path>
+		<guid>33aee13a-187b-524e-947d-6d1539361e8e</guid>
+	</files>
 </fileGuidTable>
