@@ -125,7 +125,7 @@ C.COUNTER_FRONT_DOT  = 0.5    -- 민 사람이 정면 60도 안에 있어야 한
 C.COUNTER_HIT_MS     = 560    -- 뼈날을 다 뻗는 때. 날 끝은 몸 앞 약 1.2칸, 목 높이
 C.COUNTER_REACH      = 1.5    -- 찌르는 방향으로 닿는 거리 (칸). 날 끝 1.2 + 맞는 사람 몸 반지름 0.3 (임시값)
 C.COUNTER_HALF_WIDTH = 0.5    -- 찌르는 선에서 양옆으로 (칸, 임시값)
-C.COUNTER_HEALTH     = 15     -- 전체 체력(100)에서 깎는 양. 상처의 출혈은 따로 들어간다
+C.COUNTER_HEALTH     = 7      -- 전체 체력(100)에서 깎는 양 (12-30 사용자: 한 번 걸리면 빈사라 네 공격 다 절반쯤으로. 전에는 15). 상처의 출혈은 따로 들어간다
 C.COUNTER_DEEP       = 10     -- % 깊은 상처. 나머지는 찢어진 상처
 C.COUNTER_PARTS      = { "Torso_Upper", "Torso_Lower", "UpperArm_L", "UpperArm_R" }   -- 이 중 무작위 한 곳
 
@@ -143,7 +143,7 @@ C.MID_COOLDOWN_MS = 2000   -- 끝난 뒤부터 (12-30 사용자. 전에는 5000)
 C.MID_CHECK_MS    = 300    -- 판단 간격
 C.MID_THROW       = 2      -- 맞고 뒤로 밀려나는 거리 (칸)
 C.MID_THROW_TO    = 3.2    -- 가까이서 맞아도 스콜피아에게서 이만큼은 떨어지게 민다 (칸). 스팅으로 이을 수 있는 거리(C.STING_MIN)보다 조금 멀리
-C.MID_HEALTH      = 10     -- 전체 체력(100)에서 깎는 양
+C.MID_HEALTH      = 5      -- 전체 체력(100)에서 깎는 양 (전에는 10)
 C.MID_SCRATCH     = 66     -- % 긁힘. 나머지는 찢어진 상처 (바닐라 좀비 한 마리가 정면에서 할퀼 때와 같은 비율)
 C.MID_PARTS       = C.COUNTER_PARTS   -- 이 중 무작위 한 곳
 
@@ -162,9 +162,9 @@ C.STING_YANK         = 5      -- 마무리(챔질)는 스콜피아 앞 이만큼
 C.STING_MELEE        = C.STING_YANK + C.STING_DRAG   -- 맞은 거리가 이 안이면 끌려오다 챔질 칸에 닿아 마무리까지 이어진다 (칸). 전에는 7로 따로 정했다
 C.STING_CLOSE        = 6      -- 길이 막혀 마무리까지 못 가는 사람은 스콜피아 앞 이만큼까지만 끌려온다 (칸). C.STING_YANK 보다 커야 한다
 C.STING_PULL_TILES   = 2.5    -- 당김 한 번(C.CLIP_MS.StingPull)에 끌려오는 거리 (칸)
-C.STING_HEALTH       = 25     -- 전체 체력(100)에서 깎는 양
+C.STING_HEALTH       = 12     -- 전체 체력(100)에서 깎는 양 (전에는 25)
 C.STING_DEEP         = 30     -- % 깊은 상처. 나머지는 찢어진 상처
-C.STING_PARTS        = { "Torso_Upper" }   -- 찔리는 곳
+C.STING_PARTS        = { "Torso_Upper", "Torso_Lower", "UpperArm_L", "UpperArm_R", "ForeArm_L", "ForeArm_R", "Hand_L", "Hand_R" }   -- 이 중 무작위 한 곳. 머리와 목을 뺀 상체 전부 (12-30 사용자. 전에는 가슴만)
 C.STING_NEAR         = { StingPierce = 2, StingPull = 1.15, StingRetrieve = 1.15, StingSlash = 1.15, StingRecoil = 1.15 }   -- Near 클립이 닿는 거리 (칸). Far 는 전부 C.STING_MAX
 
 -- 콤보: 중거리 공격 -> 스팅
@@ -179,9 +179,9 @@ C.SLASH_FLY_MIN_MS   = 300    -- 3칸 안에서 시작했을 때. 그 사이는 
 C.SLASH_DIST         = 1.15   -- 맞는 자리: 스콜피아 앞 (칸)
 C.SLASH_THROW        = 1.15   -- 맞고 뒤로 날아가는 거리 (칸). 1.15 + 1.15 - 스콜피아가 나아간 0.3 = 2칸 떨어진 자리 (12-30 사용자. 전에는 4.15 = 5칸)
 C.SLASH_THROW_MS     = 615    -- 날아가는 시간. 이때 땅에 닿는다
-C.SLASH_HEALTH       = 20     -- 전체 체력(100)에서 깎는 양
+C.SLASH_HEALTH       = 10     -- 전체 체력(100)에서 깎는 양 (전에는 20)
 C.SLASH_DEEP         = 30     -- % 깊은 상처. 나머지는 찢어진 상처
-C.SLASH_PARTS        = { "Torso_Upper", "Torso_Lower" }   -- 이 중 무작위 한 곳
+C.SLASH_PARTS        = C.STING_PARTS   -- 이 중 무작위 한 곳
 
 -- 차에 부딪힌 속도 (m/s). 바닐라는 5부터 넘어질 수 있고 9.8 부터 무조건 넘어진다 (임시값: 10 = 약 36km/h)
 C.CAR_FALL_SPEED  = 10
