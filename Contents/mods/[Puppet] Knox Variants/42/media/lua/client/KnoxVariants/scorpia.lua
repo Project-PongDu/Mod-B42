@@ -119,7 +119,7 @@ local function finish(k, e, why)
     if why ~= "done" and e.snd and e.snd ~= 0 and CUES[e.clip] then z:getEmitter():stopSoundLocal(e.snd) end
     if C.isStride(e.clip) then _ready[k] = KnoxClock.now() + C.STRIDE_COOLDOWN_MS end
     if C.isMid(e.clip) then
-        _midReady[k] = KnoxClock.now() + C.MID_COOLDOWN_MS
+        if not e.wall then _midReady[k] = KnoxClock.now() + C.MID_COOLDOWN_MS end
         if e.victim and why == "done" then _combo[k] = { p = e.victim, untilMs = KnoxClock.now() + C.COMBO_MS } end
     end
     if C.isSting(e.clip) then
@@ -435,6 +435,21 @@ local function thinkMid(z, k)
     return true
 end
 
+-- 두드리기(thump) 대신 내려찍기 (소유 클라, 12-31 사용자 결정). 표적이 없어도 쓴다. 반환: 시작했으면 true
+-- 노드가 thump 상태 폴더에도 있어 바닐라 두드리는 동작과 그 타격(ThumpFrame)은 나오지 않는다. 부수는 것은 서버가 한다 (C.sendWall)
+local function thinkWall(z, k)
+    if _seq[k] or not isOwner(z) then return false end
+    local st = stateOf(z)
+    if st ~= "thump" then return false end
+    local gx, gy, gz, what = goalOf(z, st)
+    local dx, dy = facing(z)
+    local e = play(z, k, "Slam", dx, dy, "thump replaced, goal=" .. tostring(what))
+    e.wall, e.d = true, C.MID_NEAR
+    if what == "sound" then e.goal = { x = math.floor(gx), y = math.floor(gy), z = math.floor(gz) } end
+    tell(z, e.clip, dx, dy)
+    return true
+end
+
 -- 스트라이드를 쓸지 (소유 클라)
 local function thinkStride(z, k)
     if _seq[k] or not isOwner(z) then return end
@@ -481,7 +496,7 @@ function M.update(z)
     climbSafe(z)
     if isOwner(z) then sting.watch(z) end
     tick(z, k)
-    if not thinkSting(z, k) and not thinkMid(z, k) then thinkStride(z, k) end
+    if not thinkSting(z, k) and not thinkMid(z, k) and not thinkWall(z, k) then thinkStride(z, k) end
 end
 
 function M.onShove(z, attacker, crit)

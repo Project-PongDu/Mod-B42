@@ -4,7 +4,8 @@
 --   M.onAim(z, e, a)        : 소유 클라가 칠 자리를 정했다 (서버 방송)
 --   M.onHit(a)              : 다른 사람이 맞았다 (서버 방송). 반환: 맞은 플레이어
 --
--- 기록 e 에 붙는 값: dx·dy = 치는 방향, d = 치는 거리, aimed = 칠 자리가 정해졌다, struck = 판정이 끝났다, victim = 맞은 플레이어 (콤보 표적)
+-- 기록 e 에 붙는 값: dx·dy = 치는 방향, d = 치는 거리, aimed = 칠 자리가 정해졌다, struck = 판정이 끝났다, victim = 맞은 플레이어 (콤보 표적),
+--   wall = 두드리기 대신 쓴 내려찍기 (소유 클라만). 표적을 따라보지 않고 바로 앞을 치며, 닿는 때에 서버가 그 면을 부순다
 -- 재생·고정·끊김은 scorpia.lua 가 다른 동작과 같이 다룬다.
 require "KnoxScorpia"
 local sting = require("KnoxVariants/scorpia_sting")
@@ -37,7 +38,7 @@ end
 
 -- 소유 클라: 칠 자리를 정하고 알린다
 local function aim(z, e)
-    local reach = C.spikeReach(z:getX(), z:getY(), z:getZ(), e.dx, e.dy, e.d)
+    local reach = e.wall and e.d or C.spikeReach(z:getX(), z:getY(), z:getZ(), e.dx, e.dy, e.d)   -- 부수러 치는 것은 막힌 자리에서 멈추지 않는다
     if reach < e.d then print(LOG .. string.lower(e.clip) .. " blocked zid=" .. tostring(z:getOnlineID()) .. string.format(" at %.1f of %.1f tiles", reach, e.d)) end
     aimAt(z, e, e.dx, e.dy, reach)
     if isClient() then
@@ -77,13 +78,14 @@ end
 
 function M.step(z, e, el, owner)
     if owner and not e.aimed then
-        track(z, e)
+        if not e.wall then track(z, e) end
         if el >= C.MID_AIM_MS then aim(z, e) end
     end
     if el >= C.MID_HIT_MS and not e.struck then
         if e.aimed then
             e.struck = true
-            strike(z, e)
+            strike(z, e)   -- 아직 안 부서진 때라 벽·문 너머에 있는 사람은 안 맞는다
+            if e.wall then C.sendWall(getPlayer(), z, e.dx, e.dy) end
         elseif el >= C.MID_HIT_MS + AIM_WAIT_MS then
             e.struck = true
             print(LOG .. string.lower(e.clip) .. " no aim from owner zid=" .. tostring(z:getOnlineID()))

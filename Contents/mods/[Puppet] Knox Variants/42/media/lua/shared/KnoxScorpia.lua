@@ -27,6 +27,9 @@
 ---              벽에 막히는 것은 스팅과 같다. 누웠거나 일어나는 중인 사람도 노리고 맞힌다 (넘어지는 중인 사람은 안 맞는다). 준비 중에 스콜피아가 비틀거리면 끊긴다.
 ---              맞은 사람: 뒤로 C.MID_THROW 칸 밀려나며 넘어진다. 일어나는 것은 바닐라 그대로다.
 ---              피해: 전체 체력 -C.MID_HEALTH. 상처(긁힘 C.MID_SCRATCH %, 나머지 찢어진 상처)는 그 부위 옷의 긁힘 방어도만큼 막힌다. 좀비 감염 없음.
+---   두드리기 : 바닐라 두드리기(thump) 동작은 나오지 않는다. 문·창문·담장·건축물에 막히면 그쪽으로 내려찍기(Slam)를 쓴다 (12-31 사용자 결정. 컬티스트의 벽 스파우트와 같다).
+---              표적이 없어도(소리를 쫓던 중) 쓴다. 닿는 때(C.MID_HIT_MS)에 서버가 보는 쪽 면을 슬래머 돌진과 같은 함수로 부순다 (건물 벽은 제외).
+---              그 전에 비틀거려 끊기면 안 부서진다. 중거리 공격 쿨타임과 상관없이 쓰고, 쿨타임을 새로 걸지도 않는다. 기는 스콜피아는 바닐라대로 두드린다.
 ---   콤보     : (12-30 사용자 결정)
 ---              1) 스팅 -> 올려베기로 쓰러짐 -> 중거리 공격: 쓰러진 사람도 노리므로 저절로 이어진다.
 ---              2) 중거리 공격에 맞아 넘어짐 -> 스팅: 맞히고 C.COMBO_CUT_MS 뒤에 남은 동작을 끊고 바로 스팅으로 잇는다. 워닝은 줄이지 않는다 (1.95초. 12-30 사용자),
@@ -292,6 +295,15 @@ function C.sendStab(player, z)
         sendClientCommand(player, C.NET, "Stab", { zid = z:getOnlineID() })
     else
         C.onStab(player, z:getOnlineID(), z)
+    end
+end
+
+-- 클라 -> 서버: Wall { zid, dx, dy }  두드리기 대신 쓴 내려찍기가 닿았다 (소유 클라). 서버가 보는 쪽 면을 부순다. SP 는 객체를 같이 넘긴다
+function C.sendWall(player, z, dx, dy)
+    if isClient() then
+        sendClientCommand(player, C.NET, "Wall", { zid = z:getOnlineID(), dx = dx, dy = dy })
+    else
+        C.onWall(player, z:getOnlineID(), dx, dy, z)
     end
 end
 
