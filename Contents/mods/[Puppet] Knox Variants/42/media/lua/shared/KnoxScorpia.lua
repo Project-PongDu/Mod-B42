@@ -18,20 +18,37 @@
 ---   차       : 부딪힌 속도가 C.CAR_FALL_SPEED 이상이면 바닐라대로 날아가 넘어지고, 느리면 버틴다.
 ---   기어가기 : 다리를 못 쓰게 되면(바닐라 판정) 그때는 넘어져서 긴다. 왼손과 스파이크로 기며 일반 크롤러의 두 배 속도다
 ---              (AnimSets/zombie-crawler/*/KnoxScorpia_Crawl*.xml).
----   물기     : 바닐라 그대로 (스파이크 찌르기가 생기기 전까지).
+---   물기     : 바닐라 그대로.
+---   스팅     : 스파이크로 멀리 있는 플레이어를 찔러 끌고 온다. 워닝 -> 피어스 -> 리트리브 (2026-12-30 사용자 결정).
+---              워닝    : 스파이크를 올가미처럼 머리 위로 돌리며 경고음을 낸다. 그동안 표적을 따라본다.
+---              피어스  : 시작하는 순간 표적이 서 있던 자리로 쏜다. C.STING_HIT_MS 에 그 자리에 있는 사람이 맞는다.
+---                        벽과 닫힌 문, 막아 둔 창문에는 막힌다. 창문과 담장은 지나간다. 누워 있거나 차에 탄 사람은 안 맞는다.
+---              리트리브: 빗나가면 스파이크만 거둔다. 맞으면 맞은 자리에서 C.STING_DRAG 칸까지 끌고 온다 (앞 C.STING_STOP 칸에서 멈춤).
+---              끌려오는 사람: 아무것도 못 한다. 상호작용 키를 연타하면 더 빨리 풀려난다. 다 끌려오거나 게이지가 차면 바닐라 밀기를 하며 풀려난다.
+---                        다른 좀비에게 맞으면 피해는 그대로 들어가지만 피격 동작은 나오지 않는다 (바닐라 bumped + BumpFall 상태에는 피격으로 가는 길이 없다).
+---                        죽으면 스파이크에서 떨어져 바닐라대로 쓰러진다.
+---              끊김    : 워닝부터 끌어오는 중까지 스콜피아가 맞아서 비틀거리거나 버티게 되면 끊기고, 끌려오던 사람은 놓인다.
+---              피해    : 전체 체력 -C.STING_HEALTH + 상처 한 곳(C.STING_DEEP % 깊은 상처, 나머지 찢어진 상처). 좀비 감염 없음, 옷 방어 없음.
+---                        돌리는 스파이크에는 피해가 없다.
 ---
 --- [권위 분리]
 ---   * 스트라이드 판단·이동·버티는 동안의 이동 고정은 소유 클라 (client/KnoxVariants/scorpia.lua).
 ---   * 넘어짐 막기와 동작 클립은 모든 클라가 각자 한다. 넘어짐 판정은 피격 패킷으로 모든 클라에 온다.
 ---   * 밀치기는 때린 사람의 클라가 넘어짐 판정을 끄므로 그 클라가 버티기나 반격을 시작하고 서버에 알린다.
 ---   * 반격에 맞았는지는 각 클라가 자기 플레이어만 자기 화면 기준으로 판정하고(비틀거림도 그 자리에서) 서버에 알린다.
----   * 서버(server/KnoxScorpiaServer.lua)는 시작 알림을 다른 클라에 전하고, 반격 피해를 넣는다. SP 는 피해만 같은 파일을 직접 부른다.
+---   * 스팅: 언제 쓰고 어디로 쏠지는 소유 클라, 맞았는지와 언제 풀려나는지는 맞는 사람의 클라가 정한다 (client/KnoxVariants/scorpia_sting.lua).
+---     끌려오는 자리는 모든 클라가 같은 식(C.stingMoved)으로 옮긴다. bumped 상태의 원격 플레이어는 엔진이 위치를 맞춰 주지 않기 때문이다.
+---   * 서버(server/KnoxScorpiaServer.lua)는 시작 알림을 다른 클라에 전하고, 반격과 스팅 피해를 넣는다. SP 는 피해만 같은 파일을 직접 부른다.
 ---
 --- [클립] media/anims_X/Zombie/Zombie_KnoxScorpia_<이름>.x
 ---   Idle 6.0초 / Walk 1.0초 / StrideL·StrideR 1.5초 / BraceBack 1.9초 / BraceFront 1.8초 / BraceCounter 1.6초
+---   StingWarn 1.95초 / StingPierceNear·Far 0.933초 / StingPullNear·Far 1.2초(되풀이) / StingRetrieveNear·Far 1.767초
+---     Near·Far 는 몸은 같고 스파이크가 닿는 거리만 다르다(C.STING_NEAR 칸과 15칸). 노드가 C.VAR_REACH 만큼 섞는다 (m_2DBlends).
+---   찔린 사람: media/anims_X/Bob/Bob_KnoxScorpia_StingHit 0.4초 / StingDragged 1.2초(되풀이). 이동은 클립에 없고 코드가 한다
 ---   Crawl 0.7초 / CrawlIdle / CrawlTurnL·R / CrawlLungeStart·Success·Fail
 ---   엔진은 뼈 크기 키를 적용하지 않는다(AnimationPlayer 가 위치·회전만 섞는다). 그래서 셰이더에 보내는 신호는 빈 뼈의 높이로 넣었다:
 ---     Bip01_Prop1 높이 2 -> 10 : 스파이크를 Bip01_BackPack 자리로 직접 조종하는 세기 0 -> 1 (평소 0 이면 서 있는 모양으로 흔들린다)
+---     Bip01_Prop1 옆 자리 1 -> 8 : 조종 중인 줄이 팽팽한 정도 0 -> 1 (1 이면 등 위에서 날까지 곧은 줄)
 ---     Bip01_Prop2 높이 2 -> 10 : 턱을 다무는 정도 0 -> 1 (평소 20도 벌림)
 ---   바닐라 클립에서 두 뼈는 높이 1 아래라 신호가 0 이다.
 ---   셰이더: knox_scorpiaspike.vert(스파이크), knox_scorpiabody.vert(턱·뼈날), aim_outline_solid.vert(조준 윤곽선. 퐁듀 모드의 같은 파일과 내용이 같아야 한다)
@@ -49,6 +66,8 @@ C.KIND = "scorpia"
 
 C.VAR_KIND = "KVScorpia"         -- BOOL. 걷기·서기·기어가기 노드의 조건
 C.VAR_ANIM = "KnoxScorpiaAnim"   -- STRING. "" 또는 C.CLIP_MS 의 클립 이름
+C.VAR_REACH = "KnoxScorpiaReach" -- FLOAT. 스팅 클립의 Near(0) 와 Far(1) 를 섞는 비율
+C.VAR_CAUGHT = "KnoxStingAnim"   -- STRING (플레이어). 스파이크에 꿰인 동안 "Hit" / "Dragged", 평소 ""
 
 -- 클립 길이 (ms)
 C.CLIP_MS = {
@@ -57,6 +76,10 @@ C.CLIP_MS = {
     BraceBack  = 1900,
     BraceFront = 1800,
     BraceCounter = 1600,
+    StingWarn     = 1950,
+    StingPierce   = 933,
+    StingPull     = 1200,
+    StingRetrieve = 1767,
 }
 
 -- 스트라이드
@@ -77,6 +100,22 @@ C.COUNTER_HEALTH     = 15     -- 전체 체력(100)에서 깎는 양. 상처의 
 C.COUNTER_DEEP       = 10     -- % 깊은 상처. 나머지는 찢어진 상처
 C.COUNTER_PARTS      = { "Torso_Upper", "Torso_Lower", "UpperArm_L", "UpperArm_R" }   -- 이 중 무작위 한 곳
 
+-- 스팅
+C.STING_MAX          = 15     -- 닿는 거리 (칸)
+C.STING_MIN          = 3      -- 표적이 이보다 가까우면 안 쓴다 (임시값)
+C.STING_COOLDOWN_MS  = 10000  -- 다 거둔 뒤부터 (임시값)
+C.STING_CHECK_MS     = 300    -- 판단 간격
+C.STING_HIT_MS       = 533    -- 피어스 시작부터 맞는 때까지
+C.STING_RADIUS       = 0.6    -- 겨눈 자리에서 이 안에 있으면 맞는다 (칸, 임시값)
+C.STING_DRAG         = 7      -- 끌려오는 거리 (칸)
+C.STING_STOP         = 1.15   -- 스콜피아 앞 이만큼에서 멈춘다 (칸)
+C.STING_PULL_TILES   = 5 / 3  -- 당김 한 번(C.CLIP_MS.StingPull)에 끌려오는 거리 (칸)
+C.STING_KEY          = 0.06   -- 연타 한 번에 게이지가 차는 양. 게이지는 시간만큼도 차서 다 끌려올 때 1 이 된다
+C.STING_HEALTH       = 25     -- 전체 체력(100)에서 깎는 양
+C.STING_DEEP         = 30     -- % 깊은 상처. 나머지는 찢어진 상처
+C.STING_PARTS        = { "Torso_Upper" }   -- 찔리는 곳
+C.STING_NEAR         = { StingPierce = 2, StingPull = 1.15, StingRetrieve = 1.15 }   -- Near 클립이 닿는 거리 (칸). Far 는 전부 C.STING_MAX
+
 -- 차에 부딪힌 속도 (m/s). 바닐라는 5부터 넘어질 수 있고 9.8 부터 무조건 넘어진다 (임시값: 10 = 약 36km/h)
 C.CAR_FALL_SPEED  = 10
 C.CAR_FORCE_SCALE = 0.15      -- 엔진이 hitForce 에 넣는 배율 (IsoGameCharacter.onHitByVehicle)
@@ -89,6 +128,41 @@ function C.isStride(clip)
     return clip == "StrideL" or clip == "StrideR"
 end
 
+--- 스파이크에 꿰여 끌려오는 플레이어인지. 다른 특좀은 이때 넘어뜨리거나 날리지 않는다 (피해는 각자 그대로 넣는다)
+function C.isCaught(p)
+    return p:getVariableString(C.VAR_CAUGHT) ~= ""
+end
+
+function C.isSting(clip)
+    return string.sub(clip, 1, 5) == "Sting"
+end
+
+--- 끌기 시작 뒤 ms 동안 끌려온 거리 (칸). 당길 때마다 확 끌려왔다가 천천히 온다
+function C.stingMoved(ms)
+    if ms <= 0 then return 0 end
+    local x = ms / C.CLIP_MS.StingPull
+    local n = math.floor(x)
+    local f = x - n
+    local u = math.max(0, math.min(1, (f - 0.08) / 0.62))
+    return C.STING_PULL_TILES * (n + 0.30 * f + 0.70 * u * u * (3 - 2 * u))
+end
+
+--- dist 칸을 끌려오는 데 걸리는 시간 (ms)
+function C.stingPullMs(dist)
+    local a, b = 0, C.CLIP_MS.StingPull * (dist / C.STING_PULL_TILES + 1)
+    for _ = 1, 24 do
+        local m = (a + b) / 2
+        if C.stingMoved(m) < dist then a = m else b = m end
+    end
+    return b
+end
+
+--- 스파이크가 dist 칸 앞에 닿게 하는 C.VAR_REACH 값
+function C.stingReach(clip, dist)
+    local near = C.STING_NEAR[clip]
+    return math.max(0, math.min(1, (dist - near) / (C.STING_MAX - near)))
+end
+
 function C.isScorpia(z)
     return z ~= nil and KnoxVariantId.kindOf(z) == C.KIND
 end
@@ -99,6 +173,16 @@ function C.sendStab(player, z)
         sendClientCommand(player, C.NET, "Stab", { zid = z:getOnlineID() })
     else
         C.onStab(player, z:getOnlineID(), z)
+    end
+end
+
+-- 스팅 알림. 클라 -> 서버: StingWarn { zid } / StingPierce { zid, dx, dy, d } (소유 클라), StingHit { zid, x, y, dx, dy, d, cap } / StingFree { zid, ms, why } (맞은 본인),
+-- StingDrop { zid, why } (끊긴 것을 본 소유 클라). 서버는 같은 이름으로 모든 클라에 전한다 (StingHit 은 StingDrag 로 바뀌고 pid 가 붙는다). SP 는 서버 파일을 직접 부른다
+function C.sendSting(player, step, args)
+    if isClient() then
+        sendClientCommand(player, C.NET, step, args)
+    else
+        C.onSting(player, step, args)
     end
 end
 
@@ -152,6 +236,37 @@ local function lineOpen(x0, y0, fz, dx, dy, dist)
         end
     end
     return true, nil
+end
+
+-- 스파이크가 a 칸에서 이웃한 b 칸으로 지나가는지. 창문과 담장은 지나고, 벽·닫힌 문·막아 둔 창문에는 막힌다
+local function spikePasses(a, b)
+    return a ~= nil and b ~= nil and not a:isBlockedTo(b)
+end
+
+--- (x0, y0) 에서 (dx, dy) 방향으로 쏜 스파이크가 나아가는 거리. 안 막히면 dist
+function C.spikeReach(x0, y0, fz, dx, dy, dist)
+    local cell = getCell()
+    fz = math.floor(fz)
+    local px, py = math.floor(x0), math.floor(y0)
+    local a = cell:getGridSquare(px, py, fz)
+    local d = 0
+    while d < dist do
+        d = math.min(d + 0.1, dist)
+        local qx, qy = math.floor(x0 + dx * d), math.floor(y0 + dy * d)
+        if qx ~= px or qy ~= py then
+            local b = cell:getGridSquare(qx, qy, fz)
+            local ok
+            if qx ~= px and qy ~= py then
+                local m1, m2 = cell:getGridSquare(qx, py, fz), cell:getGridSquare(px, qy, fz)
+                ok = (spikePasses(a, m1) and spikePasses(m1, b)) or (spikePasses(a, m2) and spikePasses(m2, b))
+            else
+                ok = spikePasses(a, b)
+            end
+            if not ok then return math.max(0, d - 0.15) end
+            a, px, py = b, qx, qy
+        end
+    end
+    return dist
 end
 
 --- 스트라이드 앞길 검사. 몸 너비만큼 벌린 두 줄을 본다. 반환: 트였으면 true, 막힌 이유, 막힌 거리

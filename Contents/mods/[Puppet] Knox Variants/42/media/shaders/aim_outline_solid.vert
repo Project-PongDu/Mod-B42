@@ -37,9 +37,12 @@ uniform float FinalScale;
 
 // ---- Scorpia spike: shared by knox_scorpiaspike.vert and aim_outline_solid.vert, keep both copies identical ----
 // The spike is one long tube of vertebrae plus a twin blade. No bone chain exists for it, so the curve is rebuilt here from two bones:
-//   Bip01_BackPack = where the blade root goes, Bip01_Prop1 height = how strongly the clip steers it (y <= 2: idle sway, y >= 9.8: full control).
+//   Bip01_BackPack = where the blade root goes, Bip01_Prop1 height = how strongly the clip steers it (y <= 2: idle sway, y >= 9.8: full control),
+//   Bip01_Prop1 sideways = how taut the line is while steered (|x| <= 1: hanging curve, |x| >= 8: straight from a hook above the back to the blade).
 // Mesh rules (exporter must follow): SkinWeights block order Spine1, BackPack, Pelvis, Prop1 and every spike vertex uses all four, so
 // boneIndices.xyzw are always those bones no matter how a body mod orders the skeleton. BackPack share = 1 - distance from blade / bind length.
+// Spare vertebrae sit at the root in the bind pose and only come out when the line is long: their distance goes past the bind length by
+// (Pelvis share / Prop1 share - 1) / 100. Every other vertex has Pelvis share == Prop1 share.
 // Vertex normal length marks the part: 4 = tube, 5 = thorns and blade, 1 = plain skinning (flesh at the root).
 // Everything is computed with z pointing forward (KS_FLIP), in Spine1 bind space.
 const float KS_BIND_LEN = 1.12811;
@@ -162,10 +165,11 @@ vec3 ksSpike(vec3 vtx, vec3 nrm, vec4 bw, vec4 bi, out vec3 outN)
 	mat4 sway = inv * flip * MatrixPalette[int(bi.y)] * flip;
 	mat4 pelv = inv * flip * MatrixPalette[int(bi.z)] * flip;
 	float steer = clamp((MatrixPalette[int(bi.w)][3].y - 2.0) / 7.8, 0.0, 1.0);
+	float taut = clamp((abs(MatrixPalette[int(bi.w)][3].x) - 1.0) / 7.0, 0.0, 1.0);
 	vec3 v = vec3(vtx.xy, -vtx.z);
 	vec3 n = normalize(vec3(nrm.xy, -nrm.z));
 	bool thorn = dot(nrm, nrm) > 20.25;
-	float dist = (1.0 - bw.y / (bw.x + bw.y)) * KS_BIND_LEN;
+	float dist = (1.0 - bw.y / (bw.x + bw.y)) * KS_BIND_LEN + max(0.0, bw.z / bw.w - 1.0) * 0.01;
 	bool blade = dist < 0.004;
 
 	// 1. where this vertex sits on the bind curve
@@ -196,6 +200,16 @@ vec3 ksSpike(vec3 vtx, vec3 nrm, vec4 bw, vec4 bi, out vec3 outN)
 	float h = distance(KS_ROOT, tip);
 	vec3 ca = KS_ROOT + KS_ROOT_DIR * min(0.70, 0.45 * h + 0.10);
 	vec3 cb = tip - tipDir * ((h < 1.1 ? 0.45 * h : 0.495 - 0.36 * smoothstep(1.1, 1.75, h)) + 0.06);
+	// taut line: out of the back, over the hook, then straight to the blade root
+	vec3 hk = KS_ROOT + KS_ROOT_DIR * 0.29;
+	vec3 lineDir = tip - hk;
+	float lineLen = max(0.2, length(lineDir));
+	lineDir = normalize(lineDir);
+	float lineOff = min(0.15, lineLen * 0.5);
+	vec3 lineAt = hk + lineDir * lineOff;
+	lineLen -= lineOff;
+	vec3 ha = KS_ROOT + KS_ROOT_DIR * 0.21;
+	vec3 hb = lineAt - lineDir * 0.25;
 	vec3 foldUp = vec3(0.0, 0.0, -1.0);
 	float foldRoll = 0.0;
 	if (fold > 0.0) foldUp = normalize(mix(vec3(0.0, 0.0, -1.0), vec3(-0.85749, 0.51450, 0.00000), back));
@@ -206,7 +220,15 @@ vec3 ksSpike(vec3 vtx, vec3 nrm, vec4 bw, vec4 bi, out vec3 outN)
 		if (steer > 0.0)
 		{
 			float s = 1.0 - t;
-			p = mix(p, KS_ROOT * (s * s * s) + ca * (3.0 * s * s * t) + cb * (3.0 * s * t * t) + tip * (t * t * t), steer);
+			vec3 q = KS_ROOT * (s * s * s) + ca * (3.0 * s * s * t) + cb * (3.0 * s * t * t) + tip * (t * t * t);
+			if (taut > 0.0)
+			{
+				float r = min(1.0, float(i + 1) / 3.0), w = 1.0 - r;
+				vec3 l = i < 3 ? KS_ROOT * (w * w * w) + ha * (3.0 * w * w * r) + hb * (3.0 * w * r * r) + lineAt * (r * r * r)
+					: lineAt + lineDir * (i == 3 ? min(0.30, lineLen / 3.0) : i == 4 ? lineLen * 0.55 : lineLen);
+				q = mix(q, l, taut);
+			}
+			p = mix(p, q, steer);
 		}
 		if (fold > 0.0)
 		{
@@ -258,9 +280,9 @@ vec3 ksSpike(vec3 vtx, vec3 nrm, vec4 bw, vec4 bi, out vec3 outN)
 		sl[i] = sl[i - 1] + distance(sp[i], sp[i - 1]);
 	}
 	float len = sl[28];
-	float stretch = max(1.0, len / KS_REST_LEN);
-	float thin = 1.0 / sqrt(1.0 + 0.42 * (min(4.5, stretch) - 1.0));
-	float dn = blade ? 0.0 : dist * stretch * (KS_REST_LEN / KS_BIND_LEN); // longer curve: vertebrae spread out. shorter: the rest stays inside the back
+	float stretch = clamp(len / KS_REST_LEN, 1.0, 4.5);
+	float thin = 1.0 / sqrt(1.0 + 0.42 * (stretch - 1.0));
+	float dn = blade ? 0.0 : dist * stretch * (KS_REST_LEN / KS_BIND_LEN); // longer curve: vertebrae spread out up to 4.5 times, then the spare ones come out. shorter: the rest stays inside the back
 	float at = clamp(len - dn, 0.0, len);
 
 	// 5. position, direction and twist at that distance

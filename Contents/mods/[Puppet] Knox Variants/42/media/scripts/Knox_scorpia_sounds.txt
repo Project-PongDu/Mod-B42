@@ -1,0 +1,69 @@
+module Base
+{
+
+    /* Scorpia sting sounds, played by lua/client/KnoxVariants/scorpia_sting.lua. Loudness is baked into the ogg files (mono), keep volume at 1.0 */
+    /* Several clips in one sound = picked at random */
+    /* lasso swinging before the throw */
+    sound KnoxScorpia_StingWarn
+    {
+        category = Zombie,
+        is3D = true,
+        maxInstancesPerEmitter = 1,
+
+        clip
+        {
+            file = media/sound/KnoxScorpia_StingWarn.ogg,
+            volume = 1.0,
+            distanceMin = 3,
+            distanceMax = 40,
+        }
+    }
+
+    /* spike flying */
+    sound KnoxScorpia_StingThrow
+    {
+        category = Zombie,
+        is3D = true,
+        maxInstancesPerEmitter = 1,
+
+        clip
+        {
+            file = media/sound/KnoxScorpia_StingThrow.ogg,
+            volume = 1.0,
+            distanceMin = 3,
+            distanceMax = 45,
+        }
+    }
+
+    /* one pull of the reel */
+    sound KnoxScorpia_StingPull
+    {
+        category = Zombie,
+        is3D = true,
+        maxInstancesPerEmitter = 1,
+
+        clip
+        {
+            file = media/sound/KnoxScorpia_StingPull.ogg,
+            volume = 1.0,
+            distanceMin = 3,
+            distanceMax = 35,
+        }
+
+        clip
+        {
+            file = media/sound/KnoxScorpia_StingPull_2.ogg,
+            volume = 1.0,
+            distanceMin = 3,
+            distanceMax = 35,
+        }
+
+        clip
+        {
+            file = media/sound/KnoxScorpia_StingPull_3.ogg,
+            volume = 1.0,
+            distanceMin = 3,
+            distanceMax = 35,
+        }
+    }
+}

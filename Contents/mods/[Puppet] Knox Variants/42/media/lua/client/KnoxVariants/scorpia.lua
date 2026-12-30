@@ -1,6 +1,7 @@
 -- 스콜피아 클라 로직 (B42). 규칙·클립·신호 설명은 shared/KnoxScorpia.lua 머리 주석.
 --
 --   M.update(z)      : variants.lua applyVariant 가 스콜피아마다 매 좀비 업데이트에 부른다 (모든 클라)
+--                      스팅의 단계 진행과 찔린 플레이어는 scorpia_sting.lua 가 맡고, 재생·고정·끊김은 여기서 다른 동작과 같이 다룬다
 --   M.onShove(z, attacker, crit) : 밀쳤다. crit = 넘어짐 판정이었다 (variants.lua 가 판정을 끈 뒤 때린 사람의 클라에서 부른다)
 --   M.clearVars(z)   : 다른 종류로 (재)초기화될 때 남은 변수를 지운다
 --
@@ -15,6 +16,7 @@ require "KnoxClock"
 require "KnoxScorpia"
 require "KnoxSlammer"
 require "KnoxRumbler"
+local sting = require("KnoxVariants/scorpia_sting")
 local C    = KnoxScorpia
 local SLAM = KnoxSlammer
 local RUMB = KnoxRumbler   -- staggerPlayer 는 KnoxVariants/rumbler.lua 가 채운다
@@ -22,12 +24,14 @@ local LOG  = "[KnoxVariants][Scorpia] "
 
 local M = {}
 
-local _seq   = {}   -- [키] = { z, clip, t0, dx, dy, held, goal }  재생 중인 동작
+local _seq   = {}   -- [키] = { z, clip, t0, dx, dy, held, goal }  재생 중인 동작 (스팅은 단계마다 clip 이 바뀐다)
 local _ready = {}   -- [키] = 스트라이드를 다시 쓸 수 있는 시각
 local _next  = {}   -- [키] = 다음 스트라이드 판단 시각
+local _stingReady = {}   -- [키] = 스팅을 다시 쓸 수 있는 시각
+local _stingNext  = {}   -- [키] = 다음 스팅 판단 시각
 local _foot  = {}   -- [키] = 다음에 딛고 시작할 발 ("L" / "R")
 local _fall  = {}   -- [키] = "car" | "crawler"  넘어지게 두기로 한 이유. 다시 일어서거나 기기 시작하면 지운다
-local _skip  = {}   -- [키] = 마지막으로 남긴 "스트라이드 안 씀" 이유 (로그 반복 방지)
+local _skip  = { sting = {}, stride = {} }   -- [동작][키] = 마지막으로 남긴 "안 씀" 이유 (로그 반복 방지)
 
 local function zkey(z)
     if isClient() or isServer() then return z:getOnlineID() end
@@ -74,6 +78,10 @@ local function finish(k, e, why)
     local z = e.z
     z:setVariable(C.VAR_ANIM, "")
     if C.isStride(e.clip) then _ready[k] = KnoxClock.now() + C.STRIDE_COOLDOWN_MS end
+    if C.isSting(e.clip) then
+        _stingReady[k] = KnoxClock.now() + C.STING_COOLDOWN_MS
+        sting.ended(z, e, why, isOwner(z))
+    end
     local how = "-"
     if e.held and not z:isDead() and not z:isOnFloor() and not z:isKnockedDown() then
         local g = e.goal
@@ -104,9 +112,11 @@ local function play(z, k, clip, dx, dy, why)
     return _seq[k]
 end
 
+-- 맞아도 비틀거리지 않는 동작 중인지 (버티기, 반격, 스파이크를 거두는 동안)
 local function bracing(k)
     local e = _seq[k]
-    return e ~= nil and not C.isStride(e.clip)
+    if e == nil or C.isStride(e.clip) then return false end
+    return not C.isSting(e.clip) or sting.absorbs(e)
 end
 
 local function brace(z, k, behind, why)
@@ -241,22 +251,35 @@ local function tick(z, k)
     local e = _seq[k]
     if not e then return end
     e.z = z
-    local len = C.CLIP_MS[e.clip]
-    local el = KnoxClock.now() - e.t0
-    if el >= len then
-        z:setVariable(C.progressVar(e.clip), 1)
-        finish(k, e, "done")
-        return
-    end
-    if e.clip == "BraceCounter" and el >= C.COUNTER_HIT_MS and not e.stabbed then
-        e.stabbed = true
-        stab(z, e)
+    local t
+    if C.isSting(e.clip) then
+        local clip, reach
+        clip, t, reach = sting.step(z, e, KnoxClock.now(), isOwner(z))
+        if not clip then
+            finish(k, e, t)
+            return
+        end
+        e.clip = clip
+        if reach then z:setVariable(C.VAR_REACH, reach) end
+    else
+        local len = C.CLIP_MS[e.clip]
+        local el = KnoxClock.now() - e.t0
+        if el >= len then
+            z:setVariable(C.progressVar(e.clip), 1)
+            finish(k, e, "done")
+            return
+        end
+        if e.clip == "BraceCounter" and el >= C.COUNTER_HIT_MS and not e.stabbed then
+            e.stabbed = true
+            stab(z, e)
+        end
+        t = el / len
     end
     -- 애니 변수는 다른 코드나 좀비 재로드로 지워질 수 있어 계속 세운다
-    z:setVariable(C.progressVar(e.clip), el / len)
+    z:setVariable(C.progressVar(e.clip), t)
     if z:getVariableString(C.VAR_ANIM) ~= e.clip then z:setVariable(C.VAR_ANIM, e.clip) end
     local st = stateOf(z)
-    if C.isStride(e.clip) then
+    if not bracing(k) then
         if st == "bumped" or z:isBumped() then
             clearHit(z, "bumped")   -- 어깨빵으로는 끊기지 않는다
         elseif not HOLD[st] then
@@ -281,10 +304,30 @@ local function goalOf(z, st)
     return nil
 end
 
-local function skip(z, k, why)
-    if _skip[k] == why then return end
-    _skip[k] = why
-    print(LOG .. "stride not used zid=" .. tostring(z:getOnlineID()) .. " why=" .. why)
+local function skip(z, k, what, why)
+    if _skip[what][k] == why then return end
+    _skip[what][k] = why
+    print(LOG .. what .. " not used zid=" .. tostring(z:getOnlineID()) .. " why=" .. why)
+end
+
+local CHASE = { walktoward = true, pathfind = true, lunge = true }
+
+-- 스팅을 쓸지 (소유 클라). 반환: true 면 시작했다
+local function thinkSting(z, k)
+    if _seq[k] or not isOwner(z) then return false end
+    local now = KnoxClock.now()
+    if now < (_stingNext[k] or 0) or now < (_stingReady[k] or 0) then return false end
+    _stingNext[k] = now + C.STING_CHECK_MS
+    if not CHASE[stateOf(z)] then return false end
+    local t, d, dx, dy = sting.targetOf(z)
+    if not t then
+        if d then skip(z, k, "sting", d) end
+        return false
+    end
+    _skip.sting[k] = nil
+    sting.begin(play(z, k, "StingWarn", dx, dy, string.format("target %.1f tiles away", d)))
+    if isClient() then C.sendSting(getPlayer(), "StingWarn", { zid = z:getOnlineID() }) end
+    return true
 end
 
 -- 스트라이드를 쓸지 (소유 클라)
@@ -294,7 +337,7 @@ local function thinkStride(z, k)
     if t < (_next[k] or 0) or t < (_ready[k] or 0) then return end
     _next[k] = t + C.STRIDE_CHECK_MS
     local st = stateOf(z)
-    if st ~= "walktoward" and st ~= "pathfind" and st ~= "lunge" then return end
+    if not CHASE[st] then return end
     local gx, gy, gz, what = goalOf(z, st)
     if not gx or math.floor(gz) ~= math.floor(z:getZ()) then return end
     local dx, dy = gx - z:getX(), gy - z:getY()
@@ -305,10 +348,10 @@ local function thinkStride(z, k)
     if fx * dx + fy * dy < C.STRIDE_FACE_DOT then return end   -- 돌아서는 중이거나 장애물을 돌아가는 중
     local ok, why, at = C.strideClear(z, dx, dy)
     if not ok then
-        skip(z, k, tostring(why) .. string.format(" %.0f tiles ahead", at or 0))
+        skip(z, k, "stride", tostring(why) .. string.format(" %.0f tiles ahead", at or 0))
         return
     end
-    _skip[k] = nil
+    _skip.stride[k] = nil
     local foot = _foot[k] or "L"
     _foot[k] = foot == "L" and "R" or "L"
     local e = play(z, k, "Stride" .. foot, dx, dy, string.format("%s %.1f tiles away", what, d))
@@ -332,7 +375,7 @@ function M.update(z)
     if guardFall(z, k, stateOf(z)) then return end
     climbSafe(z)
     tick(z, k)
-    thinkStride(z, k)
+    if not thinkSting(z, k) then thinkStride(z, k) end
 end
 
 function M.onShove(z, attacker, crit)
@@ -362,8 +405,10 @@ Events.OnZombieDead.Add(function(z)
     if _seq[k] then
         z:setVariable(C.VAR_ANIM, "")   -- 동작 도중 죽었다: 바닐라 쓰러지는 동작이 나오게
         print(LOG .. "dropped (dead) zid=" .. tostring(z:getOnlineID()) .. " clip=" .. _seq[k].clip)
+        if C.isSting(_seq[k].clip) then sting.ended(z, _seq[k], "dead", isOwner(z)) end
     end
-    _seq[k], _ready[k], _next[k], _foot[k], _fall[k], _skip[k] = nil, nil, nil, nil, nil, nil
+    _seq[k], _ready[k], _next[k], _foot[k], _fall[k], _skip.stride[k] = nil, nil, nil, nil, nil, nil
+    _stingReady[k], _stingNext[k], _skip.sting[k] = nil, nil, nil
     if z:getVariableBoolean(C.VAR_KIND) then z:setVariable(C.VAR_KIND, false) end
 end)
 
@@ -383,19 +428,57 @@ local function onPlay(args)
     local zid, clip = tonumber(args["zid"]), tostring(args["clip"])
     local dx, dy = tonumber(args["dx"]), tonumber(args["dy"])
     local z = zid and findZombie(zid)
-    if not z or z:isDead() or not C.CLIP_MS[clip] or not dx or not dy then return end   -- 이 클라에는 없는 좀비
+    if not z or z:isDead() or not C.CLIP_MS[clip] or C.isSting(clip) or not dx or not dy then return end   -- 이 클라에는 없는 좀비
     local k = zkey(z)
     local cur = _seq[k]
-    if cur and (cur.clip == clip or not C.isStride(cur.clip)) then return end   -- 이미 재생 중. 버티기는 다른 동작으로 끊지 않는다
+    if cur and (cur.clip == clip or bracing(k)) then return end                 -- 이미 재생 중. 버티기는 다른 동작으로 끊지 않는다
     if C.isStride(clip) and isOwner(z) then return end                          -- 내가 시작한 스트라이드의 방송이 늦게 왔다
     if z:isOnFloor() or z:isCrawling() or _fall[k] then return end
     play(z, k, clip, dx, dy, "server")
 end
 
+local STING = {}
+
+function STING.StingWarn(z, k, e)
+    if e or isOwner(z) or z:isOnFloor() or z:isCrawling() or _fall[k] then return end
+    local dx, dy = facing(z)
+    sting.begin(play(z, k, "StingWarn", dx, dy, "server"))
+end
+
+function STING.StingPierce(z, k, e, a)
+    if isOwner(z) or z:isOnFloor() or z:isCrawling() or _fall[k] then return end
+    local dx, dy, d = tonumber(a.dx), tonumber(a.dy), tonumber(a.d)
+    if not e then   -- 워닝을 못 받았다 (늦게 불러온 좀비)
+        if _seq[k] then return end
+        e = play(z, k, "StingWarn", dx, dy, "server, no warning seen")
+        sting.begin(e)
+    end
+    if e.phase == "warn" then sting.fire(z, e, dx, dy, d) end
+end
+
+function STING.StingDrag(z, k, e, a) sting.onDrag(z, e, a) end
+
+function STING.StingFree(z, k, e, a) sting.onFree(z, e, a) end
+
+function STING.StingDrop(z, k, e, a)
+    if e and not isOwner(z) then finish(k, e, "owner: " .. tostring(a.why)) end
+end
+
+local function onSting(command, args)
+    local zid = tonumber(args["zid"])
+    local z = zid and findZombie(zid)
+    if not z or z:isDead() then return end   -- 이 클라에는 없는 좀비
+    local k = zkey(z)
+    local e = _seq[k]
+    STING[command](z, k, e and C.isSting(e.clip) and e or nil, args)
+end
+
 Events.OnServerCommand.Add(function(module, command, args)
-    if module ~= C.NET or command ~= "Play" or not args then return end
-    local ok, err = pcall(onPlay, args)
-    if not ok then print(LOG .. "ERROR command Play: " .. tostring(err)) end
+    if module ~= C.NET or not args then return end
+    local fn = command == "Play" and onPlay or STING[command] and function(a) onSting(command, a) end
+    if not fn then return end
+    local ok, err = pcall(fn, args)
+    if not ok then print(LOG .. "ERROR command " .. command .. ": " .. tostring(err)) end
 end)
 
 return M

@@ -38,6 +38,7 @@
 --   * 소유 클라: 바닐라가 바닥 플레이어를 먹기 대상으로 잡으면 푼다.
 
 require "KnoxSlammer"
+require "KnoxScorpia"
 
 local S  = KnoxSlammer
 local PH = S.PH
@@ -426,6 +427,10 @@ local function knockLocal(player, z, src, bx, by)
             .. " dead=" .. tostring(player:isDead()) .. " vehicle=" .. tostring(player:getVehicle() ~= nil))
         return nil
     end
+    if KnoxScorpia.isCaught(player) then
+        print(LOG .. "knock skipped player=" .. tostring(player:getUsername()) .. " src=" .. tostring(src) .. " caught by scorpia")
+        return nil
+    end
     local zx, zy, ubx, uby = knockGeometry(player, z, bx, by)
     local side, dx, dy, nfx, nfy, info = knockDir(player, zx, zy, ubx, uby)
     print(LOG .. "knock dir zid=" .. tostring(zid) .. " src=" .. tostring(src) .. " " .. info)
@@ -508,7 +513,7 @@ S.clientKnock = function(args, pobj, zobj)
     if p:isLocalPlayer() then
         if src == "charge" then return end   -- 대쉬슬램은 맞은 순간 이 클라가 이미 넘어뜨렸다(onCollide)
         knockLocal(p, z, src, args["bx"], args["by"])
-    else
+    elseif not KnoxScorpia.isCaught(p) then
         local zx, zy, ubx, uby = knockGeometry(p, z, args["bx"], args["by"])
         local side, fdx, fdy = knockDir(p, zx, zy, ubx, uby)
         local kind = markFall(p, kindOf(src, side))

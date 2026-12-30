@@ -11,6 +11,7 @@
 require "KnoxClock"
 require "KnoxCultistThrow"
 require "KnoxSlammer"
+require "KnoxScorpia"
 require "KnoxVariants/cultist_sound"
 local T    = KnoxCultistThrow
 local SLAM = KnoxSlammer
@@ -103,6 +104,12 @@ local function enterFall(p, front)
     return "bumped", st
 end
 
+-- 다시 맞지 않는 시각을 적는다
+local function protect(p, e)
+    _safe[p] = e.t0 + (e.pl.total + T.GETUP_S) * 1000
+    _fly[p] = e.t0 + (e.pl.total + T.REHIT_S) * 1000
+end
+
 --- 서버 Throw 방송 (SP 는 서버 Lua 가 pobj 를 같이 넘긴다)
 function T.start(a)
     local pid = tonumber(a.pid)
@@ -125,6 +132,11 @@ function T.start(a)
     local pl = T.plan(tostring(a.kind), tostring(a.side), tonumber(a.along), tonumber(a.lim))
     local e = { pl = pl, t0 = KnoxClock.now(), x0 = p:getX(), y0 = p:getY(), dx = dx, dy = dy, done = 0,
         front = front, mine = p:isLocalPlayer(), route = "remote" }
+    if KnoxScorpia.isCaught(p) then   -- 스콜피아에게 꿰여 끌려오는 중: 날아가지 않고 피해만 받는다. 다시 맞는 간격은 날아갔을 때와 같다
+        protect(p, e)
+        print(LOG .. "not thrown: caught by scorpia player=" .. tostring(p:getUsername()) .. " kind=" .. pl.kind)
+        return
+    end
     local again = _act[p] ~= nil   -- 앞서 날아가 아직 누워 있다: 기록을 새로 쓰고 클립을 처음부터 다시 튼다
     local wasDown = p:isOnFloor()
     if wasDown then p:setOnFloor(false) end   -- 다시 떠오른다. 떨어지면 아래 step 이 다시 켠다
@@ -143,8 +155,7 @@ function T.start(a)
         end
     end
     _act[p] = e
-    _safe[p] = e.t0 + (pl.total + T.GETUP_S) * 1000
-    _fly[p] = e.t0 + (pl.total + T.REHIT_S) * 1000
+    protect(p, e)
     p:playerVoiceSound("PainFromFallLow")
     print(LOG .. "start player=" .. tostring(p:getUsername()) .. " kind=" .. pl.kind .. " side=" .. pl.side .. " route=" .. e.route
         .. " state=" .. tostring(st) .. " again=" .. tostring(again) .. " wasDown=" .. tostring(wasDown)
