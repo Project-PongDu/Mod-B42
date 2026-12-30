@@ -35,6 +35,7 @@ local ORDER = {
     "KnoxVariants.Weight_Slammer",
     "KnoxVariants.Weight_Rumbler",
     "KnoxVariants.Weight_Cultist",
+    "KnoxVariants.Weight_Scorpia",
     "KnoxVariants.Health_Banshee",
     "KnoxVariants.Health_Brute",
     "KnoxVariants.Health_Roach",
@@ -42,6 +43,7 @@ local ORDER = {
     "KnoxVariants.Health_Slammer",
     "KnoxVariants.Health_Rumbler",
     "KnoxVariants.Health_Cultist",
+    "KnoxVariants.Health_Scorpia",
 }
 local OURS = {}
 for i = 1, #ORDER do OURS[ORDER[i]] = true end

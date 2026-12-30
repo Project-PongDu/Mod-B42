@@ -43,6 +43,7 @@ local KINDS = {
     { kind = "slammer",  key = "Weight_Slammer" },
     { kind = "rumbler",  key = "Weight_Rumbler" },
     { kind = "cultist",  key = "Weight_Cultist" },
+    { kind = "scorpia",  key = "Weight_Scorpia" },
 }
 
 local _scriptDepth = 0

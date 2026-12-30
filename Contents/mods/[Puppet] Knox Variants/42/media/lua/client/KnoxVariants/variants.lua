@@ -48,7 +48,7 @@ end
 --               여기서는 종류 등록·체력·이름표만 한다.
 --    스콜피아   : 등의 스파이크로 찌르는 원거리형. 평소엔 짧은 걷기, 쫓을 때는 6초마다 스파이크를 꽂고 8칸을 넘어간다(스트라이드).
 --               넘어질 판정이 나면 스파이크로 버티고 다시 서고, 정면에서 밀치면 뼈날로 반격한다. 규칙은 shared/KnoxScorpia.lua, 처리는 KnoxVariants/scorpia.lua.
---               찌르기는 아직 없다: 공격(물기)·체력은 바닐라 그대로다.
+--               눈은 매우 좋고 귀는 어둡다 (SENSES).
 --
 --  권한 구조: 좀비는 클라이언트 권한이므로 서버는 전용 아웃핏 소환 + 소환자 번호만 하고
 --  (server.lua VariantSpawn 핸들러), 실제 스탯/행동은 각 클라이언트의
@@ -57,7 +57,7 @@ end
 -- ═══════════════════════════════════════════════════════════════════════════
 
 -- ── 종류별 체력 ──────────────────────────────────────────────────────────────
--- 종류별 체력 샌드박스 옵션. 값을 못 찾는 종류(sprinter, scorpia)는 nil -> setHealth를
+-- 종류별 체력 샌드박스 옵션. 값을 못 찾는 종류(sprinter)는 nil -> setHealth를
 -- 아예 하지 않고 바닐라 기본 체력(ZombieLore.Toughness 기준)을 그대로 쓴다.
 -- 참고: 바닐라 기본은 Normal=1.8~2.1 / Tough=3.5~3.8 / Fragile=0.5~0.8
 -- (IsoZombie.DoZombieStats). 예전 하드코딩 값(브루트 3.0, 밴시·로치 1.0)은
@@ -70,6 +70,7 @@ local HEALTH_OPT = {
     slammer  = "KnoxVariants.Health_Slammer",
     rumbler  = "KnoxVariants.Health_Rumbler",
     cultist  = "KnoxVariants.Health_Cultist",
+    scorpia  = "KnoxVariants.Health_Scorpia",
 }
 
 local function variantHealth(kind)
@@ -3286,6 +3287,7 @@ local SENSES = {
     slammer = { sight = 1, hearing = 2 },   -- 매의 눈 / 보통
     rumbler = { sight = 2, hearing = 1 },   -- 보통 / 귀신같이 들림
     cultist = { sight = 3, hearing = 1 },   -- 잘 안 보임 / 귀신같이 들림. 쥐 장판이 깔린 동안은 cultist.lua 가 따로 찾아낸다
+    scorpia = { sight = 1, hearing = 3 },   -- 매의 눈 / 잘 안 들림
 }
 local VAR_SENSES = "KVSensesInit"
 

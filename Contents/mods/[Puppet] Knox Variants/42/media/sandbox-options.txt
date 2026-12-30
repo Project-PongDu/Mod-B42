@@ -53,6 +53,11 @@ option KnoxVariants.Weight_Cultist = {
     page = Zombie, translation = KnoxVariants_Weight_Cultist,
 }
 
+option KnoxVariants.Weight_Scorpia = {
+    type = integer, min = 0, max = 1000, default = 2,
+    page = Zombie, translation = KnoxVariants_Weight_Scorpia,
+}
+
 option KnoxVariants.Health_Banshee = {
     type = double, min = 0.50, max = 30, default = 3.00,
     page = Zombie, translation = KnoxVariants_Health_Banshee,
@@ -86,4 +91,9 @@ option KnoxVariants.Health_Rumbler = {
 option KnoxVariants.Health_Cultist = {
     type = double, min = 0.50, max = 10, default = 5.00,
     page = Zombie, translation = KnoxVariants_Health_Cultist,
+}
+
+option KnoxVariants.Health_Scorpia = {
+    type = double, min = 0.50, max = 30, default = 3.00,
+    page = Zombie, translation = KnoxVariants_Health_Scorpia,
 }
