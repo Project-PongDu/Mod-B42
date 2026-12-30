@@ -31,7 +31,7 @@ local M = {}
 
 local VAR        = C.VAR_CAUGHT
 local WARN_SND   = 450     -- 워닝 시작부터 돌리는 소리까지 (음원 0초 = 동작 0.45초)
-local THROW_SND  = 100     -- 피어스 시작부터 던지는 소리까지
+local THROW_SND  = 180     -- 피어스 시작부터 던지는 소리까지 (음원은 0.15초에 터진다. 스파이크를 놓는 때는 0.333초)
 local WAIT_MS    = 3000    -- 소유 클라의 피어스 알림을 이만큼 기다린다
 local LATE_MS    = 1200    -- 거두기를 시작하고 이만큼 안에 "맞았다"가 오면 끌기로 바꾼다
 local LAG_MS     = 100     -- 풀려났다는 알림이 이보다 늦게 오면 그만큼 건너뛰지 않고 처음부터 튼다
@@ -40,8 +40,8 @@ local LAUNCH_MS  = 450     -- 챔질에 떠서 날아오는 동작 길이 (C.SLA
 local FALL_MS    = 1067    -- 마무리에 맞고 쓰러지는 동작 길이
 local LINGER_MS  = 1500    -- 다 쓰러진 뒤 bumped 를 벗어날 때까지 기다리는 한도
 local UP_WAIT_MS = 400     -- 남의 플레이어는 그 사람 화면에서 일어나기를 이만큼 기다렸다가 일으킨다 (내 화면이 앞서 있으면 먼저 일어났다가 다시 눕는다)
-local SLASH_SND  = 270     -- 마무리 시작부터 베는 소리까지
-local RECOIL_SND = 60      -- 반동 버티기 시작부터 스파이크가 뽑혀 돌아가는 소리까지
+local SLASH_SND  = 220     -- 마무리 시작부터 베는 소리까지 (음원은 0.13초에 타격이 온다)
+local RECOIL_SND = 150     -- 반동 버티기 시작부터 스파이크가 돌아와 감기는 소리까지 (음원은 0.19초에 촥 감긴다. 스파이크가 다 돌아오는 때는 0.36초)
 local ENTER_MS   = 600     -- 이만큼 지나도 bumped 상태가 아니면 놓는다
 local LOST_MS    = 2000    -- 스콜피아가 이만큼 업데이트되지 않으면 놓는다
 local STUCK      = 1.2     -- 밀었는데도 이만큼 뒤처지면 충돌에 막힌 것으로 보고 그만 민다 (칸)
@@ -113,10 +113,12 @@ local function catch(p, z, v)
         p:setIgnoreContextKey(true)
         p:playerVoiceSound("PainFromFallHigh")
     end
+    local snd = p:getEmitter():playSoundImpl("KnoxScorpia_StingStab", nil)   -- 찔린 사람 자리에서 난다. 음원은 시작하자마자 타격이다
     p:setTargetAndCurrentDirection(v.dx, v.dy)
     setClip(p, v, "Hit", 0)
     print(LOG .. "caught player=" .. name(p) .. " zid=" .. tostring(z:getOnlineID()) .. " mine=" .. tostring(v.mine) .. " from=" .. tostring(v.from)
-        .. string.format(" at=%.2f,%.2f dir=%.2f,%.2f cap=%.2f pull=%dms", v.x0, v.y0, v.dx, v.dy, v.cap, math.floor(v.pullMs)) .. " fin=" .. tostring(v.fin))
+        .. string.format(" at=%.2f,%.2f dir=%.2f,%.2f cap=%.2f pull=%dms", v.x0, v.y0, v.dx, v.dy, v.cap, math.floor(v.pullMs)) .. " fin=" .. tostring(v.fin)
+        .. " snd=" .. tostring(snd ~= nil and snd ~= 0))
 end
 
 -- 막아 둔 입력을 돌려준다 (내 플레이어)

@@ -1,7 +1,7 @@
 module Base
 {
 
-    /* Scorpia sting sounds, played by lua/client/KnoxVariants/scorpia_sting.lua. Loudness is baked into the ogg files (mono), keep volume at 1.0 */
+    /* Scorpia sounds, played by lua/client/KnoxVariants/scorpia.lua (Stride, Counter) and scorpia_sting.lua (Sting). Loudness is baked into the ogg files (mono), keep volume at 1.0 */
     /* Several clips in one sound = picked at random */
     /* lasso swinging before the throw */
     sound KnoxScorpia_StingWarn
@@ -32,6 +32,22 @@ module Base
             volume = 1.0,
             distanceMin = 3,
             distanceMax = 45,
+        }
+    }
+
+    /* spike going into a player, played on the player */
+    sound KnoxScorpia_StingStab
+    {
+        category = Zombie,
+        is3D = true,
+        maxInstancesPerEmitter = 1,
+
+        clip
+        {
+            file = media/sound/KnoxScorpia_StingStab.ogg,
+            volume = 1.0,
+            distanceMin = 3,
+            distanceMax = 40,
         }
     }
 
@@ -99,7 +115,7 @@ module Base
         }
     }
 
-    /* caught player shoves off: spike snaps back and stabs the ground behind */
+    /* caught player shoves off: spike snaps back like a whip */
     sound KnoxScorpia_StingRecoil
     {
         category = Zombie,
@@ -109,6 +125,54 @@ module Base
         clip
         {
             file = media/sound/KnoxScorpia_StingRecoil.ogg,
+            volume = 1.0,
+            distanceMin = 3,
+            distanceMax = 40,
+        }
+    }
+
+    /* spike driven into the ground ahead, played at that spot */
+    sound KnoxScorpia_StridePlant
+    {
+        category = Zombie,
+        is3D = true,
+        maxInstancesPerEmitter = 1,
+
+        clip
+        {
+            file = media/sound/KnoxScorpia_StridePlant.ogg,
+            volume = 1.0,
+            distanceMin = 3,
+            distanceMax = 40,
+        }
+    }
+
+    /* body swinging forward on the spike */
+    sound KnoxScorpia_StrideSwing
+    {
+        category = Zombie,
+        is3D = true,
+        maxInstancesPerEmitter = 1,
+
+        clip
+        {
+            file = media/sound/KnoxScorpia_StrideSwing.ogg,
+            volume = 1.0,
+            distanceMin = 3,
+            distanceMax = 35,
+        }
+    }
+
+    /* forearm blade thrust after being shoved */
+    sound KnoxScorpia_Counter
+    {
+        category = Zombie,
+        is3D = true,
+        maxInstancesPerEmitter = 1,
+
+        clip
+        {
+            file = media/sound/KnoxScorpia_Counter.ogg,
             volume = 1.0,
             distanceMin = 3,
             distanceMax = 40,

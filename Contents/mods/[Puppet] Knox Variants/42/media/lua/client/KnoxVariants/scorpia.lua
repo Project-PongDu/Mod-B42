@@ -24,6 +24,17 @@ local LOG  = "[KnoxVariants][Scorpia] "
 
 local M = {}
 
+-- 동작 시작 뒤 at ms 에 한 번 나는 소리. ahead = 그 동작을 시작한 자리에서 앞으로 이만큼 떨어진 곳에서 난다 (칸. 없으면 스콜피아 몸에서 난다)
+-- 동작은 클라마다 따로 재생하므로 소리도 따로 낸다. playSound 는 다른 클라에 다시 방송하므로 playSoundImpl 만 쓴다
+local STRIDE_CUES = {
+    { at = 270, name = "StridePlant", ahead = 8.3 },   -- 스파이크가 땅에 박히는 때 0.305초
+    { at = 450, name = "StrideSwing" },                -- 몸이 떠서 가장 빨라지는 때 0.76초
+}
+local CUES = {
+    StrideL = STRIDE_CUES, StrideR = STRIDE_CUES,
+    BraceCounter = { { at = 420, name = "Counter" } },   -- 음원은 0.12초에 가장 크다. 뼈날을 다 뻗는 때 C.COUNTER_HIT_MS
+}
+
 local _seq   = {}   -- [키] = { z, clip, t0, dx, dy, held, goal }  재생 중인 동작 (스팅은 단계마다 clip 이 바뀐다)
 local _ready = {}   -- [키] = 스트라이드를 다시 쓸 수 있는 시각
 local _next  = {}   -- [키] = 다음 스트라이드 판단 시각
@@ -72,11 +83,32 @@ local function facing(z)
     return v:getX(), v:getY()
 end
 
+-- ── 소리 ────────────────────────────────────────────────────────────────────
+local function cues(z, e, el)
+    local list = CUES[e.clip]
+    if not list then return end
+    local n = (e.cue or 0) + 1
+    while list[n] and el >= list[n].at do
+        local q = list[n]
+        local h
+        if q.ahead then
+            h = getWorld():getFreeEmitter(e.x + e.dx * q.ahead, e.y + e.dy * q.ahead, z:getZ()):playSoundImpl("KnoxScorpia_" .. q.name, false, nil)
+        else
+            h = z:getEmitter():playSoundImpl("KnoxScorpia_" .. q.name, nil)
+            e.snd = h
+        end
+        print(LOG .. "sound " .. q.name .. " zid=" .. tostring(z:getOnlineID()) .. " ok=" .. tostring(h ~= nil and h ~= 0))
+        e.cue = n
+        n = n + 1
+    end
+end
+
 -- ── 재생 ────────────────────────────────────────────────────────────────────
 local function finish(k, e, why)
     _seq[k] = nil
     local z = e.z
     z:setVariable(C.VAR_ANIM, "")
+    if why ~= "done" and e.snd and e.snd ~= 0 and CUES[e.clip] then z:getEmitter():stopSoundLocal(e.snd) end
     if C.isStride(e.clip) then _ready[k] = KnoxClock.now() + C.STRIDE_COOLDOWN_MS end
     if C.isSting(e.clip) then
         _stingReady[k] = KnoxClock.now() + C.STING_COOLDOWN_MS
@@ -269,6 +301,7 @@ local function tick(z, k)
             finish(k, e, "done")
             return
         end
+        cues(z, e, el)
         if e.clip == "BraceCounter" and el >= C.COUNTER_HIT_MS and not e.stabbed then
             e.stabbed = true
             stab(z, e)
