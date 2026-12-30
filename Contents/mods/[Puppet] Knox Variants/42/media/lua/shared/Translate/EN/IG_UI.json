@@ -12,5 +12,8 @@
     "IGUI_KnoxVariants_name_sprinter": "Sprinter",
     "IGUI_KnoxVariants_tag_owned": "%1's %2",
     "IGUI_AnimalType_knoxplaguerat": "Plague Rat",
-    "IGUI_Breed_knoxplague": ""
+    "IGUI_Breed_knoxplague": "",
+    "IGUI_KnoxBoneAmulet_Say_Fall": "That necklace just saved my life.",
+    "IGUI_KnoxBoneAmulet_Say_Fracture": "The amulet broke instead of me.",
+    "IGUI_KnoxBoneAmulet_Say_FractureLast": "That was the last fang."
 }

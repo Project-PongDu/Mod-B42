@@ -1,0 +1,34 @@
+module Base
+{
+
+    /* Bone Amulet Necklace sounds, played on the wearer by lua/client/KnoxVariants/bone_amulet.lua. Loudness is baked into the ogg files (mono), keep volume at 1.0 */
+    /* one fang snaps: a fracture was blocked */
+    sound KnoxBoneAmulet_Snap
+    {
+        category = Player,
+        is3D = true,
+
+        clip
+        {
+            file = media/sound/KnoxBoneAmulet_Snap.ogg,
+            volume = 1.0,
+            distanceMin = 3,
+            distanceMax = 25,
+        }
+    }
+
+    /* the whole amulet shatters: a fall was nullified */
+    sound KnoxBoneAmulet_Shatter
+    {
+        category = Player,
+        is3D = true,
+
+        clip
+        {
+            file = media/sound/KnoxBoneAmulet_Shatter.ogg,
+            volume = 1.0,
+            distanceMin = 3,
+            distanceMax = 30,
+        }
+    }
+}

@@ -12,5 +12,8 @@
     "IGUI_KnoxVariants_name_sprinter": "스프린터",
     "IGUI_KnoxVariants_tag_owned": "%1의 %2",
     "IGUI_AnimalType_knoxplaguerat": "역병생쥐",
-    "IGUI_Breed_knoxplague": ""
+    "IGUI_Breed_knoxplague": "",
+    "IGUI_KnoxBoneAmulet_Say_Fall": "목걸이 덕에 한 번 살았군.",
+    "IGUI_KnoxBoneAmulet_Say_Fracture": "부적이 대신 부러졌군.",
+    "IGUI_KnoxBoneAmulet_Say_FractureLast": "마지막 송곳니까지 부러졌군."
 }

@@ -15,6 +15,8 @@
 -- [부활 모드] REVIVAL(JaxeRevival)은 체력이 IncapacitatedHealth(기본 25)보다 낮으면 다음 틱에 행동불능으로 만든다.
 --   켜져 있으면 그 값을 죽는 체력으로 본다. 되돌리는 내용은 부활 모드가 있든 없든 같다.
 --
+-- [소리·혼잣말] 발동하면 client/KnoxVariants/bone_amulet.lua 가 낸다. MP 는 "Proc" 방송, SP 는 직접 호출.
+--
 -- [일반 골절] 골절을 알리는 이벤트가 없어 착용자의 부위별 골절 시간을 매 틱 비교한다 (0 -> 양수 = 새 골절).
 
 if isClient() then return end
@@ -130,6 +132,15 @@ local function clearNewFractures(player, before)
     return n
 end
 
+-- 발동을 화면 쪽에 알린다. kind: "fracture" / "fall", left: 남은 송곳니 수
+local function notify(player, kind, left)
+    if isServer() then
+        sendServerCommand("KnoxBoneAmulet", "Proc", { id = player:getOnlineID(), kind = kind, left = left })
+    elseif KnoxBoneAmuletFx then
+        KnoxBoneAmuletFx.play(player, kind, left)
+    end
+end
+
 -- 입고 있던 부적을 다음 단계로 바꾼다. shatter 거나 마지막 단계면 없앤다.
 local function spend(player, item, shatter, why)
     local inv = player:getInventory()
@@ -157,8 +168,10 @@ local function spend(player, item, shatter, why)
     end
     syncVisuals(player)
     triggerEvent("OnClothingUpdated", player)
+    local left = newItem and (#STAGES - stage) or 0
+    notify(player, shatter and "fall" or "fracture", left)
     print(LOG .. "spent player=" .. tostring(player:getUsername()) .. " why=" .. why
-        .. " fangs=" .. (#STAGES + 1 - stage) .. "->" .. (newItem and (#STAGES - stage) or 0))
+        .. " fangs=" .. (#STAGES + 1 - stage) .. "->" .. left)
 end
 
 Events.OnPlayerGetDamage.Add(function(player, damageType, damage)
