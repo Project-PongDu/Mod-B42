@@ -392,6 +392,7 @@ local function canBeHit(p, z, down)
     if p:isDead() then return false, "dead" end
     if p:getVehicle() then return false, "in vehicle" end
     if p:isGhostMode() then return false, "ghost" end
+    if p:isZombiesDontAttack() then return false, "zombies dont attack option" end   -- 어드민 패널. 바닐라 물기와 같이 쫓기만 한다
     if math.abs(p:getZ() - z:getZ()) > 0.3 then return false, "other floor" end
     if C.isCaught(p) then return false, "already caught" end
     local st = stateOf(p)
@@ -455,6 +456,7 @@ function M.targetOf(z, min, max, down)
     if math.floor(t:getZ()) ~= math.floor(z:getZ()) then return nil end
     local d, dx, dy = dist2(z:getX(), z:getY(), t:getX(), t:getY())
     if d < min or d > max then return nil end
+    if t:isZombiesDontAttack() then return nil, "zombies dont attack option" end
     if C.isCaught(t) or (not down and t:isOnFloor()) then return nil, "target down or caught" end
     dx, dy = dx / d, dy / d
     if C.spikeReach(z:getX(), z:getY(), z:getZ(), dx, dy, d) < d then return nil, "wall in the way" end
@@ -478,6 +480,7 @@ end
 local function sight(z)
     local t = z:getTarget()
     if not t or not instanceof(t, "IsoPlayer") or t:isDead() then return nil, "no target" end
+    if t:isZombiesDontAttack() then return nil, "zombies dont attack option" end
     if math.floor(t:getZ()) ~= math.floor(z:getZ()) then return nil, "target on other floor" end
     local d, dx, dy = dist2(z:getX(), z:getY(), t:getX(), t:getY())
     d = math.max(d, 0.01)

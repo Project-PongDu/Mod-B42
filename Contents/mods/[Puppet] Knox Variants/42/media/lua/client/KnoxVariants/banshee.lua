@@ -54,9 +54,10 @@ local function stateOf(z)
     return SLAM.normState(z:getCurrentActionContextStateName())
 end
 
+-- 어드민 "좀비가 공격하지 않음"을 켠 사람은 표적으로 치지 않는다: 비명을 지르지 않고 쫓기만 한다
 local function playerTarget(z)
     local t = z:getTarget()
-    if t and instanceof(t, "IsoPlayer") and not t:isDead() and t:getCurrentSquare() then return t end
+    if t and instanceof(t, "IsoPlayer") and not t:isDead() and not t:isZombiesDontAttack() and t:getCurrentSquare() then return t end
     return nil
 end
 
@@ -295,7 +296,7 @@ local function roarHit(z, why)
     local players = knownPlayers()
     for i = 1, #players do
         local p = players[i]
-        if math.floor(p:getZ()) == zz then
+        if math.floor(p:getZ()) == zz and not p:isZombiesDontAttack() then
             local dx, dy = p:getX() - zx, p:getY() - zy
             local d2 = dx * dx + dy * dy
             if d2 <= r2 then

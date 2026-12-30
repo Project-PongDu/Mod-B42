@@ -535,7 +535,7 @@ local function onCollide(first, second)
     end
     local e = _act[keyOf(z:getOnlineID(), z)]
     if not e or e.ph ~= PH.SPRINT or e.z ~= z then return end
-    if not p:isLocalPlayer() or p:isDead() or p:getVehicle() then return end
+    if not p:isLocalPlayer() or p:isDead() or p:getVehicle() or p:isZombiesDontAttack() then return end
     if e.hitLocal[p] then return end
     if not p:getCurrentSquare() then return end
     e.hitLocal[p] = true
@@ -850,7 +850,7 @@ local function groundLand(e, owner)
     end
     for i = 0, getNumActivePlayers() - 1 do
         local p = getSpecificPlayer(i)
-        if p and not p:isDead() and math.floor(p:getZ()) == lz then
+        if p and not p:isDead() and not p:isZombiesDontAttack() and math.floor(p:getZ()) == lz then
             local dx, dy = p:getX() - lx, p:getY() - ly
             local d = math.sqrt(dx * dx + dy * dy)
             if d <= S.GROUND_HIT_RADIUS + 3 then
@@ -1418,11 +1418,11 @@ local _door = {}   -- [IsoZombie] = { t0, p, done }
 
 local function doorTargetOf(z)
     local t = z:getTarget()
-    if t and instanceof(t, "IsoPlayer") and t:isLocalPlayer() and not t:isDead() then return t, false end
+    if t and instanceof(t, "IsoPlayer") and t:isLocalPlayer() and not t:isDead() and not t:isZombiesDontAttack() then return t, false end
     local best, bestD = nil, S.DOOR_REACH
     for i = 0, getNumActivePlayers() - 1 do
         local p = getSpecificPlayer(i)
-        if p and not p:isDead() then
+        if p and not p:isDead() and not p:isZombiesDontAttack() then
             local d = z:DistTo(p)
             if d <= bestD then best, bestD = p, d end
         end
@@ -1488,7 +1488,7 @@ local function doorUpdate(z, tnow, state, charging)
     if c.done or tnow - c.t0 < S.DOOR_HIT_MS then return end
     c.done = true
     local p = c.p
-    if not p or p:isDead() then return end
+    if not p or p:isDead() or p:isZombiesDontAttack() then return end
     local ok, why, shove, d, side = doorGate(z, p)
     print(LOG .. "doorslam hit zid=" .. tostring(z:getOnlineID()) .. " player=" .. tostring(p:getUsername())
         .. " gate=" .. why .. " shove=" .. shove .. " side=" .. tostring(side) .. " pstate=" .. S.slamStateOf(p)

@@ -125,7 +125,7 @@ end
 -- 돌진 대상: 좀비가 노리는 플레이어. 같은 층, 거리 범위, 사이가 트여 있어야 한다.
 local function chargeTarget(z)
     local t = z:getTarget()
-    if not t or not instanceof(t, "IsoPlayer") or t:isDead() then return nil end
+    if not t or not instanceof(t, "IsoPlayer") or t:isDead() or t:isZombiesDontAttack() then return nil end
     local zz = math.floor(z:getZ())
     if math.floor(t:getZ()) ~= zz then return nil end
     local dx, dy = t:getX() - z:getX(), t:getY() - z:getY()
@@ -189,6 +189,7 @@ end
 -- 반환: 대상, 거리, 막힌 이유(로그용)
 local function groundOk(z, t)
     if not t or not instanceof(t, "IsoPlayer") or t:isDead() then return nil, "no target" end
+    if t:isZombiesDontAttack() then return nil, "zombies dont attack option" end
     local zz = math.floor(z:getZ())
     if math.floor(t:getZ()) ~= zz then return nil, "other floor" end
     if t:getVehicle() then return nil, "vehicle" end
@@ -211,7 +212,7 @@ local function groundTarget(z, st, tnow)
     if st.lastTarget and tnow - (st.lastTargetAt or 0) < LAST_TARGET_MS then cands[#cands + 1] = st.lastTarget end
     local near, nearD = nil, S.GROUND_TRIGGER_MAX + 1
     for _, p in ipairs(allPlayers()) do
-        if S.isDown(pstateOf(p)) then
+        if S.isDown(pstateOf(p)) and not p:isZombiesDontAttack() then
             local d = z:DistTo(p)
             if d < nearD then near, nearD = p, d end
         end
@@ -1344,7 +1345,15 @@ end
 function step(z, st, tnow)
     local ph = st.phase
     local zt = z:getTarget()
-    if zt and instanceof(zt, "IsoPlayer") and not zt:isDead() then st.lastTarget, st.lastTargetAt = zt, tnow end
+    if zt and instanceof(zt, "IsoPlayer") and not zt:isDead() then
+        st.lastTarget, st.lastTargetAt = zt, tnow
+        -- 어드민 "좀비가 공격하지 않음": 대쉬슬램·그라운드슬램을 시작하지 않고 바닐라로 쫓기만 한다 (chargeTarget, groundOk)
+        local off = zt:isZombiesDontAttack()
+        if off ~= (st.optOff == true) then
+            st.optOff = off
+            print(LOG .. "zombies dont attack option " .. (off and "on" or "off") .. " zid=" .. tostring(zidOf(z)) .. " target=" .. tostring(zt:getUsername()))
+        end
+    end
     if ph == PH.NONE then
         if isDown(z) or z:isCrawling() then return end
         -- 그라운드슬램이 먼저 (바닥 대상은 대쉬슬램 대상에서 빠진다)
@@ -1407,7 +1416,7 @@ function step(z, st, tnow)
     end
     if ph == PH.WARN then
         local t = st.target
-        if not t or t:isDead() or not t:getCurrentSquare() then
+        if not t or t:isDead() or t:isZombiesDontAttack() or not t:getCurrentSquare() then
             cancel(z, st, tnow, "target lost")
             return
         end

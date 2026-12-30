@@ -244,7 +244,7 @@ end
 -- 몸 충돌 이벤트가 아니라 거리로 본다: 바닐라는 0.72칸에서 물기 상태로 들어가 멈춰 서므로 몸이 안 닿을 수 있다
 local function canRam(e, p)
     local z = e.z
-    if p:isDead() or p:getVehicle() or p:isGhostMode() then return false end
+    if p:isDead() or p:getVehicle() or p:isGhostMode() or p:isZombiesDontAttack() then return false end
     if math.abs(p:getZ() - z:getZ()) > 0.3 then return false end
     local dx, dy = p:getX() - z:getX(), p:getY() - z:getY()
     if dx * dx + dy * dy > R.RAM_DIST * R.RAM_DIST then return false end
@@ -769,7 +769,7 @@ local function puddleTick(tnow)
         local p = getSpecificPlayer(i)
         if p then
             local inside = false
-            if #_puddles > 0 and not p:isDead() and not p:getVehicle() then
+            if #_puddles > 0 and not p:isDead() and not p:getVehicle() and not p:isZombiesDontAttack() then
                 local key = sqKey(math.floor(p:getX()), math.floor(p:getY()), math.floor(p:getZ()))
                 for _, pd in ipairs(_puddles) do
                     if pd.keys[key] then inside = true break end

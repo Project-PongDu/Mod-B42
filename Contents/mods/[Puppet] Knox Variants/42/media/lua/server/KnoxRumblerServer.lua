@@ -87,10 +87,17 @@ local function isDown(z)
     return z:isOnFloor() or z:isKnockedDown()
 end
 
+-- 어드민 "좀비가 공격하지 않음"을 켠 사람은 표적으로 치지 않는다: 구르지 않고 바닐라 걷기로 쫓기만 한다
 local function targetOf(z)
     local t = z:getTarget()
-    if t and instanceof(t, "IsoPlayer") and not t:isDead() then return t end
-    return nil
+    if not t or not instanceof(t, "IsoPlayer") or t:isDead() then return nil end
+    local st, off = _st[z], t:isZombiesDontAttack()
+    if st and off ~= (st.optOff == true) then
+        st.optOff = off
+        print(LOG .. "zombies dont attack option " .. (off and "on" or "off") .. " zid=" .. tostring(zidOf(z)) .. " target=" .. tostring(t:getUsername()))
+    end
+    if off then return nil end
+    return t
 end
 
 -- ── 피해 ────────────────────────────────────────────────────────────────────
@@ -319,7 +326,7 @@ local function explode(o)
     -- 1) 피해 대상: 태우면 문·창문이 사라지므로 먼저 판정한다
     local victims = {}
     for _, p in ipairs(allPlayers()) do
-        if not p:isDead() and not p:getVehicle() and math.floor(p:getZ()) == cz then
+        if not p:isDead() and not p:getVehicle() and not p:isZombiesDontAttack() and math.floor(p:getZ()) == cz then
             local dx, dy = p:getX() - cx, p:getY() - cy
             local d = math.sqrt(dx * dx + dy * dy)
             if d <= R.BLAST_R then
