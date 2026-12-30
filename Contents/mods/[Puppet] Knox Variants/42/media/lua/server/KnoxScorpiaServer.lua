@@ -173,8 +173,10 @@ local STEP = {}
 function STEP.StingWarn(player, zid, a)
     local z, why = scorpiaNear(player, zid)
     if not z then return why end
-    sendServerCommand(C.NET, "StingWarn", { zid = zid })
-    return nil
+    local skip = tonumber(a.skip)   -- 콤보라 워닝을 줄였다
+    if skip and (skip < 0 or skip > C.COMBO_SKIP_MS) then return "bad args" end
+    sendServerCommand(C.NET, "StingWarn", { zid = zid, skip = skip })
+    return nil, skip and string.format("combo skip=%dms", math.floor(skip)) or nil
 end
 
 function STEP.StingPierce(player, zid, a)
@@ -268,7 +270,10 @@ function STEP.MidHit(player, zid, a)
     if ox * ox + oy * oy > AIM_LAG * AIM_LAG then return string.format("server position %.1f tiles off", math.sqrt(ox * ox + oy * oy)) end
     s.hit[who] = true
     hurtMid(player, s.clip)
-    sendServerCommand(C.NET, "MidHit", { zid = zid, pid = player:getOnlineID() })
+    -- 밀려나는 자리는 맞은 본인이 정한 값을 그대로 전한다. 숫자가 이상하면 빼고 전한다 (다른 화면에서 안 밀려날 뿐이다)
+    local x, y, dx, dy, dist = tonumber(a.x), tonumber(a.y), tonumber(a.dx), tonumber(a.dy), tonumber(a.dist)
+    if not (x and y and dx and dy and dist) or dist < 0 or dist > C.MID_THROW_TO then x, y, dx, dy, dist = nil, nil, nil, nil, nil end
+    sendServerCommand(C.NET, "MidHit", { zid = zid, pid = player:getOnlineID(), x = x, y = y, dx = dx, dy = dy, dist = dist })
     return nil
 end
 

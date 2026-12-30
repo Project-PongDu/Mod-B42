@@ -2,15 +2,13 @@
 --
 --   M.step(z, e, el, owner) : 매 업데이트. 자리를 정하고, 맞는 때가 되면 내 플레이어를 판정한다. 반환: 거리 섞기 값
 --   M.onAim(z, e, a)        : 소유 클라가 칠 자리를 정했다 (서버 방송)
---   M.onHit(a)              : 다른 사람이 맞았다 (서버 방송)
+--   M.onHit(a)              : 다른 사람이 맞았다 (서버 방송). 반환: 맞은 플레이어
 --
--- 기록 e 에 붙는 값: dx·dy = 치는 방향, d = 치는 거리, aimed = 칠 자리가 정해졌다, struck = 판정이 끝났다
+-- 기록 e 에 붙는 값: dx·dy = 치는 방향, d = 치는 거리, aimed = 칠 자리가 정해졌다, struck = 판정이 끝났다, victim = 맞은 플레이어 (콤보 표적)
 -- 재생·고정·끊김은 scorpia.lua 가 다른 동작과 같이 다룬다.
 require "KnoxScorpia"
-require "KnoxRumbler"
 local sting = require("KnoxVariants/scorpia_sting")
 local C    = KnoxScorpia
-local RUMB = KnoxRumbler   -- staggerPlayer 는 KnoxVariants/rumbler.lua 가 채운다
 local LOG  = "[KnoxVariants][Scorpia] "
 
 local AIM_WAIT_MS = 300   -- 맞는 때가 됐는데 소유 클라가 정한 자리가 아직 안 왔으면 이만큼 더 기다린다 (자리 고정에서 타격까지가 짧다)
@@ -59,16 +57,19 @@ local function strike(z, e)
         local p = getSpecificPlayer(i)
         if p then
             local off = math.sqrt((p:getX() - tx) ^ 2 + (p:getY() - ty) ^ 2)
-            local ok, why = sting.canBeHit(p, z)
+            local ok, why = sting.canBeHit(p, z, true)
             if ok and off > C.MID_RADIUS then ok, why = false, "not there" end
-            local pose = ok and RUMB.staggerPlayer(p, z) or "-"
             if ok or off < 4 then
                 print(LOG .. string.lower(e.clip) .. " strike zid=" .. tostring(z:getOnlineID()) .. " player=" .. tostring(p:getUsername())
-                    .. " result=" .. (ok and "hit" or why) .. string.format(" at=%.2f,%.2f off=%.2f", tx, ty, off) .. " pose=" .. pose)
+                    .. " result=" .. (ok and "hit" or why) .. string.format(" at=%.2f,%.2f off=%.2f", tx, ty, off))
             end
             if ok then
                 hitSound(p)
-                C.sendSting(p, "MidHit", { zid = z:getOnlineID(), clip = e.clip })
+                local d, dx, dy = toward(z:getX(), z:getY(), p:getX(), p:getY())
+                local x, y, dist = p:getX(), p:getY(), math.max(C.MID_THROW, C.MID_THROW_TO - d)
+                e.victim = p
+                sting.knock(p, z:getOnlineID(), true, x, y, dx, dy, dist)
+                C.sendSting(p, "MidHit", { zid = z:getOnlineID(), clip = e.clip, x = x, y = y, dx = dx, dy = dy, dist = dist })
             end
         end
     end
@@ -99,7 +100,11 @@ end
 
 function M.onHit(a)
     local p = getPlayerByOnlineID(tonumber(a.pid))
-    if p and not p:isLocalPlayer() then hitSound(p) end   -- 내 플레이어는 맞은 순간 이미 냈다
+    if not p or p:isLocalPlayer() then return p end   -- 내 플레이어는 맞은 순간 이미 했다
+    hitSound(p)
+    local x, y, dx, dy, dist = tonumber(a.x), tonumber(a.y), tonumber(a.dx), tonumber(a.dy), tonumber(a.dist)
+    if x and y and dx and dy and dist then sting.knock(p, tonumber(a.zid), false, x, y, dx, dy, dist) end
+    return p
 end
 
 return M

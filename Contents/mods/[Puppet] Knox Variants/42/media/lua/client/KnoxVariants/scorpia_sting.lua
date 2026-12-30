@@ -4,7 +4,8 @@
 --   M.step(z, e, now, owner) : 이번 업데이트에 틀 클립. 반환: 클립, 재생 위치(0~1), 거리 섞기 값. 끝났으면 nil, 이유
 --   M.ended(z, e, why, owner): 끝나거나 끊겼다. 소리를 끄고 끌려오던 내 플레이어를 놓는다
 --   M.absorbs(e)             : 지금 맞아도 비틀거리지 않는 단계인지 (거두기·마무리·반동 버티기)
---   M.targetOf, M.canBeHit   : 표적 고르기와 맞을 수 있는 사람인지. 중거리 공격(scorpia_mid.lua)도 쓴다
+--   M.targetOf, M.canBeHit   : 표적 고르기와 맞을 수 있는 사람인지. 중거리 공격(scorpia_mid.lua)도 쓴다. down = true 면 누웠거나 일어나는 사람도 친다
+--   M.knock(p, zid, mine, x, y, dx, dy, dist) : 중거리 공격에 맞았다. (dx, dy) 쪽으로 dist 칸 밀려나며 넘어진다
 --
 -- 기록 e 에 붙는 값: phase = "warn" | "pierce" | "pull" | "retrieve"(거두기) | "slash"(마무리) | "recoil"(반동 버티기),
 --   t0 = 워닝 시작, t1 = 피어스 시작, tr = 마지막 단계 시작, dx·dy = 쏜 방향, d = 겨눈 거리(맞은 뒤에는 지금 단계를 시작할 때 떨어진 거리),
@@ -41,6 +42,8 @@ local LAG_MS     = 100     -- 풀려났다는 알림이 이보다 늦게 오면 
 local HIT_MS     = 400     -- 찔린 순간의 동작 길이
 local LAUNCH_MS  = 800     -- 챔질에 떠서 날아오는 동작 길이 (클립에서는 0.72초에 맞는다)
 local FALL_MS    = 1067    -- 마무리에 맞고 쓰러지는 동작 길이
+local KNOCK_MS   = 1067    -- 중거리 공격에 맞고 쓰러지는 동작을 트는 시간 (클립은 1.6초)
+local KNOCK_LAND = 0.44    -- 그 클립에서 등이 땅에 닿는 때 (0~1)
 local LINGER_MS  = 1500    -- 다 쓰러진 뒤 bumped 를 벗어날 때까지 기다리는 한도
 local UP_WAIT_MS = 400     -- 남의 플레이어는 그 사람 화면에서 일어나기를 이만큼 기다렸다가 일으킨다 (내 화면이 앞서 있으면 먼저 일어났다가 다시 눕는다)
 local SLASH_SND  = 150     -- 베는 소리는 맞기 이만큼 전부터 낸다 (음원은 0.13초에 타격이 온다)
@@ -93,6 +96,23 @@ local function setClip(p, v, clip, t)
     end
 end
 
+-- 내 플레이어를 하던 일에서 떼어 bumped 로 보낸다
+local function enter(p, v)
+    ISTimedActionQueue.clear(p)
+    if p:isGrappling() then p:LetGoOfGrappled("Dropped") end
+    if p:isAsleep() then p:forceAwake() end
+    if p:isSittingOnFurniture() then PlayerSitOnFurnitureState.instance():abortSitting(p) end
+    if p:isSitOnGround() then p:setSitOnGround(false) end
+    v.from = stateOf(p)
+    p:setDefaultState()   -- 어느 상태에서든 대기로 돌린 뒤 bumped 로 간다 (bumped 로 가는 길이 없는 상태가 많다)
+    p:clearVariable("BumpFallType")
+    p:setBumpFall(false)  -- 켠 채로 들어가면 걸려 넘어지는 소리가 난다. 들어간 다음 업데이트에 켠다
+    p:setBumpDone(false)
+    p:setBumpType("stagger")
+    p:setIgnoreAimingInput(true)
+    p:setIgnoreContextKey(true)
+end
+
 -- 스파이크에 꿰인다. v: mine = 내 플레이어, x0·y0 = 맞은 자리, dx·dy = 스콜피아 쪽 방향, cap = 끌려올 거리, dragAt = 끌기 시작,
 --   fin = 마무리까지 간다, gap = 마무리 동안 더 날아올 거리
 local function catch(p, z, v)
@@ -102,19 +122,7 @@ local function catch(p, z, v)
     v.pullMs = C.stingPullMs(v.cap)
     v.hit = C.slashHitMs(v.gap + C.SLASH_DIST)
     if v.mine then
-        ISTimedActionQueue.clear(p)
-        if p:isGrappling() then p:LetGoOfGrappled("Dropped") end
-        if p:isAsleep() then p:forceAwake() end
-        if p:isSittingOnFurniture() then PlayerSitOnFurnitureState.instance():abortSitting(p) end
-        if p:isSitOnGround() then p:setSitOnGround(false) end
-        v.from = stateOf(p)
-        p:setDefaultState()   -- 어느 상태에서든 대기로 돌린 뒤 bumped 로 간다 (bumped 로 가는 길이 없는 상태가 많다)
-        p:clearVariable("BumpFallType")
-        p:setBumpFall(false)  -- 켠 채로 들어가면 걸려 넘어지는 소리가 난다. 들어간 다음 업데이트에 켠다
-        p:setBumpDone(false)
-        p:setBumpType("stagger")
-        p:setIgnoreAimingInput(true)
-        p:setIgnoreContextKey(true)
+        enter(p, v)
         p:playerVoiceSound("PainFromFallHigh")
     end
     local snd = p:getEmitter():playSoundImpl("KnoxScorpia_StingStab", nil)   -- 찔린 사람 자리에서 난다. 음원은 시작하자마자 타격이다
@@ -188,7 +196,7 @@ local function throwBack(p, v, at)
     local short = math.max(0, v.cap + v.gap - v.done)   -- 맞는 자리까지 덜 온 거리 (프레임 사이거나 가구에 걸림). 떨어지는 자리가 늘 같게 그만큼 덜 날린다
     local dist = math.max(0, C.SLASH_THROW - short)
     local lim, wall = THROW.limit(x, y, p:getZ(), -v.dx, -v.dy, dist)
-    v.thrown, v.lim, v.short = at, lim, short
+    v.thrown, v.lim, v.short, v.inside = at, lim, short, true
     v.x0, v.y0, v.mx, v.my, v.done, v.stuck = x, y, -v.dx, -v.dy, 0, nil
     p:setBumpFallType("pushedFront")
     p:playerVoiceSound("PainFromFallLow")
@@ -197,6 +205,26 @@ local function throwBack(p, v, at)
         .. string.format(" at=%.2f,%.2f dist=%.2f throw=%.2f/%.2f", x, y, math.sqrt(dx * dx + dy * dy), lim, dist)
         .. " wall=" .. tostring(wall))
     if v.mine then C.sendSting(p, "StingSlash", { zid = v.z:getOnlineID() }) end
+end
+
+-- 중거리 공격에 맞았다: 밀려나며 넘어진다. 그 뒤는 마무리에 맞은 사람과 같다 (stepThrown). (x, y) = 맞은 자리, (dx, dy) = 밀려나는 방향
+function M.knock(p, zid, mine, x, y, dx, dy, dist)
+    if _caught[p] then return end
+    local now = KnoxClock.now()
+    local lim, wall = THROW.limit(x, y, p:getZ(), dx, dy, dist)
+    local v = { mine = mine, zid = zid, knock = true, t0 = now, dragAt = now, thrown = now, x0 = x, y0 = y, dx = -dx, dy = -dy, mx = dx, my = dy,
+                cap = lim, lim = lim, short = 0, done = 0, dist = dist, inside = not mine }
+    _after[p] = nil
+    _caught[p] = v
+    if mine then
+        enter(p, v)
+        p:setBumpFallType("pushedFront")
+        p:playerVoiceSound("PainFromFallLow")
+    end
+    p:setTargetAndCurrentDirection(v.dx, v.dy)
+    setClip(p, v, "Knock", 0)
+    print(LOG .. "knocked player=" .. name(p) .. " zid=" .. tostring(zid) .. " mine=" .. tostring(mine) .. " from=" .. tostring(v.from)
+        .. string.format(" at=%.2f,%.2f throw=%.2f/%.2f", x, y, lim, dist) .. " wall=" .. tostring(wall))
 end
 
 -- 맞고 날아가 쓰러지는 중. 스콜피아가 죽거나 멀어져도 끝까지 간다
@@ -219,22 +247,31 @@ local function stepThrown(p, v, now, st)
     end
     if v.mine then
         p:setBannedAttacking(true)
-        if st ~= "bumped" then   -- 다른 것이 상태를 바꿨다
+        if st == "bumped" then
+            v.inside = true
+            if not p:isBumpFall() then p:setBumpFall(true) end
+        elseif v.inside or now - v.t0 > ENTER_MS then   -- 다른 것이 상태를 바꿨다
+            if not v.inside then
+                print(LOG .. "WARN knocked but never bumped player=" .. name(p) .. " state=" .. st)
+                p:setBumpDone(true)
+                p:setBumpType("")
+            end
             v.over = now
             return
         end
     end
     local t = now - v.thrown
+    local len = v.knock and KNOCK_MS or FALL_MS
     p:setTargetAndCurrentDirection(v.dx, v.dy)
-    setClip(p, v, "Fall", math.min(t / FALL_MS, 0.999))
-    move(p, v, math.min(v.lim, C.slashThrown(t) - v.short))
-    if not v.landed and t >= C.SLASH_THROW_MS then
+    setClip(p, v, v.knock and "Knock" or "Fall", math.min(t / len, 0.999))
+    move(p, v, math.min(v.lim, C.slashThrown(t) * (v.knock and v.dist / C.SLASH_THROW or 1) - v.short))
+    if not v.landed and t >= (v.knock and KNOCK_LAND * KNOCK_MS or C.SLASH_THROW_MS) then
         v.landed = true
         p:setFallOnFront(false)
         p:setOnFloor(true)
         p:getEmitter():playSoundImpl("FallHeavy", nil)
     end
-    if t >= FALL_MS then
+    if t >= len then
         if v.mine then p:setVariable("BumpFallAnimFinished", true) end
         v.over = now
     end
@@ -350,14 +387,16 @@ end
 
 -- ── 맞았는지 ────────────────────────────────────────────────────────────────
 --- 스파이크에 맞을 수 있는 사람인지. 반환: true 또는 false, 이유
-local function canBeHit(p, z)
+-- down = true 면 누웠거나 일어나는 중이어도 맞는다 (넘어지는 중이면 안 맞는다)
+local function canBeHit(p, z, down)
     if p:isDead() then return false, "dead" end
     if p:getVehicle() then return false, "in vehicle" end
     if p:isGhostMode() then return false, "ghost" end
     if math.abs(p:getZ() - z:getZ()) > 0.3 then return false, "other floor" end
     if C.isCaught(p) then return false, "already caught" end
     local st = stateOf(p)
-    if p:isOnFloor() or (p:isBumped() and p:isBumpFall()) or st == "knockeddown" or st == "getup" then return false, "down" end
+    if (p:isBumped() and p:isBumpFall()) or st == "knockeddown" then return false, "falling" end
+    if not down and (p:isOnFloor() or st == "getup") then return false, "down" end
     if string.find(st, "climb", 1, true) then return false, "climbing" end
     -- 벽 앞에서 막힌 스파이크가 벽 바로 뒤에 붙어 선 사람까지 맞히지 않게 한다
     local d, dx, dy = dist2(z:getX(), z:getY(), p:getX(), p:getY())
@@ -409,25 +448,28 @@ local function strike(z, e)
 end
 
 -- ── 진행 ────────────────────────────────────────────────────────────────────
---- 소유 클라: min ~ max 칸에 있고 지금 쓸 수 있는 표적과 거리. 없으면 nil, 이유(로그에 남길 만한 것만)
-function M.targetOf(z, min, max)
+--- 소유 클라: min ~ max 칸에 있고 지금 쓸 수 있는 표적과 거리. 없으면 nil, 이유(로그에 남길 만한 것만). down = true 면 누운 사람도 고른다
+function M.targetOf(z, min, max, down)
     local t = z:getTarget()
     if not t or not instanceof(t, "IsoPlayer") or t:isDead() or t:getVehicle() then return nil end
     if math.floor(t:getZ()) ~= math.floor(z:getZ()) then return nil end
     local d, dx, dy = dist2(z:getX(), z:getY(), t:getX(), t:getY())
     if d < min or d > max then return nil end
-    if C.isCaught(t) or t:isOnFloor() then return nil, "target down or caught" end
+    if C.isCaught(t) or (not down and t:isOnFloor()) then return nil, "target down or caught" end
     dx, dy = dx / d, dy / d
     if C.spikeReach(z:getX(), z:getY(), z:getZ(), dx, dy, d) < d then return nil, "wall in the way" end
     return t, d, dx, dy
 end
 
-function M.begin(e)
-    e.phase, e.seen = "warn", e.t0
+-- skip = 콤보일 때 건너뛰는 워닝 앞부분 (ms). 콤보가 아니면 nil
+function M.begin(e, skip)
+    e.phase, e.seen, e.short = "warn", e.t0, skip ~= nil
+    if skip then e.t0 = e.t0 - skip end
 end
 
 -- 피어스를 시작한다 (dx, dy) 쪽으로 d 칸
 function M.fire(z, e, dx, dy, d)
+    if e.short then hush(z, e, "StingWarn") end   -- 짧은 워닝에서는 돌리는 소리가 남는다
     e.phase, e.t1, e.dx, e.dy, e.d = "pierce", KnoxClock.now(), dx, dy, d
     print(LOG .. "sting pierce zid=" .. tostring(z:getOnlineID()) .. string.format(" dir=%.2f,%.2f d=%.2f", dx, dy, d))
 end

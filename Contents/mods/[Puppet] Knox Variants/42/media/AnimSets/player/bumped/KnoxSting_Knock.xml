@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 스콜피아의 올려치기·내려찍기에 맞은 플레이어 (bumped): 뒤로 밀려나며 등으로 넘어진다. 슬래머 그라운드슬램에 앞에서 맞는 클립(1.6초)을 client/KnoxVariants/scorpia_sting.lua 가
+     KnoxStingKnockT(0~1)로 1.07초에 튼다. 옮기는 것과 bumped 에서 나가는 것도 그 파일이 한다 (클립의 루트모션은 쓰지 않는다). -->
+<animNode>
+	<m_Name>KnoxSting_Knock</m_Name>
+	<m_AnimName>Bob_Knox_SlammerGroundHitFront</m_AnimName>
+	<m_ConditionPriority>20</m_ConditionPriority>
+	<m_useDeferredMovement>false</m_useDeferredMovement>
+	<m_Looped>false</m_Looped>
+	<m_BlendTime>0.10</m_BlendTime>
+	<m_SyncTrackingEnabled>false</m_SyncTrackingEnabled>
+	<m_TrackTimeToVariable>KnoxStingKnockT</m_TrackTimeToVariable>
+	<m_Conditions>
+		<m_Name>KnoxStingAnim</m_Name>
+		<m_Type>STRING</m_Type>
+		<m_StringValue>Knock</m_StringValue>
+	</m_Conditions>
+</animNode>

@@ -23,8 +23,13 @@
 ---              Lash(올려치기)  : 스파이크를 몸에 한 바퀴 감고 기다리다가 왼쪽 아래에서 오른쪽 위로 채찍처럼 쳐올린다.
 ---              Slam(내려찍기)  : 스파이크를 등 뒤로 넘겼다가 앞 땅에 채찍처럼 내려찍는다.
 ---              준비하며 표적을 따라보다가 C.MID_AIM_MS 에 표적이 서 있던 자리로 고정하고, C.MID_HIT_MS 에 그 자리에 있는 사람이 맞는다.
----              벽에 막히는 것과 안 맞는 사람은 스팅과 같다. 맞아서 비틀거리면 끊긴다.
----              피해: 전체 체력 -C.MID_HEALTH + 비틀거림. 상처(긁힘 C.MID_SCRATCH %, 나머지 찢어진 상처)는 그 부위 옷의 긁힘 방어도만큼 막힌다. 좀비 감염 없음.
+---              둘은 보이는 것만 다르고 노리는 사람·피해·맞은 반응·콤보가 전부 같다 (12-30 사용자 결정).
+---              벽에 막히는 것은 스팅과 같다. 누웠거나 일어나는 중인 사람도 노리고 맞힌다 (넘어지는 중인 사람은 안 맞는다). 준비 중에 스콜피아가 비틀거리면 끊긴다.
+---              맞은 사람: 뒤로 C.MID_THROW 칸 밀려나며 넘어진다. 일어나는 것은 바닐라 그대로다.
+---              피해: 전체 체력 -C.MID_HEALTH. 상처(긁힘 C.MID_SCRATCH %, 나머지 찢어진 상처)는 그 부위 옷의 긁힘 방어도만큼 막힌다. 좀비 감염 없음.
+---   콤보     : (12-30 사용자 결정)
+---              1) 스팅 -> 올려베기로 쓰러짐 -> 중거리 공격: 쓰러진 사람도 노리므로 저절로 이어진다.
+---              2) 중거리 공격에 맞아 밀려남 -> 스팅: C.COMBO_MS 안에 그 사람에게 쓰는 스팅은 워닝 앞부분을 건너뛰어, 다 일어난 직후에 닿는다 (C.comboSkipMs).
 ---   스팅     : 스파이크로 멀리 있는 플레이어를 찔러 끌고 온다. 워닝 -> 피어스 -> 리트리브 (2026-12-30 사용자 결정).
 ---              워닝    : 스파이크를 올가미처럼 머리 위로 돌리며 경고음을 낸다. 그동안 표적을 따라본다.
 ---              피어스  : 스파이크를 놓는 순간(C.STING_AIM_MS)까지 표적을 따라보다가 그때 서 있던 자리로 고정한다. C.STING_HIT_MS 에 그 자리에 있는 사람이 맞는다.
@@ -136,6 +141,8 @@ C.MID_HIT_MS      = 1330   -- 맞는 때
 C.MID_RADIUS      = 0.7    -- 친 자리에서 이 안에 있으면 맞는다 (칸, 임시값)
 C.MID_COOLDOWN_MS = 2000   -- 끝난 뒤부터 (12-30 사용자. 전에는 5000)
 C.MID_CHECK_MS    = 300    -- 판단 간격
+C.MID_THROW       = 2      -- 맞고 뒤로 밀려나는 거리 (칸)
+C.MID_THROW_TO    = 3.2    -- 가까이서 맞아도 스콜피아에게서 이만큼은 떨어지게 민다 (칸). 스팅으로 이을 수 있는 거리(C.STING_MIN)보다 조금 멀리
 C.MID_HEALTH      = 10     -- 전체 체력(100)에서 깎는 양
 C.MID_SCRATCH     = 66     -- % 긁힘. 나머지는 찢어진 상처 (바닐라 좀비 한 마리가 정면에서 할퀼 때와 같은 비율)
 C.MID_PARTS       = C.COUNTER_PARTS   -- 이 중 무작위 한 곳
@@ -159,6 +166,11 @@ C.STING_HEALTH       = 25     -- 전체 체력(100)에서 깎는 양
 C.STING_DEEP         = 30     -- % 깊은 상처. 나머지는 찢어진 상처
 C.STING_PARTS        = { "Torso_Upper" }   -- 찔리는 곳
 C.STING_NEAR         = { StingPierce = 2, StingPull = 1.15, StingRetrieve = 1.15, StingSlash = 1.15, StingRecoil = 1.15 }   -- Near 클립이 닿는 거리 (칸). Far 는 전부 C.STING_MAX
+
+-- 콤보: 중거리 공격 -> 스팅
+C.COMBO_MS           = 2500   -- 중거리 공격 동작이 끝나고 이 안에 맞은 사람에게 스팅을 쓰면 콤보다
+C.COMBO_SKIP_MS      = 1000   -- 콤보일 때 건너뛰는 워닝 앞부분의 한도. 1.95초 중 뒤쪽 0.95초(두 번째로 채는 동작)는 꼭 튼다
+C.COMBO_LAND_MS      = 3400   -- 중거리 공격에 맞은 때부터 스팅이 닿을 때까지. 넘어지기 1.07초 + 바닐라 일어나기 1.88초 = 2.95초보다 뒤여야 맞는다 (일어나는 사람은 스팅에 안 맞는다)
 
 -- 스팅 마무리 (시각은 마무리 시작부터. 클립 StingSlash·StingLaunch 와 맞물려 있어 따로 바꾸면 어긋난다)
 C.SLASH_OUT_MS       = 220    -- 스파이크가 뽑히며 몸이 뜨는 때
@@ -194,6 +206,12 @@ end
 
 function C.isMid(clip)
     return clip == "Lash" or clip == "Slam"
+end
+
+--- 중거리 공격에 맞고 ms 지난 사람에게 스팅을 시작할 때 건너뛸 워닝 앞부분 (ms)
+function C.comboSkipMs(ms)
+    local warn = C.COMBO_LAND_MS - ms - C.STING_HIT_MS
+    return math.max(0, math.min(C.COMBO_SKIP_MS, C.CLIP_MS.StingWarn - warn))
 end
 
 --- 끌기 시작 뒤 ms 동안 끌려온 거리 (칸). 당길 때마다 확 끌려왔다가 천천히 온다
@@ -271,10 +289,10 @@ function C.sendStab(player, z)
     end
 end
 
--- 스팅 알림. 클라 -> 서버: StingWarn { zid } / StingPierce { zid, dx, dy, d } (소유 클라. 쏘기 시작한 방향) / StingAim { zid, dx, dy, d } (소유 클라. 고정한 자리), StingHit { zid, x, y, dx, dy, d, cap, fin } (fin = 마무리까지 간다) / StingSlash { zid } (마무리에 맞았다) /
+-- 스팅 알림. 클라 -> 서버: StingWarn { zid, skip } (skip = 콤보일 때 건너뛰는 워닝 앞부분 ms) / StingPierce { zid, dx, dy, d } (소유 클라. 쏘기 시작한 방향) / StingAim { zid, dx, dy, d } (소유 클라. 고정한 자리), StingHit { zid, x, y, dx, dy, d, cap, fin } (fin = 마무리까지 간다) / StingSlash { zid } (마무리에 맞았다) /
 -- StingFree { zid, ms, why } (맞은 본인. why = "shove" 면 밀치고 벗어났다),
 -- StingDrop { zid, why } (끊긴 것을 본 소유 클라). 서버는 같은 이름으로 모든 클라에 전한다 (StingHit 은 StingDrag 로 바뀌고 pid 가 붙는다. StingSlash 는 전하지 않는다). SP 는 서버 파일을 직접 부른다
--- 중거리 공격도 같은 길로 보낸다: MidAim { zid, clip, dx, dy, d } (칠 자리를 정한 소유 클라), MidHit { zid, clip } (맞은 본인. 전할 때는 pid 가 붙는다)
+-- 중거리 공격도 같은 길로 보낸다: MidAim { zid, clip, dx, dy, d } (칠 자리를 정한 소유 클라), MidHit { zid, clip, x, y, dx, dy, dist } (맞은 본인. 맞은 자리와 밀려나는 방향·거리. 전할 때는 pid 가 붙는다)
 function C.sendSting(player, step, args)
     if isClient() then
         sendClientCommand(player, C.NET, step, args)
