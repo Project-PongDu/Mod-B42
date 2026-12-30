@@ -391,7 +391,8 @@ local function strike(z, e)
                 dx, dy = dx / d, dy / d
                 -- 마무리까지 가려면 스콜피아 바로 앞까지 길이 트여 있어야 한다
                 local near = d <= C.STING_MELEE
-                local shoved = clamp(d - C.STING_CLOSE, 0, C.STING_DRAG)   -- 밀치고 벗어날 때 끌려오는 거리
+                -- 밀치고 벗어날 때 끌려오는 거리: 멀리서 맞았으면 다 끌려온다 (끝나는 자리는 챔질 칸 바깥). 가까운데 길이 막혔으면 챔질 칸 바깥에서 멈춘다
+                local shoved = near and clamp(d - C.STING_CLOSE, 0, C.STING_DRAG) or C.STING_DRAG
                 local need = near and math.max(0, d - C.SLASH_DIST) or shoved
                 local cap, wall = need, nil
                 if need > 0 then cap, wall = THROW.limit(p:getX(), p:getY(), p:getZ(), dx, dy, need) end
