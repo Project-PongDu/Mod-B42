@@ -349,7 +349,7 @@ end
 local function skip(z, k, what, why)
     if _skip[what][k] == why then return end
     _skip[what][k] = why
-    print(LOG .. what .. " not used zid=" .. tostring(z:getOnlineID()) .. " why=" .. why)
+    print(LOG .. (what == "mid" and "lash/slam" or what) .. " not used zid=" .. tostring(z:getOnlineID()) .. " why=" .. why)
 end
 
 local CHASE = { walktoward = true, pathfind = true, lunge = true }

@@ -26,7 +26,7 @@ require "TimedActions/ISTimedActionQueue"
 local C     = KnoxScorpia
 local SLAM  = KnoxSlammer
 local THROW = KnoxCultistThrow   -- 막히는 거리 계산(T.limit)만 쓴다
-local LOG   = "[KnoxVariants][Sting] "
+local LOG   = "[KnoxVariants][Scorpia] "
 
 local M = {}
 
@@ -118,7 +118,7 @@ local function catch(p, z, v)
     local snd = p:getEmitter():playSoundImpl("KnoxScorpia_StingStab", nil)   -- 찔린 사람 자리에서 난다. 음원은 시작하자마자 타격이다
     p:setTargetAndCurrentDirection(v.dx, v.dy)
     setClip(p, v, "Hit", 0)
-    print(LOG .. "caught player=" .. name(p) .. " zid=" .. tostring(z:getOnlineID()) .. " mine=" .. tostring(v.mine) .. " from=" .. tostring(v.from)
+    print(LOG .. "sting caught player=" .. name(p) .. " zid=" .. tostring(z:getOnlineID()) .. " mine=" .. tostring(v.mine) .. " from=" .. tostring(v.from)
         .. string.format(" at=%.2f,%.2f dir=%.2f,%.2f cap=%.2f pull=%dms", v.x0, v.y0, v.dx, v.dy, v.cap, math.floor(v.pullMs)) .. " fin=" .. tostring(v.fin)
         .. " snd=" .. tostring(snd ~= nil and snd ~= 0))
 end
@@ -145,7 +145,7 @@ local function release(p, v, shove, why)
         unlock(p)
         if shove then _after[p] = { shoveBy = now + SHOVE_MS, dx = v.dx, dy = v.dy } end
     end
-    print(LOG .. "released player=" .. name(p) .. " why=" .. why .. " mine=" .. tostring(v.mine) .. " shove=" .. tostring(shove)
+    print(LOG .. "sting released player=" .. name(p) .. " why=" .. why .. " mine=" .. tostring(v.mine) .. " shove=" .. tostring(shove)
         .. string.format(" dragged=%.2f/%.2f after=%dms", v.done, v.cap, math.floor(ms)))
     return ms
 end
@@ -164,7 +164,7 @@ local function move(p, v, want)
         local ahead = (p:getX() - v.x0) * v.mx + (p:getY() - v.y0) * v.my
         if v.done - ahead > STUCK then
             v.stuck = true
-            print(LOG .. "stopped by collision player=" .. name(p) .. string.format(" at=%.2f want=%.2f", ahead, want))
+            print(LOG .. "sting stopped by collision player=" .. name(p) .. string.format(" at=%.2f want=%.2f", ahead, want))
             return
         end
         local step = (want - v.done) / math.max(1 - p:getSlowFactor(), 0.2)
@@ -191,7 +191,7 @@ local function throwBack(p, v, at)
     p:setBumpFallType("pushedFront")
     p:playerVoiceSound("PainFromFallLow")
     local dx, dy = x - v.z:getX(), y - v.z:getY()
-    print(LOG .. "slashed player=" .. name(p) .. " zid=" .. tostring(v.z:getOnlineID()) .. " mine=" .. tostring(v.mine)
+    print(LOG .. "sting slashed player=" .. name(p) .. " zid=" .. tostring(v.z:getOnlineID()) .. " mine=" .. tostring(v.mine)
         .. string.format(" at=%.2f,%.2f dist=%.2f throw=%.2f/%.2f", x, y, math.sqrt(dx * dx + dy * dy), lim, dist)
         .. " wall=" .. tostring(wall))
     if v.mine then C.sendSting(p, "StingSlash", { zid = v.z:getOnlineID() }) end
@@ -206,7 +206,7 @@ local function stepThrown(p, v, now, st)
             _caught[p] = nil
             p:setVariable(VAR, "")
             if v.mine then unlock(p) end
-            print(LOG .. "down player=" .. name(p) .. " mine=" .. tostring(v.mine) .. " state=" .. st
+            print(LOG .. "sting down player=" .. name(p) .. " mine=" .. tostring(v.mine) .. " state=" .. st
                 .. string.format(" thrown=%.2f/%.2f", v.done, v.lim))
         end
         return
@@ -296,7 +296,7 @@ local function stepAfter(p, a)
     local st = stateOf(p)
     if p:isDead() or KnoxClock.now() > a.shoveBy then
         _after[p] = nil
-        print(LOG .. "shove skipped player=" .. name(p) .. " state=" .. st)
+        print(LOG .. "sting shove skipped player=" .. name(p) .. " state=" .. st)
     elseif st ~= "bumped" then
         _after[p] = nil
         p:setTargetAndCurrentDirection(a.dx, a.dy)
@@ -305,7 +305,7 @@ local function stepAfter(p, a)
         p:setDoGrapple(false)
         p:setIsAiming(false)
         p:AttemptAttack(0)
-        print(LOG .. "shove off player=" .. name(p) .. " state=" .. st)
+        print(LOG .. "sting shove off player=" .. name(p) .. " state=" .. st)
     end
 end
 
@@ -380,7 +380,7 @@ local function strike(z, e)
             local ok, why = canBeHit(p, z)
             if ok and off > C.STING_RADIUS then ok, why = false, "not there" end
             if ok or off < 4 then
-                print(LOG .. "strike zid=" .. tostring(z:getOnlineID()) .. " player=" .. name(p) .. " result=" .. (ok and "hit" or why)
+                print(LOG .. "sting strike zid=" .. tostring(z:getOnlineID()) .. " player=" .. name(p) .. " result=" .. (ok and "hit" or why)
                     .. string.format(" aim=%.2f,%.2f off=%.2f", tx, ty, off))
             end
             if ok then
@@ -393,7 +393,7 @@ local function strike(z, e)
                 local need = near and math.max(0, d - C.SLASH_DIST) or shoved
                 local cap, wall = need, nil
                 if need > 0 then cap, wall = THROW.limit(p:getX(), p:getY(), p:getZ(), dx, dy, need) end
-                if wall then print(LOG .. "drag path blocked at " .. tostring(wall) .. string.format(" free=%.2f/%.2f", cap, need)) end
+                if wall then print(LOG .. "sting drag path blocked at " .. tostring(wall) .. string.format(" free=%.2f/%.2f", cap, need)) end
                 local fin = near and wall == nil
                 cap = math.min(cap, fin and clamp(d - C.STING_YANK, 0, C.STING_DRAG) or shoved)
                 hook(e, p, cap, d, -dx, -dy, e.t1 + C.CLIP_MS.StingPierce, fin)
@@ -426,7 +426,7 @@ end
 -- 피어스를 시작한다 (dx, dy) 쪽으로 d 칸
 function M.fire(z, e, dx, dy, d)
     e.phase, e.t1, e.dx, e.dy, e.d = "pierce", KnoxClock.now(), dx, dy, d
-    print(LOG .. "pierce zid=" .. tostring(z:getOnlineID()) .. string.format(" dir=%.2f,%.2f d=%.2f", dx, dy, d))
+    print(LOG .. "sting pierce zid=" .. tostring(z:getOnlineID()) .. string.format(" dir=%.2f,%.2f d=%.2f", dx, dy, d))
 end
 
 -- 소유 클라: 워닝이 끝났다. 표적이 지금 서 있는 자리로 고정하고 쏜다. 반환: 쏘지 못하는 이유
@@ -439,7 +439,7 @@ local function aim(z, e)
     dx, dy = dx / d, dy / d
     d = math.min(d, C.STING_MAX)
     local reach = C.spikeReach(z:getX(), z:getY(), z:getZ(), dx, dy, d)
-    if reach < d then print(LOG .. "spike blocked zid=" .. tostring(z:getOnlineID()) .. string.format(" at %.1f of %.1f tiles", reach, d)) end
+    if reach < d then print(LOG .. "sting spike blocked zid=" .. tostring(z:getOnlineID()) .. string.format(" at %.1f of %.1f tiles", reach, d)) end
     M.fire(z, e, dx, dy, reach)
     if isClient() then C.sendSting(getPlayer(), "StingPierce", { zid = z:getOnlineID(), dx = dx, dy = dy, d = reach }) end
     return nil
@@ -449,7 +449,7 @@ end
 local function last(z, e, phase, at)
     hush(z, e, "StingPull")
     e.phase, e.tr = phase, at
-    print(LOG .. phase .. " zid=" .. tostring(z:getOnlineID()) .. string.format(" dist=%.2f", e.d))
+    print(LOG .. "sting " .. phase .. " zid=" .. tostring(z:getOnlineID()) .. string.format(" dist=%.2f", e.d))
 end
 
 -- 단계 시작 뒤 at ms 에 소리를 한 번 낸다

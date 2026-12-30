@@ -151,11 +151,11 @@ local function hurtSting(player)
 end
 
 local function hurtSlash(player)
-    hurt(player, "slash", { health = C.SLASH_HEALTH, parts = C.SLASH_PARTS, deep = C.SLASH_DEEP, armor = true })
+    hurt(player, "sting slash", { health = C.SLASH_HEALTH, parts = C.SLASH_PARTS, deep = C.SLASH_DEEP, armor = true })
 end
 
 local function hurtMid(player, clip)
-    hurt(player, clip, { health = C.MID_HEALTH, parts = C.MID_PARTS, scratch = C.MID_SCRATCH, armor = true })
+    hurt(player, string.lower(clip), { health = C.MID_HEALTH, parts = C.MID_PARTS, scratch = C.MID_SCRATCH, armor = true })
 end
 
 -- 보낸 사람 가까이에 있는 살아 있는 스콜피아인지. 아니면 nil, 이유
@@ -239,7 +239,7 @@ function STEP.MidAim(player, zid, a)
     purge(_mid, t, MID_MS)
     _mid[zid] = { t = t, clip = clip, x = z:getX() + dx * d, y = z:getY() + dy * d, hit = {} }
     sendServerCommand(C.NET, "MidAim", { zid = zid, clip = clip, dx = dx, dy = dy, d = d })
-    return nil, string.format("clip=%s aim=%.1f,%.1f d=%.1f", clip, _mid[zid].x, _mid[zid].y, d)
+    return nil, string.format("aim=%.1f,%.1f d=%.1f", _mid[zid].x, _mid[zid].y, d)
 end
 
 function STEP.MidHit(player, zid, a)
@@ -254,7 +254,13 @@ function STEP.MidHit(player, zid, a)
     s.hit[who] = true
     hurtMid(player, s.clip)
     sendServerCommand(C.NET, "MidHit", { zid = zid, pid = player:getOnlineID() })
-    return nil, "clip=" .. s.clip
+    return nil
+end
+
+-- 로그에 쓰는 이름: StingPierce -> "sting pierce", MidAim -> "lash aim" / "slam aim"
+local function stepName(step, args)
+    if string.sub(step, 1, 3) == "Mid" then return string.lower(tostring(args["clip"]) .. " " .. string.sub(step, 4)) end
+    return "sting " .. string.lower(string.sub(step, 6))
 end
 
 -- SP 는 이 함수를 직접 부른다: 할 일은 피해뿐이다
@@ -274,7 +280,7 @@ function C.onSting(player, step, args)
     if not fn then return end
     local zid = tonumber(args["zid"])
     local why, note = fn(player, zid, args)
-    print(LOG .. step .. (why and " rejected: " .. why or "") .. " zid=" .. tostring(zid) .. " by=" .. tostring(player:getUsername()) .. " " .. (note or ""))
+    print(LOG .. stepName(step, args) .. (why and " rejected: " .. why or "") .. " zid=" .. tostring(zid) .. " by=" .. tostring(player:getUsername()) .. " " .. (note or ""))
 end
 
 Events.OnClientCommand.Add(function(module, command, player, args)

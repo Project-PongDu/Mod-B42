@@ -11,7 +11,7 @@ require "KnoxRumbler"
 local sting = require("KnoxVariants/scorpia_sting")
 local C    = KnoxScorpia
 local RUMB = KnoxRumbler   -- staggerPlayer 는 KnoxVariants/rumbler.lua 가 채운다
-local LOG  = "[KnoxVariants][ScorpiaMid] "
+local LOG  = "[KnoxVariants][Scorpia] "
 
 local M = {}
 
@@ -32,13 +32,13 @@ end
 
 local function aimAt(z, e, dx, dy, d)
     e.aimed, e.dx, e.dy, e.d = true, dx, dy, d
-    print(LOG .. "aim zid=" .. tostring(z:getOnlineID()) .. " clip=" .. e.clip .. string.format(" dir=%.2f,%.2f d=%.2f", dx, dy, d))
+    print(LOG .. string.lower(e.clip) .. " aim zid=" .. tostring(z:getOnlineID()) .. string.format(" dir=%.2f,%.2f d=%.2f", dx, dy, d))
 end
 
 -- 소유 클라: 칠 자리를 정하고 알린다
 local function aim(z, e)
     local reach = C.spikeReach(z:getX(), z:getY(), z:getZ(), e.dx, e.dy, e.d)
-    if reach < e.d then print(LOG .. "blocked zid=" .. tostring(z:getOnlineID()) .. string.format(" at %.1f of %.1f tiles", reach, e.d)) end
+    if reach < e.d then print(LOG .. string.lower(e.clip) .. " blocked zid=" .. tostring(z:getOnlineID()) .. string.format(" at %.1f of %.1f tiles", reach, e.d)) end
     aimAt(z, e, e.dx, e.dy, reach)
     if isClient() then
         C.sendSting(getPlayer(), "MidAim", { zid = z:getOnlineID(), clip = e.clip, dx = e.dx, dy = e.dy, d = e.d })
@@ -61,7 +61,7 @@ local function strike(z, e)
             if ok and off > C.MID_RADIUS then ok, why = false, "not there" end
             local pose = ok and RUMB.staggerPlayer(p, z) or "-"
             if ok or off < 4 then
-                print(LOG .. "strike zid=" .. tostring(z:getOnlineID()) .. " clip=" .. e.clip .. " player=" .. tostring(p:getUsername())
+                print(LOG .. string.lower(e.clip) .. " strike zid=" .. tostring(z:getOnlineID()) .. " player=" .. tostring(p:getUsername())
                     .. " result=" .. (ok and "hit" or why) .. string.format(" at=%.2f,%.2f off=%.2f", tx, ty, off) .. " pose=" .. pose)
             end
             if ok then
@@ -82,7 +82,7 @@ function M.step(z, e, el, owner)
         if e.aimed then
             strike(z, e)
         else
-            print(LOG .. "no aim from owner zid=" .. tostring(z:getOnlineID()) .. " clip=" .. e.clip)
+            print(LOG .. string.lower(e.clip) .. " no aim from owner zid=" .. tostring(z:getOnlineID()))
         end
     end
     return C.midReach(e.d)
