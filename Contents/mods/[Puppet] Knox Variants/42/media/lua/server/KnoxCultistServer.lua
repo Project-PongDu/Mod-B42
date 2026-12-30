@@ -44,6 +44,8 @@ local HIT_GRACE_MS  = 800    -- 스파우트가 때리는 시각을 지나 이�
 local HIT_DRIFT     = 8      -- 알려 온 자리가 서버가 아는 자리와 이만큼 넘게 다르면 무시한다 (칸)
 local LOST_MS       = 3000   -- 칸을 이만큼 못 얻으면 언로드로 본다 (순간이동 직후 잠깐 칸이 비는 것은 봐준다)
 local BUSY_PAD_MS   = C.BUSY_PAD_MS
+local DEATH_RETRY_MS   = 400   -- 소유 클라가 너바나 동작을 못 틀었을 때(아직 누워 있음) 다시 보내는 간격
+local DEATH_CONFIRM_MS = 700   -- 동작을 보낸 뒤 이만큼 거절이 없으면 쥐를 예약한다. C.DEATH_BURST_MS - 소환 준비 시간보다 짧아야 한다
 local IMMUNE_PAD_MS = 700    -- 같은 이유로 서버 무적을 더 유지하는 시간
 local AGGRO_MS      = 1500   -- 소유 클라가 알린 표적·소리가 유효한 시간 (0.5초마다 온다)
 local OWN_GRACE_MS  = 600    -- 소유 클라가 먼저 시작한 동작을 받아 줄 때 봐주는 시간차
@@ -737,19 +739,37 @@ end
 
 local function stepDeath(rec, t)
     local d, z = rec.dying, rec.z
-    C.keepImmune(z)
     if not d.endAt then
         local s = stateOf(z)
+        local waited = t - d.since
         if FLOOR_STATES[s] or isDown(z) then
-            dieOnFloor(rec, t, "down")
-        elseif not (WAIT_STATES[s] and t - d.since < C.DEATH_WAIT_MS) then
+            -- 넘어져 있다: 맞지 않게만 하고 바닐라가 일으켜 세우길 기다린다 (12-30 사용자). 끝내 못 일어나면 누운 채로 터진다
+            C.holdImmune(z)
+            if waited >= C.DEATH_GETUP_MS then
+                dieOnFloor(rec, t, "still down")
+            elseif not d.waitLogged then
+                d.waitLogged = true
+                log("death waits for getup zid=" .. tostring(z:getOnlineID()) .. " state=" .. s)
+            end
+            return
+        end
+        C.keepImmune(z)
+        if d.retryAt and t < d.retryAt then return end
+        if not (WAIT_STATES[s] and waited < C.DEATH_WAIT_MS) then
             d.endAt = t + C.seqMs("death") + BUSY_PAD_MS
-            d.burst = nirvanaAt(z, t + C.DEATH_BURST_MS, "death")
+            d.playAt = t
+            log("death play sent zid=" .. tostring(z:getOnlineID()) .. " waited=" .. tostring(waited) .. "ms state=" .. s
+                .. " tries=" .. tostring(d.tries or 0))
             local a = argsFor(z)
             a.seq = "death"
-            send("Play", a)
+            send("Play", a)   -- SP 는 이 안에서 S.rejected 가 바로 불릴 수 있다. 이 뒤에 d 를 건드리지 말 것
         end
         return
+    end
+    C.keepImmune(z)
+    -- 쥐 예약은 소유 클라의 거절이 없는 걸 본 뒤에 한다. 예약한 쥐는 취소할 수 없다
+    if not d.burst and d.playAt and t >= d.playAt + DEATH_CONFIRM_MS then
+        d.burst = nirvanaAt(z, d.playAt + C.DEATH_BURST_MS, "death")
     end
     if t < d.endAt then return end
     -- 끝: 여기서 실제로 죽인다. 엎드린 시체 자세가 클립 끝 자세와 같다
@@ -843,7 +863,8 @@ local function stepCultist(rec, t)
         drop(rec, "dead")
         return
     end
-    local fixed = not rec.dying and C.keepStanding(z)
+    -- 죽는 동작이 시작되기 전(일어나길 기다리는 중)에는 계속 막는다: 기어다니는 좀비가 되면 못 일어난다
+    local fixed = (not rec.dying or not rec.dying.endAt) and C.keepStanding(z)
     if fixed then log("kept standing zid=" .. tostring(z:getOnlineID()) .. " was=" .. fixed) end
     if z:getCurrentSquare() ~= nil then rec.seenAt = t end
     if t - rec.seenAt > LOST_MS then
@@ -1027,7 +1048,18 @@ function S.rejected(z, seq)
     if not rec then return end
     local t = now()
     if seq == "death" then
-        if rec.dying and not rec.dying.floor then dieOnFloor(rec, t, "client could not play") end
+        local d = rec.dying
+        if not d or d.floor or d.killed then return end
+        if d.burst or t - d.since >= C.DEATH_GETUP_MS then
+            dieOnFloor(rec, t, "client could not play")
+        else
+            -- 소유 클라에서는 아직 누워 있다 (서버가 받는 상태 이름에는 누운 상태 일부가 없어 선 것으로 보인다): 잠시 뒤 다시 보낸다
+            d.endAt, d.playAt = nil, nil
+            d.retryAt = t + DEATH_RETRY_MS
+            d.tries = (d.tries or 0) + 1
+            log("death play refused by owner, retrying zid=" .. tostring(z:getOnlineID()) .. " tries=" .. tostring(d.tries)
+                .. " waited=" .. tostring(t - d.since) .. "ms")
+        end
         return
     end
     if rec.dying or rec.seq ~= seq then return end   -- 그새 소유 클라의 다른 동작으로 바뀌었다

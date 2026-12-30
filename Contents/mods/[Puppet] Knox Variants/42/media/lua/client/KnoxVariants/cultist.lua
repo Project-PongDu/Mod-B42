@@ -101,6 +101,9 @@ local function endBump(z)
 end
 
 local _dying = {} -- 죽는 동작이 끝나고 서버의 사망 통지를 기다리는 컬티스트 { z, untilMs }
+-- [키] = { untilMs, played, forced }  체력이 다했다는 통지를 받았다. 죽을 때까지 남겨 새 동작을 막는다.
+-- 너바나 동작이 시작되기 전(played 가 서기 전)에는 맞지 않게 하고, 넘어져 있으면 소유 클라가 바로 일으켜 세운다
+local _deathWait = {}
 
 -- 랫스웜 조준 (소유 클라). 준비하는 동안 표적을 따라보다가, 첫 쥐가 나가는 순간의 방향으로 고정하고 서버에 알린다.
 -- MP 는 다른 클라에 전해질 시간만큼(C.HIT_LEAD_MS) 먼저 고정한다. now = true 면 바로 고정 (동작이 끊겼을 때)
@@ -568,6 +571,37 @@ end
 
 function M.update(z)
     local k = zkey(z)
+    local dw = _deathWait[k]
+    if dw then
+        local cur = _seq[k]
+        local tnow = KnoxClock.now()
+        if z:isDead() then
+            _deathWait[k] = nil
+        elseif cur and cur.name == "death" then
+            if not dw.played then
+                dw.played = true
+                dw.untilMs = tnow + C.seqMs("death") + 8000
+            end
+        elseif tnow >= dw.untilMs then
+            _deathWait[k] = nil
+            if not dw.played then
+                C.endImmune(z)
+                print(LOG .. "WARN death wait timed out zid=" .. tostring(z:getOnlineID()) .. " state=" .. tostring(stateOf(z)))
+            end
+        elseif not dw.played then
+            -- 동작 전: 맞지 않게 하고 맞은 반응도 지운다 (누운 채 맞으면 바닐라가 일어나는 시간을 다시 잰다).
+            -- 넘어져 있으면 바닐라의 눕는 시간(1~3초)을 건너뛰고 바로 일어나게 한다. 일어나기는 소유 클라가 정한다
+            C.keepImmune(z)
+            if isOwner(z) and z:isOnFloor() and z:getReanimateTimer() > 0 then
+                z:setReanimateTimer(0)
+                if not dw.forced then
+                    dw.forced = true
+                    print(LOG .. "death pending: getting up now zid=" .. tostring(z:getOnlineID()) .. " state=" .. tostring(stateOf(z)))
+                end
+            end
+        end
+        -- played 뒤(동작 중·끝난 뒤)에는 동작 쪽이 무적을 맡는다. 끝난 뒤 무적을 걸면 서버의 사망 통지가 안 먹는다
+    end
     local w = _struck[k]
     if w then
         _struck[k] = nil
@@ -591,6 +625,7 @@ function M.update(z)
     local looking = st == "turnalerted"
     if looking then endLookAround(z) end   -- 어느 클라에서든 두리번거리지 않는다
     if not isOwner(z) then return end
+    if _deathWait[k] then return end   -- 체력이 다했다: 새 동작을 시작하지 않는다 (죽는 동작이 끝난 뒤 사망 통지를 기다리는 동안에도)
     local t = KnoxClock.now()
     local tg = z:getTarget()
     if tg ~= nil and not (instanceof(tg, "IsoPlayer") and C.validPlayer(tg)) then tg = nil end
@@ -628,6 +663,7 @@ Events.OnZombieDead.Add(function(z)
     local k = zkey(z)
     local e = _seq[k]
     _sense[k], _aggro[k], _sound[k], _noStrike[k], _ready[k], _struck[k] = nil, nil, nil, nil, nil, nil
+    _deathWait[k] = nil
     _wallNext[k] = nil
     if not e then return end
     _seq[k] = nil
@@ -680,7 +716,7 @@ Events.OnWeaponHitCharacter.Add(function(attacker, target, weapon, _damage)
     if not instanceof(target, "IsoZombie") then return end
     local k = zkey(target)
     local e = _seq[k]
-    if e and e.immune then
+    if (e and e.immune) or _deathWait[k] then
         target:setAvoidDamage(true)
         return
     end
@@ -742,6 +778,12 @@ local function onCancel(args)
         KnoxCultistRatField.disarm(z)
         KnoxCultistRatField.cancelSpout(z)
         KnoxCultistRatField.abortVanish(z)
+        local k = zkey(z)
+        if not (_seq[k] and _seq[k].name == "death") then
+            _deathWait[k] = { untilMs = KnoxClock.now() + C.DEATH_GETUP_MS + 2000 }
+            print(LOG .. "death pending zid=" .. tostring(z:getOnlineID()) .. " state=" .. tostring(stateOf(z))
+                .. " onFloor=" .. tostring(z:isOnFloor()))
+        end
         return
     end
     if seq == "vanish" then _ready[zkey(z)] = KnoxClock.now() + (tonumber(args.vl) or 1000) end

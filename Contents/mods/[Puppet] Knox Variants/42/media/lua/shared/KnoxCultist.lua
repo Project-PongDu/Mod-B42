@@ -25,7 +25,8 @@
 ---   너바나 : 체력이 다하면 한쪽 무릎을 꿇고 손을 모았다가(Death) 1.9초에 팔을 벌리며 역병생쥐 3마리와 죽은 쥐 297마리를 사방으로 흩뿌리고 고꾸라진다.
 ---            역병생쥐는 실제 동물이다 (shared/KnoxPlagueRat.lua). 그동안 무적이고, 하던 스킬과 물림은 바로 멈춘다. 깔린 장판은 몸속으로 돌아온다.
 ---            엔진 체력을 "설정 체력 + C.HP_BUFFER" 로 두고, 서버가 C.HP_BUFFER 이하를 보면 죽은 것으로 친다 (럼블러와 같은 방식).
----            넘어져 있을 때 체력이 다하거나 여유분까지 넘겨 즉사하면(차 등) 동작 없이 몸에서 바로 쥐가 튀어나온다.
+---            넘어져 있을 때 체력이 다하면 맞지 않는 채로 바닐라가 일으켜 세우길 기다렸다가 같은 동작을 한다 (12-30 사용자).
+---            C.DEATH_GETUP_MS 안에 못 일어나거나 여유분까지 넘겨 즉사하면(차 등) 동작 없이 몸에서 바로 쥐가 튀어나온다.
 ---   리콜   : 경계가 풀리면 쥐를 회수하고 대기로 돌아온다(Retrieve -> RetrieveEnd).
 ---
 --- [쥐] 실제 동물 개체가 아니라 화면 연출이다 (client/KnoxVariants/cultist_ratfield.lua). 서버는 쥐를 모른다.
@@ -164,6 +165,7 @@ C.BITE_DAMAGE = 1.2             -- x 쥐의 힘(보통 0.2~0.6). KE 감염된 �
 C.HP_BUFFER = 20                -- 엔진 체력에 얹는 여유분
 C.DEATH_BURST_MS = 1900         -- Death 클립에서 쥐가 튀어나가는 때
 C.DEATH_WAIT_MS  = 3000         -- 담장·창문을 넘는 중이면 끝날 때까지 이만큼 기다린다
+C.DEATH_GETUP_MS = 8000         -- 넘어져 있으면 일어날 때까지 이만큼 기다린다. 바닐라는 1~3초 누워 있다가 2초에 걸쳐 일어난다
 
 -- ── 배니시 (2026-12-25 사용자 확정) ─────────────────────────────────────────
 C.VANISH_FAR  = 10              -- 표적이 이보다 멀면 다가간다 (칸)
@@ -323,6 +325,13 @@ function C.keepImmune(z)
     if z:isKnockedDown() then z:setKnockedDown(false) end
     local hr = z:getHitReaction()
     if hr ~= nil and hr ~= "" then z:setHitReaction("") end
+end
+
+--- 너바나를 앞두고 일어나길 기다리는 동안 맞지 않게만 한다 (매 틱). keepImmune 과 달리 넘어짐·맞은 반응은 건드리지 않는다:
+--- 바닐라가 일으켜 세워야 한다
+function C.holdImmune(z)
+    z:setInvulnerable(true)
+    z:setAvoidDamage(true)
 end
 
 --- 기어다니는 좀비나 죽은 척하는 좀비로 바뀌지 않게 한다 (매 업데이트). 무기에 맞을 때마다 1/30, 차에 치이면 높은 확률로
