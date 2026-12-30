@@ -5,7 +5,7 @@
 --   M.onHit(a)              : 다른 사람이 맞았다 (서버 방송). 반환: 맞은 플레이어
 --
 -- 기록 e 에 붙는 값: dx·dy = 치는 방향, d = 치는 거리, aimed = 칠 자리가 정해졌다, struck = 판정이 끝났다, victim = 맞은 플레이어 (콤보 표적),
---   wall = 두드리기 대신 쓴 내려찍기 (소유 클라만). 표적을 따라보지 않고 바로 앞을 치며, 닿는 때에 서버가 그 면을 부순다
+--   wall = 두드리기 대신 쓴 내려찍기 (소유 클라만). 표적을 따라보지 않고 바로 앞을 치며, 닿는 때에 서버가 맨 앞 장애물 하나를 부순다
 -- 재생·고정·끊김은 scorpia.lua 가 다른 동작과 같이 다룬다.
 require "KnoxScorpia"
 local sting = require("KnoxVariants/scorpia_sting")

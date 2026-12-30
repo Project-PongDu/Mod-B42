@@ -1,7 +1,7 @@
 -- KnoxScorpiaServer: 스콜피아 동작 시작 알림을 다른 클라에 전하고 반격·스팅·중거리 공격 피해를 넣는다 (MP 서버, SP). 규칙·수치는 shared/KnoxScorpia.lua 머리 주석.
 --   클라가 보내는 것 : Start { zid, clip, dx, dy }  스트라이드·중거리 공격(소유 클라)·버티기(소유 클라 또는 밀친 사람)·반격(밀친 사람)을 시작했다
 --                      Stab  { zid }                 반격에 맞았다 (맞은 본인)
---                      Wall  { zid, dx, dy }         두드리기 대신 쓴 내려찍기가 닿았다 (소유 클라). 그 면을 부순다
+--                      Wall  { zid, dx, dy }         두드리기 대신 쓴 내려찍기가 닿았다 (소유 클라). 그쪽 맨 앞 장애물 하나를 부순다
 --                      Sting*, Mid*                  스팅과 중거리 공격 알림 (내용은 shared/KnoxScorpia.lua 의 C.sendSting 주석)
 --   클라에 보내는 것 : Play  { zid, clip, dx, dy }  모든 클라. 이미 재생 중인 클라는 무시한다
 --                      StingWarn, StingPierce, StingAim, StingDrag, StingFree, StingDrop, MidAim, MidHit  모든 클라
@@ -23,7 +23,7 @@ local AIM_MS    = 2000   -- 피어스 시작부터 고정한 자리 알림을 �
 local MID_MS    = 4000   -- 중거리 공격이 칠 자리를 정한 때부터 맞았다는 알림을 받아 주는 시간
 local AIM_LAG   = 4      -- 맞은 사람의 서버 좌표가 겨눈 자리에서 이만큼 벗어나도 받아 준다 (칸). 서버 좌표는 마지막 패킷 값이라 뒤처진다
 local _sting = {}        -- [zid] = { t, x, y, who, pid, fin }  쏘고 있는 스팅 (MP)
-local _last = {}         -- [zid] = { clip, t, wall }  wall = 이 내려찍기로 이미 면을 부쉈다
+local _last = {}         -- [zid] = { clip, t, wall }  wall = 이 내려찍기로 이미 부쉈다
 local _counter = {}      -- [zid] = { t, hit = { [플레이어 이름] = true } }  최근 반격 (MP). 찌른 직후 죽어도 피해가 들어가게 사망 때 지우지 않는다
 local _mid = {}          -- [zid] = { t, clip, x, y, hit = { [플레이어 이름] = true } }  칠 자리를 정한 중거리 공격 (MP). 사망 때 지우지 않는 까닭은 위와 같다
 
@@ -280,30 +280,11 @@ function STEP.MidHit(player, zid, a)
 end
 
 -- ── 두드리기 대신 내려찍기 ──────────────────────────────────────────────────
--- 보는 쪽에 가까운 면부터 부순다. 비스듬하면 둘째 면까지 보고, 부서진 면이 나오면 거기서 끝낸다 (KnoxCultistServer.lua 의 stepWallSpout 과 같은 규칙)
+-- 보는 쪽 면의 맨 앞 장애물 하나만 부순다 (12-31 사용자 결정. 바리케이드를 친 문이면 바리케이드 먼저, 다음 한 방에 문)
 local function breakWall(z, dx, dy)
-    local ax, ay = math.abs(dx), math.abs(dy)
-    local fx, fy = dx > 0 and "E" or "W", dy > 0 and "S" or "N"
-    local faces = {}
-    if ax >= ay then
-        faces[1] = fx
-        if ay > 0.35 then faces[2] = fy end
-    else
-        faces[1] = fy
-        if ax > 0.35 then faces[2] = fx end
-    end
-    local n, used = 0, "-"
-    for i = 1, #faces do
-        local ok, res = pcall(KnoxSlammer.breakObstacles, z, math.floor(z:getX()), math.floor(z:getY()), faces[i])   -- server/KnoxSlammerServer.lua
-        if not ok then
-            print(LOG .. "ERROR wall slam break: " .. tostring(res))
-        elseif res and res > 0 then
-            n, used = res, faces[i]
-            break
-        end
-    end
+    local ok, res = pcall(KnoxSlammer.breakFront, z, dx, dy)   -- server/KnoxSlammerServer.lua
     print(LOG .. "wall slam hit zid=" .. tostring(z:getOnlineID()) .. string.format(" at=%.2f,%.2f dir=%.2f,%.2f", z:getX(), z:getY(), dx, dy)
-        .. " faces=" .. table.concat(faces, ",") .. " broke=" .. n .. " face=" .. used)
+        .. (ok and " " or " ERROR ") .. tostring(res))
 end
 
 -- z 는 SP 에서만 온다. MP 는 시작을 알려 온 내려찍기 하나에 한 번만 받는다

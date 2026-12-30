@@ -126,6 +126,8 @@ local function finish(k, e, why)
         _stingReady[k] = KnoxClock.now() + C.STING_COOLDOWN_MS
         sting.ended(z, e, why, isOwner(z))
     end
+    -- 하나씩 부수므로 남은 장애물을 바로 또 치게 한다. 엔진은 thump 상태를 떠나면 200프레임 동안 다시 못 두드리게 한다 (ThumpState.exit)
+    if e.wall and why == "done" then z:setThumpTimer(0) end
     local how = "-"
     if e.held and not z:isDead() and not z:isOnFloor() and not z:isKnockedDown() then
         local g = e.goal
