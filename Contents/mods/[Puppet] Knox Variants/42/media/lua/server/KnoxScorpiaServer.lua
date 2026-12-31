@@ -22,6 +22,7 @@ local STING_MS  = 8000   -- 피어스 시작부터 맞았다는 알림을 받아
 local AIM_MS    = 2000   -- 피어스 시작부터 고정한 자리 알림을 받아 주는 시간. 고정하는 0.33초 + 지연
 local MID_MS    = 4000   -- 중거리 공격이 칠 자리를 정한 때부터 맞았다는 알림을 받아 주는 시간
 local AIM_LAG   = 4      -- 맞은 사람의 서버 좌표가 겨눈 자리에서 이만큼 벗어나도 받아 준다 (칸). 서버 좌표는 마지막 패킷 값이라 뒤처진다
+local GLASS_DIST = C.STING_MAX + 8   -- 깨는 창문이 서버가 아는 스콜피아 자리에서 이보다 멀면 거절한다 (칸). 서버 좌표가 뒤처지는 만큼 넉넉하게
 local _sting = {}        -- [zid] = { t, x, y, who, pid, fin }  쏘고 있는 스팅 (MP)
 local _last = {}         -- [zid] = { clip, t, wall }  wall = 이 내려찍기로 이미 부쉈다
 local _counter = {}      -- [zid] = { t, hit = { [플레이어 이름] = true } }  최근 반격 (MP). 찌른 직후 죽어도 피해가 들어가게 사망 때 지우지 않는다
@@ -170,6 +171,16 @@ local function scorpiaNear(player, zid)
     return z, nil
 end
 
+-- 스파이크가 지나간 닫힌 유리창을 깬다. 집 경보는 바닐라 좀비가 깼을 때와 같은 샌드박스 설정을 따른다. 반환: 못 깬 이유
+local function breakGlass(a)
+    local x, y, fz = tonumber(a.x), tonumber(a.y), tonumber(a.z)
+    if not x or not y or not fz then return "bad args" end
+    local win = C.glassAt(x, y, fz, a.north == true)
+    if not win then return "no closed window there" end
+    win:smashWindow(false, SandboxVars.ZombieLore.TriggerHouseAlarm == true)
+    return nil
+end
+
 local STEP = {}
 
 function STEP.StingWarn(player, zid, a)
@@ -203,6 +214,19 @@ function STEP.StingAim(player, zid, a)
     s.x, s.y = z:getX() + dx * d, z:getY() + dy * d
     sendServerCommand(C.NET, "StingAim", { zid = zid, dx = dx, dy = dy, d = d, low = a.low == true })
     return nil, string.format("aim=%.1f,%.1f d=%.1f low=%s", s.x, s.y, d, tostring(a.low == true))
+end
+
+function STEP.StingGlass(player, zid, a)
+    local s = zid and _sting[zid]
+    if not s then return "no sting" end
+    if KnoxClock.now() - s.t > STING_MS then return "too late" end
+    local z, why = scorpiaNear(player, zid)
+    if not z then return why end
+    local x, y = tonumber(a.x), tonumber(a.y)
+    if not x or not y then return "bad args" end
+    local dx, dy = x - z:getX(), y - z:getY()
+    if dx * dx + dy * dy > GLASS_DIST * GLASS_DIST then return "window too far" end
+    return breakGlass(a), string.format("at=%d,%d,%s north=%s", x, y, tostring(a.z), tostring(a.north))
 end
 
 function STEP.StingHit(player, zid, a)
@@ -316,7 +340,7 @@ local function stepName(step, args)
     return "sting " .. string.lower(string.sub(step, 6))
 end
 
--- SP 는 이 함수를 직접 부른다: 할 일은 피해뿐이다
+-- SP 는 이 함수를 직접 부른다: 할 일은 피해와 창문 깨기뿐이다
 function C.onSting(player, step, args)
     if not isServer() then
         if player:isDead() then return end
@@ -326,6 +350,9 @@ function C.onSting(player, step, args)
             hurtSlash(player)
         elseif step == "MidHit" then
             hurtMid(player, args.clip)
+        elseif step == "StingGlass" then
+            local why = breakGlass(args)
+            print(LOG .. "sting glass" .. (why and " rejected: " .. why or " broken"))
         end
         return
     end

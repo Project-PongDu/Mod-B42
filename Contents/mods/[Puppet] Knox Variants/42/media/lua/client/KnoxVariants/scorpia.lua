@@ -411,7 +411,7 @@ local function thinkSting(z, k)
         if d then skip(z, k, "sting", d) end
         return false
     end
-    -- 중거리 공격이 닿는 거리. 그쪽을 쓸 수 있으면 스팅을 아낀다. 담장 너머면 중거리 공격은 막히므로 스팅을 쓴다
+    -- 중거리 공격이 닿는 거리. 그쪽을 쓸 수 있으면 스팅을 아낀다. 담장이나 닫힌 창문 너머면 중거리 공격은 막히므로 스팅을 쓴다
     if d <= C.MID_MAX and now >= (_midReady[k] or 0) and C.spikeReach(z:getX(), z:getY(), z:getZ(), dx, dy, d) >= d then return false end
     _skip.sting[k] = nil
     _combo[k] = nil

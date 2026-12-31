@@ -38,7 +38,7 @@
 ---              워닝    : 스파이크를 올가미처럼 머리 위로 돌리며 경고음을 낸다. 그동안 표적을 따라본다.
 ---              피어스  : 스파이크를 놓는 순간(C.STING_AIM_MS)까지 표적을 따라보다가 그때 서 있던 자리로 고정한다. C.STING_HIT_MS 에 그 자리에 있는 사람이 맞는다.
 ---                        (12-30 사용자: 시작할 때 고정하면 걷기만 해도 피해진다. 고정 뒤 0.2초라 걷는 사람(0.39칸)은 맞고 달리는 사람(0.76칸)은 피한다)
----                        벽과 닫힌 문, 닫힌 창문에는 막힌다. 총이나 창으로 건너편을 칠 수 있는 담장(철망·철창살, 낮은 담장)은 뚫고 지나간다 (12-31 사용자 결정). 차에 탄 사람과 넘어지는 중인 사람은 안 맞는다.
+---                        벽과 닫힌 문에는 막힌다. 총이나 창으로 건너편을 칠 수 있는 담장(철망·철창살, 낮은 담장)은 뚫고 지나간다. 창문도 지나가고, 닫힌 유리창이면 깬다. 판자 3장부터와 철판으로 막은 창문에는 막힌다 (12-31 사용자 결정). 차에 탄 사람과 넘어지는 중인 사람은 안 맞는다.
 ---              누운 사람: 누웠거나 앉았거나 일어나기 시작한 지 C.LOW_UP_MS 가 안 된 사람에게는 바닥을 찍는다 (12-30 사용자). 스파이크를 놓는 순간에 정하고, 겨누는 곳은 좌표가 아니라 가슴이다.
 ---                        맞으면 앉은 채 끌려온다. 중간에 풀려나면 뒤로 도로 누웠다가 일어난다. 나머지(끌리는 거리, 챔질, 피해)는 선 사람과 같다.
 ---                        빗나가면 땅에 박혔다가 거둔다. 서 있는 사람에게 쏜 스파이크는 누운 사람 위로 지나간다.
@@ -48,7 +48,7 @@
 ---                        포물선으로 날아오는 사람을 오른팔 뼈날로 올려 벤다 (C.slashHitMs). 맞은 사람은 스콜피아에게서 2칸 떨어진 자리까지 날아가 쓰러진다 (12-30 사용자: 5칸은 너무 멀다). 벽에 막히면 거기까지만 날아간다.
 ---              취소    : 그보다 멀리서 맞았으면 C.STING_DRAG 칸을 다 끌려온 자리에서, 끌려오는 길이 막혔으면 막힌 자리(앞 C.STING_CLOSE 칸보다 안으로는 안 온다)에서
 ---                        바닐라 밀기를 하며 스파이크에서 벗어난다 (챔질이 시작되는 칸보다 늘 바깥이다).
----                        담장을 뚫고 맞은 사람은 마무리까지 가지 않는다. 거리와 상관없이 C.STING_DRAG 칸까지 끌려오되, 담장에 닿으면 그 앞에서 풀려난다 (12-31 사용자 결정).
+---                        담장이나 창문 너머에서 맞은 사람은 마무리까지 가지 않는다. 거리와 상관없이 C.STING_DRAG 칸까지 끌려오되, 담장이나 창문에 닿으면 그 앞에서 풀려난다 (12-31 사용자 결정).
 ---                        스콜피아는 당기던 힘이 풀려 뒤로 넘어질 뻔하다가 스파이크로 뒷바닥을 짚고 버틴다 (StingRecoil).
 ---              끌려오는 사람: 풀려나거나 쓰러질 때까지 아무것도 못 한다. 벗어날 방법은 동료가 스콜피아를 휘청이게 하는 것뿐이다.
 ---                        다른 좀비에게 맞으면 피해는 그대로 들어가지만 피격 동작은 나오지 않는다 (바닐라 bumped + BumpFall 상태에는 피격으로 가는 길이 없다).
@@ -310,6 +310,7 @@ end
 
 -- 스팅 알림. 클라 -> 서버: StingWarn { zid, skip } (skip = 콤보일 때 건너뛰는 워닝 앞부분 ms) / StingPierce { zid, dx, dy, d, low } (소유 클라. 쏘기 시작한 방향) / StingAim { zid, dx, dy, d, low } (소유 클라. 고정한 자리. low = 누운 사람을 노린다), StingHit { zid, x, y, dx, dy, d, cap, fin, low, roll } (fin = 마무리까지 간다, roll = 엎드려 있었다) / StingSlash { zid } (마무리에 맞았다) /
 -- StingFree { zid, ms, why } (맞은 본인. why = "shove" 면 밀치고 벗어났다),
+-- StingGlass { zid, x, y, z, north } (소유 클라. 스파이크가 깬 창문이 있는 칸과 면. 서버가 깨고 다른 클라에는 바닐라 패킷이 전한다),
 -- StingDrop { zid, why } (끊긴 것을 본 소유 클라). 서버는 같은 이름으로 모든 클라에 전한다 (StingHit 은 StingDrag 로 바뀌고 pid 가 붙는다. StingSlash 는 전하지 않는다). SP 는 서버 파일을 직접 부른다
 -- 중거리 공격도 같은 길로 보낸다: MidAim { zid, clip, dx, dy, d } (칠 자리를 정한 소유 클라), MidHit { zid, clip, x, y, dx, dy, dist } (맞은 본인. 맞은 자리와 밀려나는 방향·거리. 전할 때는 pid 가 붙는다)
 function C.sendSting(player, step, args)
@@ -387,53 +388,102 @@ local function fenceBetween(a, b)
         and (sq:has(IsoFlagType.SpearOnlyAttackThrough) or sq:has(IsoFlagType.HoppableW) or sq:has(IsoFlagType.TallHoppableW))
 end
 
--- 스파이크가 a 칸에서 이웃한 b 칸으로 지나가는지. 벽·담장·닫힌 문·닫힌 창문·막아 둔 창문에 막힌다 (isBlockedTo 는 낮은 담장도 벽으로 친다).
--- pierce = true 면 총이나 창으로 건너편을 칠 수 있는 담장은 지나간다. 반환: 지나가는지, 담장을 뚫었는지
-local function spikePasses(a, b, pierce)
-    if not a or not b then return false, false end
-    if not a:isBlockedTo(b) then return true, false end
-    if pierce and fenceBetween(a, b) then return true, true end
-    return false, false
+-- sq 의 북쪽(north) 또는 서쪽 면에 있는 창문. 없으면 nil
+local function windowOn(sq, north)
+    local list = sq:getObjects()
+    for i = 0, list:size() - 1 do
+        local o = list:get(i)
+        if instanceof(o, "IsoWindow") and o:isNorth() == north then return o end
+    end
+    return nil
 end
 
--- a -> m -> b 로 두 번 넘는다 (대각선)
+-- sq 의 북쪽(north) 또는 서쪽 면이 창문이거나 창틀인지, 스파이크가 지나가는지 (12-31 사용자 결정)
+--   열린 창, 깨진 창, 빈 창틀은 지나간다. 닫힌 유리창은 깨고 지나간다. 안 깨지는 창(makeWindowInvincible)에는 막힌다.
+--   바리케이드는 바닐라 IsoBarricade.canAttackBypassIsoBarricade 의 총·창과 같다: 판자 1~2장과 쇠창살은 지나가고, 판자 3장부터와 철판은 막힌다.
+--   커튼은 보지 않는다.
+-- 반환: 창문이 아니면 nil. 창문이면 지나가는지, 깨야 할 창문(없으면 nil)
+local function windowEdge(sq, opp, north)
+    if not (north and (sq:has(IsoFlagType.WindowN) or sq:has(IsoFlagType.windowN))
+        or not north and (sq:has(IsoFlagType.WindowW) or sq:has(IsoFlagType.windowW))) then return nil end
+    local b1 = IsoBarricade.GetBarricadeOnSquare(sq, north and IsoDirections.N or IsoDirections.W)
+    local b2 = IsoBarricade.GetBarricadeOnSquare(opp, north and IsoDirections.S or IsoDirections.E)
+    if b1 and b1:isBlockVision() or b2 and b2:isBlockVision() then return false, nil end
+    local win = windowOn(sq, north)
+    if not win or win:isDestroyed() or win:IsOpen() then return true, nil end
+    if win:isInvincible() then return false, nil end
+    return true, win
+end
+
+--- (x, y, fz) 칸의 북쪽(north) 또는 서쪽 면에서 스팅이 깰 창문. 없으면 nil (서버가 깨기 전에 다시 본다)
+function C.glassAt(x, y, fz, north)
+    local cell = getCell()
+    local sq = cell:getGridSquare(x, y, fz)
+    if not sq then return nil end
+    local _, win = windowEdge(sq, cell:getGridSquare(north and x or x - 1, north and y - 1 or y, fz), north)
+    return win
+end
+
+-- 스파이크가 a 칸에서 이웃한 b 칸으로 지나가는지. 벽·담장·닫힌 문·닫힌 창문·막아 둔 창문에 막힌다 (isBlockedTo 는 낮은 담장도 벽으로 친다).
+-- pierce = true 면 총이나 창으로 건너편을 칠 수 있는 담장과 창문은 지나간다. 반환: 지나가는지, 뚫은 것("fence" | "window" | nil), 깨야 할 창문
+local function spikePasses(a, b, pierce)
+    if not a or not b then return false end
+    if pierce then
+        local north = a:getY() ~= b:getY()
+        local near = b:getX() > a:getX() or b:getY() > a:getY()   -- 면을 가진 칸이 b 쪽인지
+        local ok, win = windowEdge(near and b or a, near and a or b, north)
+        if ok ~= nil then
+            if not ok or a:isWallTo(b) or a:isDoorBlockedTo(b) or a:isStairBlockedTo(b) then return false end
+            return true, "window", win
+        end
+    end
+    if not a:isBlockedTo(b) then return true end
+    if pierce and fenceBetween(a, b) then return true, "fence" end
+    return false
+end
+
+-- a -> m -> b 로 두 번 넘는다 (대각선). 반환: 지나가는지, 뚫은 것, 깨야 할 창문 둘
 local function spikePassesVia(a, m, b, pierce)
-    local ok, f1 = spikePasses(a, m, pierce)
-    if not ok then return false, false end
-    local ok2, f2 = spikePasses(m, b, pierce)
-    return ok2, f1 or f2
+    local ok, k1, w1 = spikePasses(a, m, pierce)
+    if not ok then return false end
+    local ok2, k2, w2 = spikePasses(m, b, pierce)
+    if not ok2 then return false end
+    return true, k1 or k2, w1, w2
 end
 
 --- (x0, y0) 에서 (dx, dy) 방향으로 쏜 스파이크가 나아가는 거리. 안 막히면 dist
--- pierce = true 면 담장을 뚫는다 (스팅만. 중거리 공격은 담장에도 막힌다). 둘째 반환값 = 처음 뚫은 담장까지의 거리, 없으면 nil
+-- pierce = true 면 담장과 창문을 뚫는다 (스팅만. 중거리 공격은 담장과 닫힌 창문에 막힌다).
+-- 나머지 반환값: 처음 뚫은 담장이나 창문까지의 거리(없으면 nil), 그것이 "fence" 인지 "window" 인지, 지나가며 깨야 할 창문 목록
 function C.spikeReach(x0, y0, fz, dx, dy, dist, pierce)
     local cell = getCell()
     fz = math.floor(fz)
     local px, py = math.floor(x0), math.floor(y0)
     local a = cell:getGridSquare(px, py, fz)
-    local d, fence = 0, nil
+    local d, stop, what, glass = 0, nil, nil, {}
     while d < dist do
         d = math.min(d + 0.1, dist)
         local qx, qy = math.floor(x0 + dx * d), math.floor(y0 + dy * d)
         if qx ~= px or qy ~= py then
             local b = cell:getGridSquare(qx, qy, fz)
-            local ok, through
+            local ok, kind, w1, w2
             if qx ~= px and qy ~= py then
                 local m1, m2 = cell:getGridSquare(qx, py, fz), cell:getGridSquare(px, qy, fz)
-                ok, through = spikePassesVia(a, m1, b, pierce)
-                if not ok or through then   -- 담장이 없는 쪽으로 돌아갈 수 있으면 그쪽으로 친다
-                    local ok2, through2 = spikePassesVia(a, m2, b, pierce)
-                    if ok2 then ok, through = true, through2 end
+                ok, kind, w1, w2 = spikePassesVia(a, m1, b, pierce)
+                if not ok or kind then   -- 담장이나 창문이 없는 쪽으로 돌아갈 수 있으면 그쪽으로 친다
+                    local ok2, kind2, v1, v2 = spikePassesVia(a, m2, b, pierce)
+                    if ok2 and (not ok or not kind2) then ok, kind, w1, w2 = true, kind2, v1, v2 end
                 end
             else
-                ok, through = spikePasses(a, b, pierce)
+                ok, kind, w1 = spikePasses(a, b, pierce)
             end
-            if not ok then return math.max(0, d - 0.15), fence end
-            if through and not fence then fence = d end
+            if not ok then return math.max(0, d - 0.15), stop, what, glass end
+            if kind and not stop then stop, what = d, kind end
+            if w1 then glass[#glass + 1] = w1 end
+            if w2 then glass[#glass + 1] = w2 end
             a, px, py = b, qx, qy
         end
     end
-    return dist, fence
+    return dist, stop, what, glass
 end
 
 --- 스트라이드 앞길 검사. 몸 너비만큼 벌린 두 줄을 본다. 반환: 트였으면 true, 막힌 이유, 막힌 거리
