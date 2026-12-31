@@ -307,7 +307,7 @@ local function overTick(e, tnow, state)
     if state == "bumped" then
         if e.held then e.held = false resume(z) end
         z:setBumpDone(true)
-        z:reportEvent("ActiveAnimFinishing")
+        S.finishBump(z)
     elseif S.HOLD_STATES.sprint[state] == "hold" or state == "pathfind" then
         if S.holdAI and S.holdAI(z) then e.held = true end
     end
@@ -382,6 +382,15 @@ local function tickOne(k, e, tnow, dt, gdt)
     end
     local owner, state = isOwner(z), stateOf(z)
     if e.ph == PH.ROLL then
+        -- 구르다 어깨빵: 구르기 노드가 바닐라 어깨빵 클립을 가려 상태가 안 끝나므로 바로 끝낸다
+        if state == "bumped" and not e.pending then
+            if S.finishBump(z) and not e.bumped then
+                print(LOG .. "bump suppressed while rolling zid=" .. tostring(e.zid) .. " seq=" .. tostring(e.seq))
+            end
+            e.bumped = true
+        else
+            e.bumped = nil
+        end
         if e.pending then
             if not MOVE_STATES[state] then return end
             e.pending, e.curl = nil, 0

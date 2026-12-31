@@ -320,6 +320,17 @@ function S.normState(name)
     return n
 end
 
+-- 어깨빵 상태(bumped)를 이번 업데이트에 끝낸다. 반환: bumped 였으면 true
+-- 이 상태를 나가는 조건은 BumpAnimFinished 하나뿐이고 (바닐라 actiongroups/zombie/bumped/to_idle.xml 등), 바닐라 어깨빵 클립의
+-- 끝 이벤트만 그 값을 켠다. 우리 동작 노드가 대신 나오거나 BumpType 을 지우면 그 클립이 안 돌아 상태에 갇혀 굳는다
+-- (12-31 영상: 스콜피아가 48초 동안 멈춤). BumpDone 과 ActiveAnimFinishing 은 좀비의 bumped 전이가 보지 않는다.
+-- 값은 BumpedState.exit 가 지운다. bumped 가 아닐 때 켜 두면 다음 어깨빵이 바로 끝나므로 상태를 보고 켠다
+function S.finishBump(z)
+    if S.normState(z:getCurrentActionContextStateName()) ~= "bumped" then return false end
+    z:setVariable("BumpAnimFinished", true)
+    return true
+end
+
 -- 좀비의 현재 애니메이션 상태 (정규화).
 --   MP 서버: 소유 클라가 올려 보낸 realState (NetworkZombieAI.java:180, 256)
 --   그 외  : 자기 ActionContext 상태

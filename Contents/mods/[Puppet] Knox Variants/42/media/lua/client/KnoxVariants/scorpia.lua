@@ -49,6 +49,8 @@ local _midNext  = {}     -- [키] = 다음 중거리 공격 판단 시각
 local _combo = {}        -- [키] = { p, untilMs }  중거리 공격에 맞힌 사람. 이 안에 그 사람에게 쓰는 스팅은 워닝이 짧다
 local _foot  = {}   -- [키] = 다음에 딛고 시작할 발 ("L" / "R")
 local _fall  = {}   -- [키] = "car" | "crawler"  넘어지게 두기로 한 이유. 다시 일어서거나 기기 시작하면 지운다
+local _bumpAt = {}  -- [키] = 동작 없이 bumped 상태에 있기 시작한 시각 (갇힘 감지)
+local BUMP_STUCK_MS = 3000   -- 바닐라 어깨빵 클립보다 길게. 이만큼 지나도 bumped 면 갇힌 것으로 본다
 local _skip  = { sting = {}, mid = {}, stride = {} }   -- [동작][키] = 마지막으로 남긴 "안 씀" 이유 (로그 반복 방지)
 
 local function zkey(z)
@@ -191,7 +193,7 @@ local function clearHit(z, st)
     elseif st == "bumped" then
         z:setBumpType("")
         z:setBumpDone(true)
-        z:reportEvent("ActiveAnimFinishing")
+        SLAM.finishBump(z)
     elseif STAGGER[st] then
         z:setStateEventDelayTimer(0)
         z:reportEvent("ActiveAnimFinishing")
@@ -344,6 +346,10 @@ local function tick(z, k)
     local st = stateOf(z)
     if not bracing(k) then
         if st == "bumped" or z:isBumped() then
+            if st == "bumped" and not e.bumped then
+                e.bumped = true
+                print(LOG .. "bump suppressed zid=" .. tostring(z:getOnlineID()) .. " clip=" .. e.clip)
+            end
             clearHit(z, "bumped")   -- 어깨빵으로는 끊기지 않는다
         elseif not HOLD[st] then
             finish(k, e, "interrupted state=" .. st)
@@ -491,6 +497,24 @@ local function climbSafe(z)
     end
 end
 
+-- 동작이 없는데 bumped 에 오래 머물면 풀어 준다
+local function watchBump(z, k)
+    if _seq[k] or stateOf(z) ~= "bumped" then
+        _bumpAt[k] = nil
+        return
+    end
+    local now = KnoxClock.now()
+    if not _bumpAt[k] then
+        _bumpAt[k] = now
+    elseif now - _bumpAt[k] > BUMP_STUCK_MS then
+        print(LOG .. "WARN stuck in bumped, released zid=" .. tostring(z:getOnlineID()) .. " ms=" .. tostring(now - _bumpAt[k])
+            .. " bumpType=" .. tostring(z:getVariableString("BumpType")) .. " target=" .. tostring(z:getTarget() ~= nil)
+            .. " owner=" .. tostring(isOwner(z)))
+        _bumpAt[k] = nil
+        clearHit(z, "bumped")
+    end
+end
+
 function M.update(z)
     if z:isDead() then return end
     local k = zkey(z)
@@ -498,6 +522,7 @@ function M.update(z)
     climbSafe(z)
     if isOwner(z) then sting.watch(z) end
     tick(z, k)
+    watchBump(z, k)
     if not thinkSting(z, k) and not thinkMid(z, k) and not thinkWall(z, k) then thinkStride(z, k) end
 end
 
@@ -534,6 +559,7 @@ Events.OnZombieDead.Add(function(z)
     _seq[k], _ready[k], _next[k], _foot[k], _fall[k], _skip.stride[k] = nil, nil, nil, nil, nil, nil
     _stingReady[k], _stingNext[k], _skip.sting[k] = nil, nil, nil
     _midReady[k], _midNext[k], _skip.mid[k], _combo[k] = nil, nil, nil, nil
+    _bumpAt[k] = nil
     if z:getVariableBoolean(C.VAR_KIND) then z:setVariable(C.VAR_KIND, false) end
 end)
 

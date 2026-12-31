@@ -1053,7 +1053,7 @@ Events.OnTick.Add(function()
                     -- 돌진 중 몸 충돌로 bumped 에 들어감: 바닐라 상태로 돌려 놓고 bumped 를 바로 끝낸다
                     release(e, "bumped")
                     z:setBumpDone(true)
-                    z:reportEvent("ActiveAnimFinishing")
+                    S.finishBump(z)
                 else
                     release(e, "yield " .. tostring(state))
                 end

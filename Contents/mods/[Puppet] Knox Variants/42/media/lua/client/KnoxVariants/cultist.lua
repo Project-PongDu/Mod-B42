@@ -84,7 +84,7 @@ local function resume(z, k)
     return SLAM.resumeVanilla(z)
 end
 
--- 맞아서 비틀거리는 상태를 바로 끝낸다. staggerback 은 타이머, hitreaction·bumped 는 클립이 끝났다는 이벤트로 빠져나간다
+-- 맞아서 비틀거리는 상태를 바로 끝낸다. staggerback 은 타이머, hitreaction 은 클립이 끝났다는 이벤트로 빠져나간다
 -- (actiongroups/zombie/staggerback/to_idle.xml, hitreaction/to_idle.xml)
 local function endStagger(z)
     z:setStateEventDelayTimer(0)
@@ -97,7 +97,7 @@ end
 local function endBump(z)
     z:setBumpType("")
     z:setBumpDone(true)
-    endStagger(z)
+    SLAM.finishBump(z)
 end
 
 local _dying = {} -- 죽는 동작이 끝나고 서버의 사망 통지를 기다리는 컬티스트 { z, untilMs }
