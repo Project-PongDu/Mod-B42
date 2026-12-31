@@ -46,6 +46,7 @@ local HIT_DRIFT     = 8      -- 알려 온 자리가 서버가 아는 자리와 
 local LOST_MS       = 3000   -- 칸을 이만큼 못 얻으면 언로드로 본다 (순간이동 직후 잠깐 칸이 비는 것은 봐준다)
 local BUSY_PAD_MS   = C.BUSY_PAD_MS
 local DEATH_RETRY_MS   = 400   -- 소유 클라가 너바나 동작을 못 틀었을 때(아직 누워 있음) 다시 보내는 간격
+local DEAD_CORPSE_PAD_MS = 1500 -- 즉사 뒤 클라가 죽는 동작을 끝내고 시체를 만들 때까지 두는 여유 (통신 지연 + 클라 틱)
 local DEATH_CONFIRM_MS = 700   -- 동작을 보낸 뒤 이만큼 거절이 없으면 쥐를 예약한다. C.DEATH_BURST_MS - 소환 준비 시간보다 짧아야 한다
 local IMMUNE_PAD_MS = 700    -- 같은 이유로 서버 무적을 더 유지하는 시간
 local AGGRO_MS      = 1500   -- 소유 클라가 알린 표적·소리가 유효한 시간 (0.5초마다 온다)
@@ -713,8 +714,8 @@ local WAIT_STATES = { climbfence = true, climbwindow = true, falling = true }
 -- 즉사했을 때 이 상태였으면 쓰러지는 단계 없이 바로 시체가 된다 (너바나 동작을 틀 수 없다)
 local DEAD_FLOOR_STATES = { onground = true, fakedead = true, getdown = true }
 
-local function nirvanaAt(z, at, why)
-    return KnoxPlagueRatServer.nirvana(z:getX(), z:getY(), z:getZ(), at, why .. " zid=" .. tostring(z:getOnlineID()))
+local function nirvanaAt(z, at, why, hold)
+    return KnoxPlagueRatServer.nirvana(z:getX(), z:getY(), z:getZ(), at, why .. " zid=" .. tostring(z:getOnlineID()), hold)
 end
 
 --- 넘어진 채로 죽는다: 동작 없이 바로 쥐가 튀어나오고 그 자리에서 끝난다
@@ -971,7 +972,11 @@ Events.OnZombieDead.Add(function(z)
                 how = "on floor, no clip"
             else
                 z:setFallOnFront(true)   -- 이 뒤에 만들어지는 시체가 클립 끝 자세(엎드림)와 같게
-                nirvanaAt(z, now() + C.DEATH_BURST_MS, "killed outright (clip)")
+                -- 클라가 동작을 끝내고 이 시체를 만들 때까지, 시체 칸에는 쥐 시체를 놓지 않는다 (KnoxPlagueRatServer.nirvana 주석)
+                local csq = z:getCurrentSquare()
+                local hold = { sx = csq and csq:getX() or math.floor(z:getX()), sy = csq and csq:getY() or math.floor(z:getY()),
+                    untilMs = now() + C.seqMs("death") + DEAD_CORPSE_PAD_MS }
+                nirvanaAt(z, now() + C.DEATH_BURST_MS, "killed outright (clip)", hold)
                 send("DeadPlay", argsFor(z))
                 how = "clip on dying body"
             end

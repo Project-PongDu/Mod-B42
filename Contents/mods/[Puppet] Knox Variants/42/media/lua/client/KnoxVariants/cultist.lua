@@ -873,6 +873,43 @@ local function onDeadPlay(args)
     logTracksLater(z, "outright")
 end
 
+-- 진단: 죽는 동작이 끝난 뒤 컬티스트 시체가 실제로 생겼는지. 클라는 서버가 알려 준 칸 안 순번이 맞아야만 시체를 만들어서,
+-- 어긋나면 좀비만 사라지고 시체가 안 남는다 (2027-01-01: 쥐 시체가 같은 칸에 먼저 들어와 어긋났다)
+local _corpseCheck = {}   -- { zid, x, y, z, before, at }
+local function cultistCorpses(x, y, h)
+    local cell, n, onSq = getCell(), 0, -1
+    if not cell then return "?" end
+    for dy = -2, 2 do
+        for dx = -2, 2 do
+            local sq = cell:getGridSquare(math.floor(x) + dx, math.floor(y) + dy, h)
+            local list = sq and sq:getDeadBodys()
+            if list then
+                for i = 0, list:size() - 1 do
+                    local okC, isC = pcall(C.isCultist, list:get(i))   -- 동물 시체도 섞여 있다
+                    if okC and isC then n = n + 1 end
+                end
+                if dx == 0 and dy == 0 then onSq = sq:getStaticMovingObjects():size() end
+            end
+        end
+    end
+    return tostring(n) .. "/sq" .. tostring(onSq)
+end
+Events.OnTick.Add(function()
+    if #_corpseCheck == 0 then return end
+    local t, keep = KnoxClock.now(), {}
+    for i = 1, #_corpseCheck do
+        local c = _corpseCheck[i]
+        if t < c.at then
+            keep[#keep + 1] = c
+        else
+            local ok, after = pcall(cultistCorpses, c.x, c.y, c.z)
+            print(LOG .. "dead play corpse check zid=" .. tostring(c.zid) .. " cultistCorpses/objectsOnSquare before=" .. tostring(c.before)
+                .. " after=" .. tostring(after) .. (ok and "" or " (ERROR)"))
+        end
+    end
+    _corpseCheck = keep
+end)
+
 Events.OnTick.Add(function()
     if #_deadPlay == 0 then return end
     local t, keep, len = KnoxClock.now(), {}, C.CLIP_MS.Death
@@ -888,9 +925,13 @@ Events.OnTick.Add(function()
         elseif el >= len then
             z:setVariable(C.progressVar("Death"), 0.999)
             if z:isDead() then
+                local cx, cy, ch = z:getX(), z:getY(), math.floor(z:getZ())
+                local okB, before = pcall(cultistCorpses, cx, cy, ch)
+                if not okB then before = "error:" .. tostring(before) end
                 z:setFallOnFront(true)
                 z:setOnFloor(true)
                 z:die()
+                _corpseCheck[#_corpseCheck + 1] = { zid = z:getOnlineID(), x = cx, y = cy, z = ch, before = before, at = t + 700 }
                 print(LOG .. "dead play end, corpse zid=" .. tostring(z:getOnlineID()) .. " lastState=" .. tostring(e.state))
             else
                 clearAnim(z)

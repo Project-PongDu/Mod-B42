@@ -151,7 +151,7 @@ local function corpseItem(sq)
     return _corpseItem
 end
 
-local function placeCorpse(l, n)
+local function placeCorpse(l, n, late)
     local dx, dy, ang = P.corpseSpot(n, l.lim0, l.lim1)
     local x, y = l.x + dx, l.y + dy
     local cell = getCell()
@@ -160,6 +160,13 @@ local function placeCorpse(l, n)
         x, y = l.x, l.y
         sq = cell:getGridSquare(math.floor(x), math.floor(y), l.z)
         if not sq then return false end
+    end
+    -- 미뤄 둔 칸(l.hold)에 떨어질 시체는 나중에 놓는다. 이유는 S.nirvana 주석
+    local h = l.hold
+    if h and not late and now() < h.untilMs and sq:getX() == h.sx and sq:getY() == h.sy then
+        l.late = l.late or {}
+        l.late[#l.late + 1] = n
+        return true
     end
     local item = corpseItem(sq)
     item:setAge(0)
@@ -176,10 +183,11 @@ local function placeCorpse(l, n)
 end
 
 --- (x, y, z) 에서 시체 P.CORPSES 구를 흩뿌린다. rats = 같이 튀어나가는 살아있는 쥐 (없으면 시체만)
-function S.litter(x, y, z, why, rats)
+function S.litter(x, y, z, why, rats, hold)
     z = math.floor(z)
     local lim0, lim1, low = corpseLimits(x, y, z)
-    _litters[#_litters + 1] = { x = x, y = y, z = z, lim0 = lim0, lim1 = lim1, start = now() + P.CORPSE_START_MS, n = 0 }
+    _litters[#_litters + 1] = { x = x, y = y, z = z, lim0 = lim0, lim1 = lim1, start = now() + P.CORPSE_START_MS, n = 0, hold = hold }
+    if hold then log("corpse litter holds square " .. tostring(hold.sx) .. "," .. tostring(hold.sy) .. " for " .. tostring(hold.untilMs - now()) .. "ms") end
     send("Scatter", { rats = rats or {}, x = x, y = y, z = z, lim0 = lim0, lim1 = lim1 })
     log("corpse litter start n=" .. P.CORPSES .. string.format(" at %.1f,%.1f,%d", x, y, z) .. " shortestReach=" .. low .. "/7 why=" .. tostring(why))
 end
@@ -197,8 +205,17 @@ local function stepLitters(t)
         end
         if failed then
             log("ERROR corpse litter stopped at " .. l.n .. "/" .. P.CORPSES .. ": " .. failed)
+        elseif l.n >= P.CORPSES and l.late and #l.late > 0 and t < l.hold.untilMs then
+            keep[#keep + 1] = l   -- 미뤄 둔 시체가 남았다
         elseif l.n >= P.CORPSES then
-            log("corpse litter done n=" .. l.n .. string.format(" at %.1f,%.1f,%d", l.x, l.y, l.z))
+            local held = 0
+            if l.late then
+                for j = 1, #l.late do
+                    local ok, res = pcall(placeCorpse, l, l.late[j], true)
+                    if ok and res then held = held + 1 else log("ERROR held corpse not placed: " .. tostring(res)) end
+                end
+            end
+            log("corpse litter done n=" .. l.n .. string.format(" at %.1f,%.1f,%d", l.x, l.y, l.z) .. " heldThenPlaced=" .. held)
         else
             keep[#keep + 1] = l
         end
@@ -275,13 +292,17 @@ local function burst(e, t)
             list[#list + 1] = m
         end
     end
-    S.litter(e.x, e.y, e.z, e.why, list)
+    S.litter(e.x, e.y, e.z, e.why, list, e.hold)
     log("nirvana burst rats=" .. #list .. " blockedByWall=" .. short .. " why=" .. e.why)
 end
 
 --- 너바나: (x, y, z) 에서 at 시각에 쥐가 튀어나간다. why = 로그용. 반환: 취소·당기기에 쓰는 표
-function S.nirvana(x, y, z, at, why)
-    local e = { x = x, y = y, z = math.floor(z), at = at, why = tostring(why) }
+--- hold = { sx, sy, untilMs } (없어도 된다): 그 칸에 떨어질 쥐 시체는 untilMs 뒤에 놓는다.
+--- 한 방에 죽은 컬티스트는 서버에선 바로 시체가 되지만 클라는 너바나 동작이 끝난 뒤에야 그 시체를 만든다. 클라는 서버가 알려 준
+--- 칸 안 순번이 자기 칸의 시체 수와 같을 때만 시체를 만들므로(NetworkCharacterAI.PostponedPacket.isNextServerSquareIndex),
+--- 그 사이 같은 칸에 쥐 시체가 먼저 들어오면 컬티스트 시체가 영영 안 생긴다 (2027-01-01 영상: 단검 즉사 2회 시체 증발)
+function S.nirvana(x, y, z, at, why, hold)
+    local e = { x = x, y = y, z = math.floor(z), at = at, why = tostring(why), hold = hold }
     _bursts[#_bursts + 1] = e
     return e
 end
