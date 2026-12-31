@@ -7,6 +7,7 @@
 --   Field      { zid } : 이 컬티스트의 쥐 장판이 켜져 있다. 이 클라에 없으면 만든다 / FieldOff { zid } : 끈다
 --   Spout      { zid, x, y, z, dx, dy }                   : 그 자리에서 쥐기둥이 솟는다 (cultist_ratfield.lua)
 --   SpoutCancel { zid }                                   : 솟기 전에 맞아서 취소됐다
+--   DeadPlay   { zid }                                   : 한 방에 죽었다. 죽어 가는 몸에 너바나 동작을 튼다 (onDeadPlay)
 --   Cancel     { zid, seq }                              : 방송했던 스킬이 취소됐다. death = 죽는 중이라 하던 스킬을 모두 멈춘다
 --   Throw      { pid, kind, side, dx, dy, along, lim }    : 맞은 플레이어를 날린다 (cultist_throw.lua)
 -- 소유 클라만 하는 일: 이동 고정, 순간이동, 장판이 깔린 동안의 감각, 표적·소리 알리기(Aggro),
@@ -51,6 +52,43 @@ end
 local function clearAnim(z)
     z:setVariable(C.VAR_ANIM, "")
 end
+
+-- 진단: 죽는 동작이 화면에 실제로 나오는지. 동작을 시작하고 0.4초·2초 뒤에 그 좀비가 재생 중인 클립 이름과 가중치를 남긴다.
+-- 상태 이름만으로는 Death 노드가 바닐라 클립(쓰러짐 등)을 덮었는지 알 수 없다. tracks 에 Zombie_KnoxCultist_Death 가 1.00 근처면 나온 것이다
+local _trackLog = {}   -- { z, at, t0, tag }
+local function tracksOf(z)
+    local parts = {}
+    for i = 0, 5 do
+        local ok, name = pcall(function() return z:dbgGetAnimTrackName(0, i) end)
+        if not ok then return "error:" .. tostring(name) end
+        if name == nil or name == "" then break end
+        local okW, w = pcall(function() return z:dbgGetAnimTrackWeight(0, i) end)
+        parts[#parts + 1] = tostring(name) .. "=" .. (okW and string.format("%.2f", w) or "?")
+    end
+    if #parts == 0 then return "none" end
+    return table.concat(parts, ",")
+end
+local function logTracksLater(z, tag)
+    local t = KnoxClock.now()
+    _trackLog[#_trackLog + 1] = { z = z, at = t + 400, t0 = t, tag = tag }
+    _trackLog[#_trackLog + 1] = { z = z, at = t + 2000, t0 = t, tag = tag }
+end
+Events.OnTick.Add(function()
+    if #_trackLog == 0 then return end
+    local t, keep = KnoxClock.now(), {}
+    for i = 1, #_trackLog do
+        local e = _trackLog[i]
+        if t < e.at then
+            keep[#keep + 1] = e
+        else
+            local z = e.z
+            print(LOG .. "death tracks zid=" .. tostring(z:getOnlineID()) .. " kind=" .. e.tag .. " at=" .. tostring(t - e.t0) .. "ms state="
+                .. tostring(SLAM.normState(z:getCurrentActionContextStateName())) .. " dead=" .. tostring(z:isDead())
+                .. " corpse=" .. tostring(z:isOnDeathDone()) .. " var=" .. tostring(z:getVariableString(C.VAR_ANIM)) .. " tracks=" .. tracksOf(z))
+        end
+    end
+    _trackLog = keep
+end)
 
 -- 아직 유효한 표적
 local function aggroOf(k)
@@ -104,6 +142,8 @@ local _dying = {} -- 죽는 동작이 끝나고 서버의 사망 통지를 기�
 -- [키] = { untilMs, played, forced }  체력이 다했다는 통지를 받았다. 죽을 때까지 남겨 새 동작을 막는다.
 -- 너바나 동작이 시작되기 전(played 가 서기 전)에는 맞지 않게 하고, 넘어져 있으면 소유 클라가 바로 일으켜 세운다
 local _deathWait = {}
+-- 한 방에 죽은 컬티스트 { z, name = "death", t0 }: 죽어 가는 몸에 너바나 동작을 틀고, 끝나면 시체로 바꾼다 (onDeadPlay, 아래 OnTick)
+local _deadPlay = {}
 
 -- 랫스웜 조준 (소유 클라). 준비하는 동안 표적을 따라보다가, 첫 쥐가 나가는 순간의 방향으로 고정하고 서버에 알린다.
 -- MP 는 다른 클라에 전해질 시간만큼(C.HIT_LEAD_MS) 먼저 고정한다. now = true 면 바로 고정 (동작이 끊겼을 때)
@@ -296,6 +336,7 @@ function M.play(z, name, opts)
     print(LOG .. "play start zid=" .. tostring(z:getOnlineID()) .. " seq=" .. tostring(name)
         .. " clip=" .. tostring(list[1]) .. " state=" .. tostring(st) .. " owner=" .. tostring(isOwner(z))
         .. " female=" .. tostring(z:isFemale()) .. " outfit=" .. tostring(z:getOutfitName()))
+    if death then logTracksLater(z, "alive") end
     return true
 end
 
@@ -797,6 +838,79 @@ local function onCancel(args)
     print(LOG .. "cancelled zid=" .. tostring(z:getOnlineID()) .. " seq=" .. seq)
 end
 
+-- 한 방에 죽었다 (여유분까지 넘긴 즉사). 클라의 죽은 좀비는 쓰러지는 동작이 끝나 onground 에 들어가거나 사망 통지 5초 뒤에야
+-- 시체가 된다 (ZombieOnGroundState, NetworkCharacterAI.setCorpse). 그동안 Death 노드가 바닐라 쓰러짐을 덮게 변수를 세워 둔다.
+-- 죽은 몸이라 더 맞지 않고, 시체·보상은 원래 것 그대로다. 사망 통지보다 먼저 올 수도 있어 아직 살아 있어도 시작한다
+local function onDeadPlay(args)
+    local z = args.zobj or findZombie(tonumber(args.zid))
+    if not z then
+        print(LOG .. "dead play ignored: cultist not loaded here zid=" .. tostring(args.zid))
+        return
+    end
+    for i = 1, #_deadPlay do
+        if _deadPlay[i].z == z then return end
+    end
+    if z:isOnDeathDone() then
+        print(LOG .. "dead play ignored: already a corpse zid=" .. tostring(z:getOnlineID()))
+        return
+    end
+    local k = zkey(z)
+    local cur = _seq[k]
+    if cur then
+        _seq[k] = nil
+        if cur.name ~= "death" then KnoxCultistSound.skillCut(cur) end
+    end
+    local t = KnoxClock.now()
+    _deathWait[k] = { untilMs = t + C.seqMs("death") + 2000, played = true }   -- 살아 있는 동안 새 동작을 시작하지 않는다
+    local e = { z = z, name = "death", t0 = t }
+    _deadPlay[#_deadPlay + 1] = e
+    z:setVariable(C.progressVar("Death"), 0)
+    z:setVariable(C.VAR_ANIM, "Death")
+    local okS, errS = pcall(KnoxCultistSound.skill, z, "death", e)
+    if not okS then print(LOG .. "ERROR dead play sound: " .. tostring(errS)) end
+    print(LOG .. "dead play start zid=" .. tostring(z:getOnlineID()) .. " state=" .. tostring(stateOf(z))
+        .. " dead=" .. tostring(z:isDead()) .. " onFloor=" .. tostring(z:isOnFloor()) .. " owner=" .. tostring(isOwner(z)))
+    logTracksLater(z, "outright")
+end
+
+Events.OnTick.Add(function()
+    if #_deadPlay == 0 then return end
+    local t, keep, len = KnoxClock.now(), {}, C.CLIP_MS.Death
+    for i = 1, #_deadPlay do
+        local e = _deadPlay[i]
+        local z = e.z
+        local el = t - e.t0
+        if z:isOnDeathDone() then
+            -- 엔진이 먼저 시체로 바꿨다 (누운 상태였거나 Death 노드가 없는 상태를 거쳤다)
+            KnoxCultistSound.skillCut(e)
+            print(LOG .. "dead play cut: corpse made early zid=" .. tostring(z:getOnlineID()) .. " after=" .. tostring(el)
+                .. "ms lastState=" .. tostring(e.state))
+        elseif el >= len then
+            z:setVariable(C.progressVar("Death"), 0.999)
+            if z:isDead() then
+                z:setFallOnFront(true)
+                z:setOnFloor(true)
+                z:die()
+                print(LOG .. "dead play end, corpse zid=" .. tostring(z:getOnlineID()) .. " lastState=" .. tostring(e.state))
+            else
+                clearAnim(z)
+                print(LOG .. "WARN dead play ended but the cultist never died here zid=" .. tostring(z:getOnlineID()))
+            end
+        else
+            z:setVariable(C.progressVar("Death"), el / len)
+            if z:getVariableString(C.VAR_ANIM) ~= "Death" then z:setVariable(C.VAR_ANIM, "Death") end
+            local st = stateOf(z)
+            if st ~= e.state then
+                e.state = st
+                print(LOG .. "dead play state zid=" .. tostring(z:getOnlineID()) .. " state=" .. tostring(st) .. " at=" .. tostring(el)
+                    .. "ms dead=" .. tostring(z:isDead()) .. " onFloor=" .. tostring(z:isOnFloor()))
+            end
+            keep[#keep + 1] = e
+        end
+    end
+    _deadPlay = keep
+end)
+
 local function onField(args, on)
     local z = args.zobj or findZombie(tonumber(args.zid))
     if not z or not KnoxCultistRatField then return end
@@ -817,6 +931,7 @@ function C.onServerCommand(cmd, args)
     elseif cmd == "Spout" then ok, err = pcall(KnoxCultistRatField.spout, args)
     elseif cmd == "SpoutCancel" then ok, err = pcall(onSpoutCancel, args)
     elseif cmd == "Cancel" then ok, err = pcall(onCancel, args)
+    elseif cmd == "DeadPlay" then ok, err = pcall(onDeadPlay, args)
     elseif cmd == "Throw" then ok, err = pcall(KnoxCultistThrow.start, args)
     end
     if not ok then print(LOG .. "ERROR command " .. tostring(cmd) .. ": " .. tostring(err)) end

@@ -15,6 +15,7 @@
 --   클라에 보내는 명령: Play { zid, seq, dx, dy, x2, y2, z2, dx2, dy2 } / VanishDest / Field(장판 유지 알림) / FieldOff
 --                        Spout { zid, x, y, z, dx, dy }(쥐기둥이 솟는 자리) / Throw { pid, kind, side, dx, dy, along, lim }(맞은 플레이어를 날린다)
 --                        Cancel { zid, seq }(그 스킬은 없던 일이다. seq = "death" 면 나가 있는 파도도 더는 때리지 않는다)
+--                        DeadPlay { zid }(한 방에 죽었다: 죽어 가는 몸에 너바나 동작을 튼다. 서 있다가 죽었을 때만)
 --   클라가 보내는 것: Hit { zid, kind, x, y, dx, dy, along, side }(맞았다) / Aim { zid, x, y, dx, dy }(쥐가 나가는 순간의 자리와 방향) / Rejected /
 --                        VanishDest { zid, x2, y2, z2, dx2, dy2 }(잠기는 순간에 정한 도착 자리) /
 --                        Aggro { zid, pid }(쫓는 표적, 소리면 pid -1) / Started { zid, seq, pid }(소유 클라가 먼저 시작한 동작)
@@ -709,6 +710,8 @@ end
 local FLOOR_STATES = { falldown = true, onground = true, getup = true, getdown = true, fakedead = true,
     ["getup-fromonback"] = true, ["getup-fromonfront"] = true, ["staggerback-knockeddown"] = true }
 local WAIT_STATES = { climbfence = true, climbwindow = true, falling = true }
+-- 즉사했을 때 이 상태였으면 쓰러지는 단계 없이 바로 시체가 된다 (너바나 동작을 틀 수 없다)
+local DEAD_FLOOR_STATES = { onground = true, fakedead = true, getdown = true }
 
 local function nirvanaAt(z, at, why)
     return KnoxPlagueRatServer.nirvana(z:getX(), z:getY(), z:getZ(), at, why .. " zid=" .. tostring(z:getOnlineID()))
@@ -952,13 +955,29 @@ Events.OnZombieDead.Add(function(z)
     local rec = _cult[z]
     local d = rec and rec.dying
     if not d or not d.killed then
-        -- 여유분까지 넘긴 즉사(차·불·관리자 등), 또는 동작 도중 죽음: 시체 자리에서 바로 터진다
+        -- 여유분까지 넘긴 즉사(턱 찌르기·차·불·관리자 등), 또는 동작 도중 죽음
+        local how = "none"
         if d and d.burst then
             d.burst.at = math.min(d.burst.at, now() + KnoxPlagueRat.SPAWN_LEAD_MS)
+            how = "burst moved up"
         elseif rec or C.isCultist(z) then
-            nirvanaAt(z, now() + KnoxPlagueRat.SPAWN_LEAD_MS, "killed outright")
+            -- 서 있다가 죽었으면 죽어 가는 몸에 너바나 동작을 튼다 (12-31 사용자). 클라의 죽은 좀비는 쓰러지는 동작이 끝나거나
+            -- 사망 통지 5초 뒤에야 시체가 된다 (NetworkCharacterAI.setCorpse, ZombieOnGroundState). 그동안 Death 노드가 바닐라 쓰러짐을 덮는다.
+            -- 누워서 죽었거나 이미 동작을 보낸 뒤면 쓰러지는 단계가 없다: 예전처럼 시체 자리에서 바로 터진다
+            local s = stateOf(z)
+            local down = (d and (d.floor or d.playAt)) or DEAD_FLOOR_STATES[s] or (not MP and z:isOnFloor())
+            if down then
+                nirvanaAt(z, now() + KnoxPlagueRat.SPAWN_LEAD_MS, "killed outright")
+                how = "on floor, no clip"
+            else
+                z:setFallOnFront(true)   -- 이 뒤에 만들어지는 시체가 클립 끝 자세(엎드림)와 같게
+                nirvanaAt(z, now() + C.DEATH_BURST_MS, "killed outright (clip)")
+                send("DeadPlay", argsFor(z))
+                how = "clip on dying body"
+            end
+            how = how .. " state=" .. s
         end
-        log("killed outright zid=" .. tostring(z:getOnlineID()) .. " dying=" .. tostring(d ~= nil))
+        log("killed outright zid=" .. tostring(z:getOnlineID()) .. " dying=" .. tostring(d ~= nil) .. " how=" .. how)
     end
     if rec then drop(rec, "dead event") end
 end)
