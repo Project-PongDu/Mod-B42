@@ -87,7 +87,7 @@ end
 --   그 부위 옷의 긁힘 방어도(%)만큼 상처가 막히고 옷이 찢어질 수 있다. 막혀도 체력은 깎인다
 local function hurt(p, what, r)
     local who = tostring(p:getUsername())
-    if p:isGodMod() or p:isInvincible() then
+    if (p:isGodMod() or KnoxProtect.safe(p)) or p:isInvincible() then
         print(LOG .. what .. " hurt skipped (god) player=" .. who)
         return
     end

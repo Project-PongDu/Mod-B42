@@ -297,7 +297,7 @@ end
 
 --- 지금부터 endAt(스킬이 끝나는 시각)까지 같은 간격으로 count 번: 첫 번은 맞은 순간, 마지막은 endAt
 local function startBites(rec, p, kind, t, endAt, count)
-    if p:isGodMod() then
+    if (p:isGodMod() or KnoxProtect.safe(p)) then
         log("bites skipped: god mode player=" .. tostring(p:getUsername()))
         return
     end

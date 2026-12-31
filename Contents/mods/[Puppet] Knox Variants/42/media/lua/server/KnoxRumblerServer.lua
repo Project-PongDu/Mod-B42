@@ -91,7 +91,7 @@ end
 local function targetOf(z)
     local t = z:getTarget()
     if not t or not instanceof(t, "IsoPlayer") or t:isDead() then return nil end
-    local st, off = _st[z], t:isZombiesDontAttack()
+    local st, off = _st[z], KnoxProtect.safe(t)
     if st and off ~= (st.optOff == true) then
         st.optOff = off
         print(LOG .. "zombies dont attack option " .. (off and "on" or "off") .. " zid=" .. tostring(zidOf(z)) .. " target=" .. tostring(t:getUsername()))
@@ -102,7 +102,7 @@ end
 
 -- ── 피해 ────────────────────────────────────────────────────────────────────
 local function untouchable(p)
-    return p:isGodMod() or p:isInvincible()
+    return (p:isGodMod() or KnoxProtect.safe(p)) or p:isInvincible()
 end
 
 local LIMBS = { "Foot_L", "Foot_R", "LowerLeg_L", "LowerLeg_R", "UpperLeg_L", "UpperLeg_R" }
@@ -326,7 +326,7 @@ local function explode(o)
     -- 1) 피해 대상: 태우면 문·창문이 사라지므로 먼저 판정한다
     local victims = {}
     for _, p in ipairs(allPlayers()) do
-        if not p:isDead() and not p:getVehicle() and not p:isZombiesDontAttack() and math.floor(p:getZ()) == cz then
+        if not p:isDead() and not p:getVehicle() and not KnoxProtect.safe(p) and math.floor(p:getZ()) == cz then
             local dx, dy = p:getX() - cx, p:getY() - cy
             local d = math.sqrt(dx * dx + dy * dy)
             if d <= R.BLAST_R then

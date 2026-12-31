@@ -364,7 +364,7 @@ local function hit(r)
     if d > P.REACH + (MP and P.REACH_MP or 0) then return "out of reach" end
     if d > 0.001 and (dx * k.dx + dy * k.dy) / d < P.FACING then return "sidestepped" end
     if not C.lineOpen(a:getX(), a:getY(), a:getZ(), p:getX(), p:getY(), p:getZ()) then return "wall" end
-    if p:isGodMod() then return "god mode" end
+    if (p:isGodMod() or KnoxProtect.safe(p)) then return "god mode" end
     local b = { p = p, blocked = 0, scratches = 0, health = 0, dmg = a:calcDamage() }
     KnoxCultistServer.biteOnce(b)
     if MP then p:syncVisuals() end

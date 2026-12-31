@@ -125,7 +125,7 @@ end
 -- 돌진 대상: 좀비가 노리는 플레이어. 같은 층, 거리 범위, 사이가 트여 있어야 한다.
 local function chargeTarget(z)
     local t = z:getTarget()
-    if not t or not instanceof(t, "IsoPlayer") or t:isDead() or t:isZombiesDontAttack() then return nil end
+    if not t or not instanceof(t, "IsoPlayer") or t:isDead() or KnoxProtect.safe(t) then return nil end
     local zz = math.floor(z:getZ())
     if math.floor(t:getZ()) ~= zz then return nil end
     local dx, dy = t:getX() - z:getX(), t:getY() - z:getY()
@@ -189,7 +189,7 @@ end
 -- 반환: 대상, 거리, 막힌 이유(로그용)
 local function groundOk(z, t)
     if not t or not instanceof(t, "IsoPlayer") or t:isDead() then return nil, "no target" end
-    if t:isZombiesDontAttack() then return nil, "zombies dont attack option" end
+    if KnoxProtect.safe(t) then return nil, "zombies dont attack option" end
     local zz = math.floor(z:getZ())
     if math.floor(t:getZ()) ~= zz then return nil, "other floor" end
     if t:getVehicle() then return nil, "vehicle" end
@@ -212,7 +212,7 @@ local function groundTarget(z, st, tnow)
     if st.lastTarget and tnow - (st.lastTargetAt or 0) < LAST_TARGET_MS then cands[#cands + 1] = st.lastTarget end
     local near, nearD = nil, S.GROUND_TRIGGER_MAX + 1
     for _, p in ipairs(allPlayers()) do
-        if S.isDown(pstateOf(p)) and not p:isZombiesDontAttack() then
+        if S.isDown(pstateOf(p)) and not KnoxProtect.safe(p) then
             local d = z:DistTo(p)
             if d < nearD then near, nearD = p, d end
         end
@@ -260,7 +260,7 @@ end
 --   깊은 상처는 이후 바닐라 출혈 피해가 따로 계속 들어간다(지혈 전까지).
 -- 서버에서 바꾸고 전 부위 syncBodyPart.
 local function applyHit(player)
-    if player:isGodMod() or player:isInvincible() then
+    if (player:isGodMod() or KnoxProtect.safe(player)) or player:isInvincible() then
         print(LOG .. "hit skipped (god/invincible) player=" .. tostring(player:getUsername()))
         return
     end
@@ -314,7 +314,7 @@ end
 --   긁힘·찢어짐은 감염 없음(setScratched(true, true), setCut(true) 는 forceNoInfection 기본 true). 물림은 없다.
 -- 반환: 로그 조각
 local function slamInjury(player)
-    if player:isGodMod() or player:isInvincible() then return "def=- part=- type=skip(god)" end
+    if (player:isGodMod() or KnoxProtect.safe(player)) or player:isInvincible() then return "def=- part=- type=skip(god)" end
     local bd = player:getBodyDamage()
     if not bd then return "def=- part=- type=skip(no body)" end
     local first = BodyPartType.ToIndex(BodyPartType.Hand_L)
@@ -1363,7 +1363,7 @@ function step(z, st, tnow)
     if zt and instanceof(zt, "IsoPlayer") and not zt:isDead() then
         st.lastTarget, st.lastTargetAt = zt, tnow
         -- 어드민 "좀비가 공격하지 않음": 대쉬슬램·그라운드슬램을 시작하지 않고 바닐라로 쫓기만 한다 (chargeTarget, groundOk)
-        local off = zt:isZombiesDontAttack()
+        local off = KnoxProtect.safe(zt)
         if off ~= (st.optOff == true) then
             st.optOff = off
             print(LOG .. "zombies dont attack option " .. (off and "on" or "off") .. " zid=" .. tostring(zidOf(z)) .. " target=" .. tostring(zt:getUsername()))
@@ -1431,7 +1431,7 @@ function step(z, st, tnow)
     end
     if ph == PH.WARN then
         local t = st.target
-        if not t or t:isDead() or t:isZombiesDontAttack() or not t:getCurrentSquare() then
+        if not t or t:isDead() or KnoxProtect.safe(t) or not t:getCurrentSquare() then
             cancel(z, st, tnow, "target lost")
             return
         end

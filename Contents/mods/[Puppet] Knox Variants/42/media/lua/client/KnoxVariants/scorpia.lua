@@ -271,7 +271,7 @@ local function stabReaches(z, p, along, side)
     if p:isDead() then return false, "dead" end
     if p:getVehicle() then return false, "in vehicle" end
     if p:isGhostMode() then return false, "ghost" end
-    if p:isZombiesDontAttack() then return false, "zombies dont attack option" end
+    if KnoxProtect.safe(p) then return false, "zombies dont attack option" end
     if along <= 0 or along > C.COUNTER_REACH or side > C.COUNTER_HALF_WIDTH then return false, "out of reach" end
     local a, b = z:getCurrentSquare(), p:getCurrentSquare()
     if not a or not b then return false, "no square" end
@@ -535,7 +535,7 @@ function M.onShove(z, attacker, crit)
     local fx, fy = facing(z)
     local clip
     -- "좀비가 공격하지 않음"을 켠 사람에게는 반격하지 않는다 (강한 밀치기를 버티는 동작은 그대로)
-    if d > 0.05 and (fx * dx + fy * dy) / d >= C.COUNTER_FRONT_DOT and not attacker:isZombiesDontAttack() then
+    if d > 0.05 and (fx * dx + fy * dy) / d >= C.COUNTER_FRONT_DOT and not KnoxProtect.safe(attacker) then
         clip, dx, dy = "BraceCounter", dx / d, dy / d
         play(z, k, clip, dx, dy, "front shove crit=" .. tostring(crit))
     elseif crit then

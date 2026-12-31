@@ -494,7 +494,7 @@ local function canBeHit(p, z, pierce)
     if p:isDead() then return false, "dead" end
     if p:getVehicle() then return false, "in vehicle" end
     if p:isGhostMode() then return false, "ghost" end
-    if p:isZombiesDontAttack() then return false, "zombies dont attack option" end   -- 어드민 패널. 바닐라 물기와 같이 쫓기만 한다
+    if KnoxProtect.safe(p) then return false, "zombies dont attack option" end   -- 어드민 패널. 바닐라 물기와 같이 쫓기만 한다
     if math.abs(p:getZ() - z:getZ()) > 0.3 then return false, "other floor" end
     if C.isCaught(p) then return false, "already caught" end
     local st = stateOf(p)
@@ -589,7 +589,7 @@ function M.targetOf(z, min, max, after, pierce)
     if math.floor(t:getZ()) ~= math.floor(z:getZ()) then return nil end
     local d, dx, dy = dist2(z:getX(), z:getY(), t:getX(), t:getY())
     if d < min or d > max then return nil end
-    if t:isZombiesDontAttack() then return nil, "zombies dont attack option" end
+    if KnoxProtect.safe(t) then return nil, "zombies dont attack option" end
     if C.isCaught(t) and not (after and t:getVariableString(C.VAR_CAUGHT) == "Knock") then return nil, "target caught or falling" end
     dx, dy = dx / d, dy / d
     if C.spikeReach(z:getX(), z:getY(), z:getZ(), dx, dy, d, pierce) < d then return nil, "wall in the way" end
@@ -619,7 +619,7 @@ end
 local function sight(z, e, ahead)
     local t = aimed(z, e)
     if not t or t:isDead() then return nil, "no target" end
-    if t:isZombiesDontAttack() then return nil, "zombies dont attack option" end
+    if KnoxProtect.safe(t) then return nil, "zombies dont attack option" end
     if math.floor(t:getZ()) ~= math.floor(z:getZ()) then return nil, "target on other floor" end
     local low = isLow(t, ahead)
     local x, y = spot(t, low, z:getX(), z:getY())

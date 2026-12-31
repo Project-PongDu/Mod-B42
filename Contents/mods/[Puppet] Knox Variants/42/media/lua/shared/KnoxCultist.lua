@@ -285,7 +285,7 @@ end
 
 --- 컬티스트가 노릴 수 있는 플레이어인지
 function C.validPlayer(p)
-    return p ~= nil and not p:isDead() and not p:isInvisible() and not p:isZombiesDontAttack()
+    return p ~= nil and not p:isDead() and not p:isInvisible() and not KnoxProtect.safe(p)
 end
 
 ---- 파도 종류별 값. snap = 즉발 스웜. 반환: 돌진 거리(칸), 마지막 쥐가 나오는 시각, 마지막 쥐가 사라지는 시각 (초, 랫스웜 시작 기준)

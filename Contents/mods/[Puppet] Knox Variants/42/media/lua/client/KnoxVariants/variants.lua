@@ -419,7 +419,7 @@ RUMB.restoreHealth = _a.restoreHealth
 local function isLungeTarget(target)
     return target ~= nil and instanceof(target, "IsoPlayer")
         and not instanceof(target, "IsoAnimal") and target:isLocalPlayer()
-        and not target:isZombiesDontAttack()   -- 어드민 "좀비가 공격하지 않음"
+        and not KnoxProtect.safe(target)   -- 어드민 "좀비가 공격하지 않음"
 end
 
 local function updateBrute(zombie)
