@@ -24,7 +24,7 @@
 ---              Slam(내려찍기)  : 스파이크를 등 뒤로 넘겼다가 앞 땅에 채찍처럼 내려찍는다.
 ---              준비하며 표적을 따라보다가 C.MID_AIM_MS 에 표적이 서 있던 자리로 고정하고, C.MID_HIT_MS 에 그 자리에 있는 사람이 맞는다.
 ---              둘은 보이는 것만 다르고 노리는 사람·피해·맞은 반응·콤보가 전부 같다 (12-30 사용자 결정).
----              벽에 막히는 것은 스팅과 같다. 누웠거나 일어나는 중인 사람도 노리고 맞힌다 (넘어지는 중인 사람은 안 맞는다). 준비 중에 스콜피아가 비틀거리면 끊긴다.
+---              벽과 닫힌 문, 담장에 막힌다 (스팅과 달리 담장을 못 뚫는다). 누웠거나 일어나는 중인 사람도 노리고 맞힌다 (넘어지는 중인 사람은 안 맞는다). 준비 중에 스콜피아가 비틀거리면 끊긴다.
 ---              맞은 사람: 뒤로 C.MID_THROW 칸 밀려나며 넘어진다. 일어나는 것은 바닐라 그대로다.
 ---              피해: 전체 체력 -C.MID_HEALTH. 상처(긁힘 C.MID_SCRATCH %, 나머지 찢어진 상처)는 그 부위 옷의 긁힘 방어도만큼 막힌다. 좀비 감염 없음.
 ---   두드리기 : 바닐라 두드리기(thump) 동작은 나오지 않는다. 문·창문·담장·건축물에 막히면 그쪽으로 내려찍기(Slam)를 쓴다 (12-31 사용자 결정. 컬티스트의 벽 스파우트와 같다).
@@ -38,7 +38,7 @@
 ---              워닝    : 스파이크를 올가미처럼 머리 위로 돌리며 경고음을 낸다. 그동안 표적을 따라본다.
 ---              피어스  : 스파이크를 놓는 순간(C.STING_AIM_MS)까지 표적을 따라보다가 그때 서 있던 자리로 고정한다. C.STING_HIT_MS 에 그 자리에 있는 사람이 맞는다.
 ---                        (12-30 사용자: 시작할 때 고정하면 걷기만 해도 피해진다. 고정 뒤 0.2초라 걷는 사람(0.39칸)은 맞고 달리는 사람(0.76칸)은 피한다)
----                        벽과 닫힌 문, 막아 둔 창문에는 막힌다. 창문과 담장은 지나간다. 차에 탄 사람과 넘어지는 중인 사람은 안 맞는다.
+---                        벽과 닫힌 문, 닫힌 창문에는 막힌다. 총이나 창으로 건너편을 칠 수 있는 담장(철망·철창살, 낮은 담장)은 뚫고 지나간다 (12-31 사용자 결정). 차에 탄 사람과 넘어지는 중인 사람은 안 맞는다.
 ---              누운 사람: 누웠거나 앉았거나 일어나기 시작한 지 C.LOW_UP_MS 가 안 된 사람에게는 바닥을 찍는다 (12-30 사용자). 스파이크를 놓는 순간에 정하고, 겨누는 곳은 좌표가 아니라 가슴이다.
 ---                        맞으면 앉은 채 끌려온다. 중간에 풀려나면 뒤로 도로 누웠다가 일어난다. 나머지(끌리는 거리, 챔질, 피해)는 선 사람과 같다.
 ---                        빗나가면 땅에 박혔다가 거둔다. 서 있는 사람에게 쏜 스파이크는 누운 사람 위로 지나간다.
@@ -48,6 +48,7 @@
 ---                        포물선으로 날아오는 사람을 오른팔 뼈날로 올려 벤다 (C.slashHitMs). 맞은 사람은 스콜피아에게서 2칸 떨어진 자리까지 날아가 쓰러진다 (12-30 사용자: 5칸은 너무 멀다). 벽에 막히면 거기까지만 날아간다.
 ---              취소    : 그보다 멀리서 맞았으면 C.STING_DRAG 칸을 다 끌려온 자리에서, 끌려오는 길이 막혔으면 막힌 자리(앞 C.STING_CLOSE 칸보다 안으로는 안 온다)에서
 ---                        바닐라 밀기를 하며 스파이크에서 벗어난다 (챔질이 시작되는 칸보다 늘 바깥이다).
+---                        담장을 뚫고 맞은 사람은 마무리까지 가지 않는다. 거리와 상관없이 C.STING_DRAG 칸까지 끌려오되, 담장에 닿으면 그 앞에서 풀려난다 (12-31 사용자 결정).
 ---                        스콜피아는 당기던 힘이 풀려 뒤로 넘어질 뻔하다가 스파이크로 뒷바닥을 짚고 버틴다 (StingRecoil).
 ---              끌려오는 사람: 풀려나거나 쓰러질 때까지 아무것도 못 한다. 벗어날 방법은 동료가 스콜피아를 휘청이게 하는 것뿐이다.
 ---                        다른 좀비에게 맞으면 피해는 그대로 들어가지만 피격 동작은 나오지 않는다 (바닐라 bumped + BumpFall 상태에는 피격으로 가는 길이 없다).
@@ -371,35 +372,68 @@ local function lineOpen(x0, y0, fz, dx, dy, dist)
     return true, nil
 end
 
--- 스파이크가 a 칸에서 이웃한 b 칸으로 지나가는지. 창문과 담장은 지나고, 벽·닫힌 문·막아 둔 창문에는 막힌다
-local function spikePasses(a, b)
-    return a ~= nil and b ~= nil and not a:isBlockedTo(b)
+-- a 와 이웃한 b 사이가 총이나 창으로 건너편을 칠 수 있는 담장으로만 막혀 있는지 (12-31 사용자 결정: 스팅은 이런 담장을 지나간다)
+--   바닐라 CombatManager.calculateHitListWeapon 이 보는 것과 같다: 시야가 트인 벽(transparentN/W)이면 건너편이 맞는다. 철망·철창살, 넘는 낮은 담장, 휜 철망이 여기 든다.
+--   나무·철판·통나무 높은 담장은 시야가 막혀 있어 안 된다. 유리벽도 시야는 트였지만 담장이 아니라서 담장 표시가 있는 것만 받는다
+local function fenceBetween(a, b)
+    if a:isWindowBlockedTo(b) or a:isDoorBlockedTo(b) or a:isStairBlockedTo(b) then return false end
+    local ax, ay, bx, by = a:getX(), a:getY(), b:getX(), b:getY()
+    local sq = (bx > ax or by > ay) and b or a   -- 북쪽·서쪽 면의 담장은 그 칸에, 남쪽·동쪽 면의 담장은 이웃 칸에 있다
+    if ay ~= by then
+        return sq:has(IsoFlagType.transparentN)
+            and (sq:has(IsoFlagType.SpearOnlyAttackThrough) or sq:has(IsoFlagType.HoppableN) or sq:has(IsoFlagType.TallHoppableN))
+    end
+    return sq:has(IsoFlagType.transparentW)
+        and (sq:has(IsoFlagType.SpearOnlyAttackThrough) or sq:has(IsoFlagType.HoppableW) or sq:has(IsoFlagType.TallHoppableW))
+end
+
+-- 스파이크가 a 칸에서 이웃한 b 칸으로 지나가는지. 벽·담장·닫힌 문·닫힌 창문·막아 둔 창문에 막힌다 (isBlockedTo 는 낮은 담장도 벽으로 친다).
+-- pierce = true 면 총이나 창으로 건너편을 칠 수 있는 담장은 지나간다. 반환: 지나가는지, 담장을 뚫었는지
+local function spikePasses(a, b, pierce)
+    if not a or not b then return false, false end
+    if not a:isBlockedTo(b) then return true, false end
+    if pierce and fenceBetween(a, b) then return true, true end
+    return false, false
+end
+
+-- a -> m -> b 로 두 번 넘는다 (대각선)
+local function spikePassesVia(a, m, b, pierce)
+    local ok, f1 = spikePasses(a, m, pierce)
+    if not ok then return false, false end
+    local ok2, f2 = spikePasses(m, b, pierce)
+    return ok2, f1 or f2
 end
 
 --- (x0, y0) 에서 (dx, dy) 방향으로 쏜 스파이크가 나아가는 거리. 안 막히면 dist
-function C.spikeReach(x0, y0, fz, dx, dy, dist)
+-- pierce = true 면 담장을 뚫는다 (스팅만. 중거리 공격은 담장에도 막힌다). 둘째 반환값 = 처음 뚫은 담장까지의 거리, 없으면 nil
+function C.spikeReach(x0, y0, fz, dx, dy, dist, pierce)
     local cell = getCell()
     fz = math.floor(fz)
     local px, py = math.floor(x0), math.floor(y0)
     local a = cell:getGridSquare(px, py, fz)
-    local d = 0
+    local d, fence = 0, nil
     while d < dist do
         d = math.min(d + 0.1, dist)
         local qx, qy = math.floor(x0 + dx * d), math.floor(y0 + dy * d)
         if qx ~= px or qy ~= py then
             local b = cell:getGridSquare(qx, qy, fz)
-            local ok
+            local ok, through
             if qx ~= px and qy ~= py then
                 local m1, m2 = cell:getGridSquare(qx, py, fz), cell:getGridSquare(px, qy, fz)
-                ok = (spikePasses(a, m1) and spikePasses(m1, b)) or (spikePasses(a, m2) and spikePasses(m2, b))
+                ok, through = spikePassesVia(a, m1, b, pierce)
+                if not ok or through then   -- 담장이 없는 쪽으로 돌아갈 수 있으면 그쪽으로 친다
+                    local ok2, through2 = spikePassesVia(a, m2, b, pierce)
+                    if ok2 then ok, through = true, through2 end
+                end
             else
-                ok = spikePasses(a, b)
+                ok, through = spikePasses(a, b, pierce)
             end
-            if not ok then return math.max(0, d - 0.15) end
+            if not ok then return math.max(0, d - 0.15), fence end
+            if through and not fence then fence = d end
             a, px, py = b, qx, qy
         end
     end
-    return dist
+    return dist, fence
 end
 
 --- 스트라이드 앞길 검사. 몸 너비만큼 벌린 두 줄을 본다. 반환: 트였으면 true, 막힌 이유, 막힌 거리

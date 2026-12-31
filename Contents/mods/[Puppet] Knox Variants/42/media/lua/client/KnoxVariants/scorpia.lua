@@ -331,7 +331,7 @@ local function tick(z, k)
             z:setVariable(C.VAR_REACH, mid.step(z, e, el, isOwner(z)))
             -- 콤보: 맞혔고 바로 스팅을 쓸 수 있으면 남은 동작을 끊는다. 같은 업데이트에 thinkSting 이 이어 받는다
             if e.victim and isOwner(z) and el >= C.MID_HIT_MS + C.COMBO_CUT_MS and KnoxClock.now() >= (_stingReady[k] or 0)
-                and sting.targetOf(z, C.STING_MIN, C.STING_MAX, e.victim) then
+                and sting.targetOf(z, C.STING_MIN, C.STING_MAX, e.victim, true) then
                 _stingNext[k] = nil
                 finish(k, e, "done")
                 print(LOG .. "combo into sting zid=" .. tostring(z:getOnlineID()) .. " player=" .. tostring(e.victim:getUsername()))
@@ -400,18 +400,19 @@ local function thinkSting(z, k)
     local t, d, dx, dy
     local combo = false
     if c then
-        t, d, dx, dy = sting.targetOf(z, C.STING_MIN, C.STING_MAX, c.p)
+        t, d, dx, dy = sting.targetOf(z, C.STING_MIN, C.STING_MAX, c.p, true)
         combo = t ~= nil
     end
     if not t then
         if not CHASE[st] then return false end
-        t, d, dx, dy = sting.targetOf(z, C.STING_MIN, C.STING_MAX)
+        t, d, dx, dy = sting.targetOf(z, C.STING_MIN, C.STING_MAX, nil, true)
     end
     if not t then
         if d then skip(z, k, "sting", d) end
         return false
     end
-    if d <= C.MID_MAX and now >= (_midReady[k] or 0) then return false end   -- 중거리 공격이 닿는 거리. 그쪽을 쓸 수 있으면 스팅을 아낀다
+    -- 중거리 공격이 닿는 거리. 그쪽을 쓸 수 있으면 스팅을 아낀다. 담장 너머면 중거리 공격은 막히므로 스팅을 쓴다
+    if d <= C.MID_MAX and now >= (_midReady[k] or 0) and C.spikeReach(z:getX(), z:getY(), z:getZ(), dx, dy, d) >= d then return false end
     _skip.sting[k] = nil
     _combo[k] = nil
     sting.begin(play(z, k, "StingWarn", dx, dy, string.format("target %.1f tiles away", d) .. (combo and " combo" or "")), nil, t)

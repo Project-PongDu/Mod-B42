@@ -211,7 +211,7 @@ local function enter(p, v)
 end
 
 -- 스파이크에 꿰인다. v: mine = 내 플레이어, x0·y0 = 맞은 자리, dx·dy = 스콜피아 쪽 방향, cap = 끌려올 거리, dragAt = 끌기 시작,
---   fin = 마무리까지 간다, gap = 마무리 동안 더 날아올 거리, low = 누운 채 찔렸다, roll = 엎드려 있었다
+--   fin = 마무리까지 간다, fence = 담장 앞에서 풀려난다 (로그용), gap = 마무리 동안 더 날아올 거리, low = 누운 채 찔렸다, roll = 엎드려 있었다
 local function catch(p, z, v)
     _after[p] = nil
     _caught[p] = v
@@ -415,7 +415,7 @@ local function stepCaught(p, v)
         return
     end
     if not v.fin then
-        if v.mine then freeOwn(p, v, true, "pulled all the way") else release(p, v, false, "remote pulled all the way") end
+        if v.mine then freeOwn(p, v, true, v.fence and "reached fence" or "pulled all the way") else release(p, v, false, "remote pulled all the way") end
         return
     end
     -- 마무리: 떠서 날아온다
@@ -489,7 +489,8 @@ end
 
 -- ── 맞았는지 ────────────────────────────────────────────────────────────────
 --- 스파이크에 맞을 수 있는 사람인지. 반환: true 또는 false, 이유. 누웠거나 일어나는 중이어도 맞고, 넘어지는 중이면 안 맞는다
-local function canBeHit(p, z)
+-- pierce = true 면 담장 너머도 맞는다 (스팅)
+local function canBeHit(p, z, pierce)
     if p:isDead() then return false, "dead" end
     if p:getVehicle() then return false, "in vehicle" end
     if p:isGhostMode() then return false, "ghost" end
@@ -501,7 +502,7 @@ local function canBeHit(p, z)
     if string.find(st, "climb", 1, true) then return false, "climbing" end
     -- 벽 앞에서 막힌 스파이크가 벽 바로 뒤에 붙어 선 사람까지 맞히지 않게 한다
     local d, dx, dy = dist2(z:getX(), z:getY(), p:getX(), p:getY())
-    if d > 0.01 and C.spikeReach(z:getX(), z:getY(), z:getZ(), dx / d, dy / d, d) < d then return false, "wall" end
+    if d > 0.01 and C.spikeReach(z:getX(), z:getY(), z:getZ(), dx / d, dy / d, d, pierce) < d then return false, "wall" end
     return true, nil
 end
 M.canBeHit = canBeHit
@@ -521,7 +522,7 @@ local function strike(z, e)
             local low = e.low == true
             local px, py = spot(p, low, z:getX(), z:getY())
             local off = dist2(tx, ty, px, py)
-            local ok, why = canBeHit(p, z)
+            local ok, why = canBeHit(p, z, true)
             if ok and not low and isLow(p, 0) then ok, why = false, "passed over" end
             if ok and off > C.STING_RADIUS then ok, why = false, "not there" end
             if ok or off < 4 then
@@ -534,17 +535,20 @@ local function strike(z, e)
                 d = math.max(d, 0.01)
                 dx, dy = dx / d, dy / d
                 -- 마무리까지 가려면 스콜피아 바로 앞까지 길이 트여 있어야 한다
-                local near = d <= C.STING_MELEE
+                -- 사이에 담장이 있으면 거리와 상관없이 다 끌고 오려 하고, 담장에 닿으면(THROW.limit 이 담장 앞에서 멈춘다) 풀려난다
+                local _, fence = C.spikeReach(px, py, p:getZ(), dx, dy, d, true)
+                local near = d <= C.STING_MELEE and not fence
                 -- 밀치고 벗어날 때 끌려오는 거리: 멀리서 맞았으면 다 끌려온다 (끝나는 자리는 챔질 칸 바깥). 가까운데 길이 막혔으면 챔질 칸 바깥에서 멈춘다
                 local shoved = near and clamp(d - C.STING_CLOSE, 0, C.STING_DRAG) or C.STING_DRAG
                 local need = near and math.max(0, d - C.SLASH_DIST) or shoved
                 local cap, wall = need, nil
                 if need > 0 then cap, wall = THROW.limit(px, py, p:getZ(), dx, dy, need) end
                 if wall then print(LOG .. "sting drag path blocked at " .. tostring(wall) .. string.format(" free=%.2f/%.2f", cap, need)) end
+                if fence then print(LOG .. "sting through fence player=" .. name(p) .. string.format(" fence=%.2f of %.2f tiles, drag=%.2f", fence, d, cap)) end
                 local fin = near and wall == nil
                 cap = math.min(cap, fin and clamp(d - C.STING_YANK, 0, C.STING_DRAG) or shoved)
                 hook(e, p, cap, d, -dx, -dy, e.t1 + C.CLIP_MS.StingPierce, fin)
-                catch(p, z, { mine = true, e = e, x0 = px, y0 = py, dx = dx, dy = dy, cap = cap, dragAt = e.dragAt, fin = fin, gap = d - cap - C.SLASH_DIST, low = low, roll = roll })
+                catch(p, z, { mine = true, e = e, x0 = px, y0 = py, dx = dx, dy = dy, cap = cap, dragAt = e.dragAt, fin = fin, fence = fence ~= nil and cap >= fence - 0.6, gap = d - cap - C.SLASH_DIST, low = low, roll = roll })
                 C.sendSting(p, "StingHit", { zid = z:getOnlineID(), x = px, y = py, dx = dx, dy = dy, d = d, cap = cap, fin = fin, low = low, roll = roll })
                 return
             end
@@ -566,7 +570,8 @@ end
 
 --- 소유 클라: min ~ max 칸에 있고 지금 쓸 수 있는 표적과 거리. 없으면 nil, 이유(로그에 남길 만한 것만). 누운 사람도 고른다
 -- after = 방금 중거리 공격에 맞힌 사람. 그 사람이 넘어지는 중이어도 고른다 (스팅이 닿을 때는 누워 있다)
-function M.targetOf(z, min, max, after)
+-- pierce = true 면 담장 너머도 고른다 (스팅)
+function M.targetOf(z, min, max, after, pierce)
     local t = after or playerTarget(z)
     if not t or t:isDead() or t:getVehicle() then return nil end
     if math.floor(t:getZ()) ~= math.floor(z:getZ()) then return nil end
@@ -575,7 +580,7 @@ function M.targetOf(z, min, max, after)
     if t:isZombiesDontAttack() then return nil, "zombies dont attack option" end
     if C.isCaught(t) and not (after and t:getVariableString(C.VAR_CAUGHT) == "Knock") then return nil, "target caught or falling" end
     dx, dy = dx / d, dy / d
-    if C.spikeReach(z:getX(), z:getY(), z:getZ(), dx, dy, d) < d then return nil, "wall in the way" end
+    if C.spikeReach(z:getX(), z:getY(), z:getZ(), dx, dy, d, pierce) < d then return nil, "wall in the way" end
     return t, d, dx, dy
 end
 
@@ -610,7 +615,8 @@ local function sight(z, e, ahead)
     d = math.max(d, 0.01)
     dx, dy = dx / d, dy / d
     d = math.min(d, C.STING_MAX)
-    return dx, dy, C.spikeReach(z:getX(), z:getY(), z:getZ(), dx, dy, d), d, low
+    local reach = C.spikeReach(z:getX(), z:getY(), z:getZ(), dx, dy, d, true)
+    return dx, dy, reach, d, low
 end
 
 -- 소유 클라: 워닝이 끝났다. 표적 쪽으로 쏘기 시작한다 (칠 자리는 C.STING_AIM_MS 에 고정한다). 반환: 쏘지 못하는 이유
