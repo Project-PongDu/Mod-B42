@@ -885,8 +885,9 @@ local function cultistCorpses(x, y, h)
             local list = sq and sq:getDeadBodys()
             if list then
                 for i = 0, list:size() - 1 do
-                    local okC, isC = pcall(C.isCultist, list:get(i))   -- 동물 시체도 섞여 있다
-                    if okC and isC then n = n + 1 end
+                    -- 동물 시체(쥐)는 건너뛴다: 사람 몸 정보가 없어 getOutfitName 이 예외를 낸다. pcall 로 잡아도 엔진이 오류 로그를 남긴다
+                    local b = list:get(i)
+                    if not b:isAnimal() and C.isCultist(b) then n = n + 1 end
                 end
                 if dx == 0 and dy == 0 then onSq = sq:getStaticMovingObjects():size() end
             end
