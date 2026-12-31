@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 컬티스트 죽음의 메아리 (3.68초): 왼무릎을 꿇고 손을 모았다가 1.9초에 팔을 벌리고(역병생쥐가 튀어나온다) 앞으로 고꾸라진다.
+     client/KnoxVariants/cultist.lua 가 KnoxCultistAnim(STRING)으로 고르고 KnoxCultistDeathT(0~1)로 재생 위치를 정한다.
+     맞아서 비틀거리는 중에도 이어지게 상태 폴더 26곳에 같은 파일이 있다. 수정 시 같은 이름 파일을 전부 같이 바꿀 것. -->
+<animNode>
+	<m_Name>KnoxCultist_Death</m_Name>
+	<m_Priority>10</m_Priority>
+	<m_ConditionPriority>1000</m_ConditionPriority>
+	<m_AnimName>Zombie_KnoxCultist_Death</m_AnimName>
+	<m_useDeferredMovement>false</m_useDeferredMovement>
+	<m_Looped>false</m_Looped>
+	<m_BlendTime>0.10</m_BlendTime>
+	<m_BlendOutTime>0.10</m_BlendOutTime>
+	<m_StopAnimOnExit>true</m_StopAnimOnExit>
+	<m_SyncTrackingEnabled>false</m_SyncTrackingEnabled>
+	<m_TrackTimeToVariable>KnoxCultistDeathT</m_TrackTimeToVariable>
+	<m_Conditions>
+		<m_Name>KnoxCultistAnim</m_Name>
+		<m_Type>STRING</m_Type>
+		<m_StringValue>Death</m_StringValue>
+	</m_Conditions>
+</animNode>
