@@ -13,6 +13,9 @@
      확정 즉시 파괴: 소유 클라가 thump 진입 + 1.71초, 그 뒤 3.00초(2.40초 / 0.80)마다 서버에 ThumpHit 를 보내고
      서버가 받는 즉시 부순다(client/KnoxVariants/slammer.lua, server/KnoxSlammerServer.lua).
      부서지면 남은 동작은 꼬리 노드(KnoxSlammer_ThumpTail.xml, 프레임 41~72)가 이어서 튼다.
+     m_SyncTrackingEnabled false (12-31): 기본값 true 면 thump 진입 블렌드 동안 직전 걷기 루프의 진행률로
+     클립 위치가 끌려가(AnimLayer.updateInternal) 0프레임이 아닌 곳에서 시작한다. 그러면 0프레임 시작을 가정한
+     THUMP_HIT_MS 타이머와 주먹이 닿는 순간이 어긋난다(영상 실측 0.8~1.4초).
      클립 길이·속도·이벤트 위치를 바꾸면 shared/KnoxSlammer.lua 의 THUMP_* 상수도 같이 바꿀 것. -->
 <animNode>
 	<m_Name>KnoxSlammer_Thump</m_Name>
@@ -22,6 +25,7 @@
 	<m_Looped>true</m_Looped>
 	<m_BlendTime>0.20</m_BlendTime>
 	<m_SpeedScale>0.80</m_SpeedScale>
+	<m_SyncTrackingEnabled>false</m_SyncTrackingEnabled>
 	<m_Conditions>
 		<m_Name>KnoxSlammerThump</m_Name>
 		<m_Type>BOOL</m_Type>
