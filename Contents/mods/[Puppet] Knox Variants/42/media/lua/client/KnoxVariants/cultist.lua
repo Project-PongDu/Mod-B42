@@ -142,6 +142,7 @@ local _dying = {} -- 죽는 동작이 끝나고 서버의 사망 통지를 기�
 -- [키] = { untilMs, played, forced }  체력이 다했다는 통지를 받았다. 죽을 때까지 남겨 새 동작을 막는다.
 -- 너바나 동작이 시작되기 전(played 가 서기 전)에는 맞지 않게 하고, 넘어져 있으면 소유 클라가 바로 일으켜 세운다
 local _deathWait = {}
+local PINNED_MS = 600   -- 죽는 중인데 이만큼 계속 밟혀 있으면 못 일어나는 것으로 본다
 -- 한 방에 죽은 컬티스트 { z, name = "death", t0 }: 죽어 가는 몸에 너바나 동작을 틀고, 끝나면 시체로 바꾼다 (onDeadPlay, 아래 OnTick)
 local _deadPlay = {}
 
@@ -638,6 +639,25 @@ function M.update(z)
                 if not dw.forced then
                     dw.forced = true
                     print(LOG .. "death pending: getting up now zid=" .. tostring(z:getOnlineID()) .. " state=" .. tostring(stateOf(z)))
+                end
+            end
+            -- 밟혀 있으면 엔진이 일으키지 않는다 (ZombieOnGroundState: isBeingSteppedOn 이면 눕는 시간을 다시 잰다). 기다려도 못 일어나므로
+            -- 서버에 알려 누운 채로 바로 끝내게 한다 (01-01 영상: 밟고 서서 때리면 8초 동안 무적인 채로 안 죽었다)
+            if isOwner(z) and not dw.pinTold then
+                if z:isOnFloor() and z:isBeingSteppedOn() then
+                    dw.pinSince = dw.pinSince or tnow
+                    if tnow - dw.pinSince >= PINNED_MS then
+                        dw.pinTold = true
+                        print(LOG .. "death pending: stepped on, cannot get up -> telling server zid=" .. tostring(z:getOnlineID())
+                            .. " state=" .. tostring(stateOf(z)) .. " waited=" .. tostring(tnow - dw.pinSince) .. "ms")
+                        if isClient() then
+                            sendClientCommand(getPlayer(), C.NET, "Pinned", { zid = z:getOnlineID() })
+                        elseif KnoxCultistServer then
+                            KnoxCultistServer.pinned(z)
+                        end
+                    end
+                else
+                    dw.pinSince = nil
                 end
             end
         end

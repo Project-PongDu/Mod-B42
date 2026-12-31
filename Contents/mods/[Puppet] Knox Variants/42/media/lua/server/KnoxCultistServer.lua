@@ -1066,6 +1066,18 @@ function S.started(z, seq, p, dx, dy)
     end
 end
 
+--- 소유 클라가 알림: 죽는 중인데 밟혀 있어서 못 일어난다. C.DEATH_GETUP_MS 를 기다리지 않고 누운 채로 끝낸다
+function S.pinned(z)
+    local rec = z and _cult[z]
+    local d = rec and rec.dying
+    if not d then
+        log("pinned ignored: not dying zid=" .. tostring(z and z:getOnlineID()))
+        return
+    end
+    if d.floor or d.killed or d.endAt then return end   -- 이미 끝내는 중이거나 동작을 보냈다
+    dieOnFloor(rec, now(), "stepped on, waited=" .. tostring(now() - d.since) .. "ms")
+end
+
 --- 소유 클라가 알림: 방송한 동작을 시작하지 못했다(좀비 상태가 안 맞음 등). 서버가 앞서 나간 것을 되돌린다
 function S.rejected(z, seq)
     local rec = z and _cult[z]
@@ -1152,6 +1164,14 @@ if MP then
             end
         elseif command == "Started" then
             S.started(findZombie(zid), tostring(args["seq"]), getPlayerByOnlineID(tonumber(args["pid"])), tonumber(args["dx"]), tonumber(args["dy"]))
+        elseif command == "Pinned" then
+            -- 소유 클라만 보낸다 (client/KnoxVariants/cultist.lua M.update)
+            for z, _ in pairs(_cult) do
+                if z:getOnlineID() == zid then
+                    S.pinned(z)
+                    break
+                end
+            end
         elseif command == "Rejected" then
             -- 소유 클라만 보낸다 (client/KnoxVariants/cultist.lua onPlay)
             for z, _ in pairs(_cult) do
