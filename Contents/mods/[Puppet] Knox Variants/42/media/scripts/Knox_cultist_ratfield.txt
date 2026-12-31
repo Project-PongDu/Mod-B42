@@ -2,7 +2,7 @@ module Base
 {
     /* 컬티스트 쥐 장판 (릴리즈·리트리브·스웜·배니시의 쥐 300마리).
        실제 동물이 아니라 화면 연출이다. 쥐 300마리가 든 정적 메시 하나를 전용 셰이더(media/shaders/knox_ratfield)가 움직인다.
-       클라 Lua(client/KnoxVariants/cultist_ratfield.lua)가 Render3DItem 으로 매 프레임 그리고, 아이템 색 값으로 시간·방향을 넘긴다.
+       클라 Lua(client/KnoxVariants/cultist_ratfield.lua)가 Render3DItem 으로 매 프레임 그리고, 아이템 색 값으로 시간·방향을 넘긴다 (아이템 경로).
        월드에 놓거나 가방에 넣는 아이템이 아니다. 텍스처 이름 뒤에 TINT 를 붙인 파일을 만들면 색 값이 셰이더로 안 간다. */
     model KnoxCultistRatField
     {
@@ -19,5 +19,27 @@ module Base
         Weight = 0.1,
         Icon = KnoxCultistHat,
         WorldStaticModel = KnoxCultistRatField,
+    }
+
+    /* 표시 옵션 "3D 바닥 아이템"이 꺼진 클라용 (2027-01-01). Render3DItem 은 그 옵션이 꺼져 있으면 모델을 그리지 않는다.
+       같은 메시를 타일 오브젝트 모델 경로(IsoObjectModelDrawer, 옵션 검사 없음)로 그린다. Lua 는 emitObj.
+       이 경로는 틴트가 흰색 고정이라 시간과 방향 값을 주변광 자리로 넘기고, 칸 밝기는 spriteModel 의 translate 에 실어 보낸다 (셰이더 knox_ratfield_obj).
+       rotate 0 180 0 : 이 경로의 카메라가 아이템 경로보다 Y 축으로 180도 더 돌아가 있어서 되돌린다.
+       translate 는 Lua 가 그릴 때마다 덮어쓴다. translate, rotate, scale 세 줄은 빠지면 스크립트 로드가 실패한다. */
+    model KnoxCultistRatFieldObj
+    {
+        mesh = WorldItems/Knox_CultistRatField,
+        texture = KnoxCultistRat,
+        shader = knox_ratfield_obj,
+        scale = 1.0,
+        cullFace = None,
+    }
+
+    spriteModel KnoxCultistRatFieldTile
+    {
+        modelScript = Base.KnoxCultistRatFieldObj,
+        translate = 0 0 0,
+        rotate = 0 180 0,
+        scale = 1.0,
     }
 }

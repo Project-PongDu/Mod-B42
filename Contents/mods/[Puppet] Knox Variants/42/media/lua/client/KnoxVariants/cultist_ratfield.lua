@@ -13,6 +13,13 @@
 --   파랑 = 방향/pi  랫스웜에서 컬티스트가 보는 방향. 모델 좌표 (x, z) = 타일 (x, -y) / 1.5
 -- 색 값은 엔진이 1 보다 큰 값만 자르므로(ImmutableColor) 음수로 넘긴다.
 --
+-- 그리는 경로는 둘이다 (drawer 가 프레임마다 고른다). 메시와 쥐의 움직임은 같고 값을 넘기는 자리만 다르다:
+--   아이템 경로       : Render3DItem. 표시 옵션 "3D 바닥 아이템"이 켜져 있을 때. 꺼져 있으면 엔진이 모델을 안 그린다 (WorldItemModelDrawer.renderMain)
+--   타일 오브젝트 경로 : 그 옵션이 꺼져 있을 때. 월드에 넣지 않은 IsoObject 의 render 로 그린다 (IsoObjectModelDrawer, 옵션 검사 없음).
+--        이 경로는 틴트가 흰색 고정이라 위의 세 값을 주변광 자리(ColorInfo)로 넘기고, 칸 밝기는 spriteModel 의 translate 에 싣는다.
+--        모델·스크립트는 scripts/Knox_cultist_ratfield.txt 의 KnoxCultistRatFieldObj / KnoxCultistRatFieldTile, 셰이더는 knox_ratfield_obj. emitObj 참고
+--   Viewpoint 1·3인칭은 둘 다 아니다: 그릴 값만 모아 호환 모드(자바)에 넘긴다 (맨 아래 OnTick)
+--
 --   회전 중심 옮기기 (랫 스파우트 동안): 장판의 바깥 테두리는 그대로 두고, 쥐를 안쪽 고리로 끌어모으면서(m) 회전 중심을 쥐기둥 쪽으로 옮긴다
 --        중심(x, y)과 m 은 스프링처럼 따라간다 (stepCenter). turn = 모여 있던 시간: 그만큼 더 돌려서 모여 있는 동안 빨리 달리게 한다 (셰이더 RUSH_IN 쥐기둥 옆 3배, RUSH_OUT 가장자리 1.5배)
 --        보통 장판  : 파랑 = -(turn 정수부 6비트, 중심 x, y 각 9비트), 초록 = (m 8비트, turn 소수부 10비트, 중심이 멀어지는 속도 6비트, + 1) / 2^24. 초록이 1 이면 안 옮긴 것
@@ -78,7 +85,14 @@ local LITTER_TIMEOUT_MS = 20000   -- 실제 시체가 다 안 와도(치워졌�
 local _litters = {}  -- 배열: { x, y, h, t0, lim0, lim1, base, real, nextCount }
 local _item = nil
 local _itemFailed = false
-local _warned3d = false
+-- 타일 오브젝트 경로 (표시 옵션 "3D 바닥 아이템"이 꺼진 클라). 수치의 근거는 emitObj 위 주석
+local OBJ = {}                 -- drawer 가 돌려주는 표식: 이 경로로 그린다
+local OBJ_SPRITE_MODEL = "KnoxCultistRatFieldTile"   -- scripts/Knox_cultist_ratfield.txt 의 spriteModel 이름
+local OBJ_Z = 0.00175          -- 아이템 경로에서 엔진이 그리는 높이에 더하는 값 (WorldItemModelDrawer.renderMain 의 adjustedZ)
+local OBJ_CARPET_Z = 0.003     -- 카펫 칸이면 거기에 더 더하는 값 (같은 함수)
+local OBJ_LIGHT = 0.4 + 0.7 * 0.375 * (1 - math.sqrt(29) / 5000)   -- 아이템 경로의 밝기 = 칸 밝기 x 이 값 (약 0.662)
+local _obj, _objFailed, _objTr, _objCol, _objLight = nil, false, nil, nil, nil
+local _path = nil              -- 지금 그리는 경로 이름 ("item" | "object"). 바뀌면 로그를 남긴다
 -- Viewpoint 1·3인칭: 그리지 않고 그릴 값만 모은다 (nil = 아이소, 평소처럼 그린다). 맨 아래 OnTick 참고
 local _vpDraws = nil
 local _vpLogged = false
@@ -101,9 +115,72 @@ local function getItem()
 end
 
 -- 쥐 메시를 한 번 그린다. r·g·b = 셰이더에 넘길 색 값
+-- 이번 프레임에 그릴 수단. Viewpoint 1·3인칭이면 true (값만 모은다), 표시 옵션 "3D 바닥 아이템"이 켜져 있으면 아이템,
+-- 꺼져 있으면 OBJ (타일 오브젝트 경로). 못 그리면 nil. 옵션은 게임 중에 바뀔 수 있어서 프레임마다 본다
+local function drawer()
+    if _vpDraws then return true end
+    local path, d
+    if getCore():isOption3DGroundItem() then
+        path, d = "item", getItem()
+    else
+        path, d = "object", (not _objFailed) and OBJ or nil
+    end
+    if path ~= _path then
+        _path = path
+        print(LOG .. "draw path=" .. path .. " (display option '3D ground items' is " .. (path == "item" and "on" or "off") .. ")")
+    end
+    return d
+end
+
+-- 타일 오브젝트 하나를 만들어 두고 그릴 때마다 render 만 부른다. 월드에는 넣지 않는다 (칸 없음: 어느 칸의 물체 목록에도 없다).
+-- 스프라이트 "" 는 엔진이 늘 갖고 있는 빈 스프라이트다 (IsoSpriteManager.emptySprite, invisible): 모델이 아직 안 불러와졌을 때
+-- 대신 그릴 그림이 없고, 마우스로 집히는 영역도 생기지 않는다
+local function getObj(sq)
+    if _obj or _objFailed then return _obj end
+    local obj = IsoObject.new(getCell(), sq, getSprite(""))
+    obj:setSquare(nil)
+    obj:setSpriteModelName(OBJ_SPRITE_MODEL)
+    local sm = obj:getSpriteModel()
+    if not sm then
+        _objFailed = true
+        print(LOG .. "ERROR object path: sprite model script not found name=" .. OBJ_SPRITE_MODEL)
+        return nil
+    end
+    _obj, _objTr = obj, sm:getTranslate()
+    _objCol, _objLight = ColorInfo.new(1, 1, 1, 1), ColorInfo.new(1, 1, 1, 1)
+    print(LOG .. "object path ready spriteModel=" .. OBJ_SPRITE_MODEL .. " modelScript=" .. tostring(sm:getModelScriptName()))
+    return _obj
+end
+
+-- 타일 오브젝트 경로로 한 번 그린다. 아이템 경로(Render3DItem)와 화면에 같게 나오도록 맞춘 것들 (엔진 소스 42.23):
+--   자리   : IsoObject.render 가 받은 x, y 에 0.5 를 더해 그리므로 0.5 를 빼서 넘긴다. 높이에는 아이템 경로가 더하는 OBJ_Z(카펫이면 OBJ_CARPET_Z 더)를 더한다
+--   방향   : 이 경로의 카메라가 Y 축으로 180도 더 돌아가 있다 -> 스크립트 spriteModel 의 rotate 0 180 0 이 되돌린다
+--   셰이더 값: 아이템 경로는 아이템 색(틴트)으로 가고 1 보다 큰 값은 엔진이 1 로 자른다 (ImmutableColor). 여기서는 ColorInfo 가 주변광 자리로
+--            그대로 가므로 같은 값이 되게 직접 자른다. 이 경로의 틴트는 흰색 고정이다
+--   밝기   : 아이템 경로는 엔진이 칸 밝기를 넣는다 (주변광 x 0.4 + 4번 조명 x 0.7 = 칸 밝기 x OBJ_LIGHT, 1 에서 자름). 주변광 자리를 셰이더 값이
+--            쓰므로 같은 밝기를 여기서 계산해 spriteModel 의 translate 에 싣는다. 엔진이 변환 행렬의 이동 칸에 (-x / 1.5, y / 1.5, z / 1.5) 로 넣고
+--            셰이더(knox_ratfield_obj_static.vert)가 그 칸을 위치에 더하지 않고 밝기로 읽는다. 엔진은 render 호출 안에서 행렬을 복사해 두므로
+--            한 프레임에 여러 번 그려도 서로 섞이지 않는다
+local function emitObj(sq, x, y, h, r, g, b)
+    local obj = getObj(sq)
+    if not obj then return end
+    sq:interpolateLight(_objLight, x % 1, y % 1)
+    _objTr:setComponent(0, -1.5 * math.min(_objLight:getR() * OBJ_LIGHT, 1))
+    _objTr:setComponent(1, 1.5 * math.min(_objLight:getG() * OBJ_LIGHT, 1))
+    _objTr:setComponent(2, 1.5 * math.min(_objLight:getB() * OBJ_LIGHT, 1))
+    _objCol:set(math.min(r, 1), math.min(g, 1), math.min(b, 1), 1)
+    local z = h + OBJ_Z
+    if sq:getProperties():propertyEquals("FootstepMaterial", "Carpet") then z = z + OBJ_CARPET_Z end
+    obj:render(x - 0.5, y - 0.5, z, _objCol, false, false, nil)
+end
+
 local function emit(item, sq, x, y, h, r, g, b)
     if _vpDraws then
         _vpDraws[#_vpDraws + 1] = { x = x, y = y, h = h, r = r, g = g, b = b }
+        return
+    end
+    if item == OBJ then
+        emitObj(sq, x, y, h, r, g, b)
         return
     end
     item:setColorRed(r)
@@ -370,7 +447,7 @@ end
 
 local function renderLitters(now)
     if #_litters == 0 then return end
-    local item = _vpDraws and true or (getCore():isOption3DGroundItem() and getItem())
+    local item = drawer()
     local keep = {}
     for i = 1, #_litters do
         local e = _litters[i]
@@ -397,7 +474,7 @@ end
 -- 쥐기둥: 장판과 같은 메시를 솟는 자리에 한 번 더 그린다
 local function renderSpouts(now)
     if #_spouts == 0 then return end
-    local item = _vpDraws and true or (getCore():isOption3DGroundItem() and getItem())
+    local item = drawer()
     local keep = {}
     for i = 1, #_spouts do
         local e = _spouts[i]
@@ -416,7 +493,7 @@ end
 
 local function renderWaves(now)
     if #_waves == 0 then return end
-    local item = _vpDraws and true or (getCore():isOption3DGroundItem() and getItem())
+    local item = drawer()
     local keep = {}
     for i = 1, #_waves do
         local w = _waves[i]
@@ -670,15 +747,10 @@ local function render()
             dead = dead or {}
             dead[#dead + 1] = { k, gone }   -- 도는 표에서 바로 지우지 않는다
         else
-            local item = _vpDraws and true or getItem()
+            local item = drawer()
             local sq = getCell():getGridSquare(math.floor(f.x), math.floor(f.y), math.floor(f.h))
             if item and sq and not inCoat then
-                if not _vpDraws and not getCore():isOption3DGroundItem() then
-                    if not _warned3d then
-                        _warned3d = true
-                        print(LOG .. "skipped: display option '3D ground items' is off")
-                    end
-                else
+                do
                     local green, blue = -S, f.ang / math.pi
                     local ox, oy = 0, 0   -- 걷기 치우침만큼 메시를 옮겨 그린다 (모델 좌표)
                     if S < 0 then
@@ -714,7 +786,8 @@ local function render()
                     emit(item, dsq, dx, dy, f.h, -T, green, blue)
                     if not f.drawn then
                         f.drawn = true
-                        print(LOG .. "first draw zid=" .. tostring(f.zid) .. string.format(" T=%.2f S=%.2f", T, S))
+                        print(LOG .. "first draw zid=" .. tostring(f.zid) .. string.format(" T=%.2f S=%.2f", T, S)
+                            .. " path=" .. tostring(_vpDraws and "viewpoint" or _path))
                     end
                 end
             end
