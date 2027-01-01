@@ -1,7 +1,7 @@
 -- 컬티스트 쥐 장판 (B42, 클라 전용 화면 연출). 실제 동물 개체가 아니다.
 --
--- 쥐 300마리가 든 정적 메시 하나(아이템 Base.KnoxCultistRatField)를 Render3DItem 으로 매 프레임 한 번 그린다.
--- 쥐를 움직이는 건 전용 셰이더 media/shaders/knox_ratfield_static.vert 이고, 여기서는 아이템 색 값으로 시간과 방향만 넘긴다:
+-- 쥐 300마리가 든 정적 메시 하나를 매 프레임 그린다 (타일 오브젝트 경로, 아래 참고).
+-- 쥐를 움직이는 건 전용 셰이더 media/shaders/knox_ratfield_obj_static.vert 이고, 여기서는 색 값 셋으로 시간과 방향만 넘긴다:
 --   빨강 = -T      T = 기도 반복(PrayLoop) 시작 뒤 초. 0.26~1.96초에 쥐가 한 마리씩 풀려 나선으로 퍼지고, 그 뒤 컬티스트 둘레를 돈다
 --   초록 = -S      S = 랫스웜 시작 뒤 초. 0~1.5초 회수(달려와 뛰어오름), 2.03초부터(끝은 C.DASH_OUT_B_S, 1배속이면 2.70초) 손끝에서 나와 10칸 돌진하고 끝에서 솟구쳤다 땅속으로 박힌다(5.0초까지). 아니면 1
 --                  배니시는 S 에 더하는 수로 구분한다: 100 + 콜랩스 시작 뒤 초 / 200 + 라이즈 시작 뒤 초
@@ -11,14 +11,16 @@
 --                  이때 빨강·파랑 = -(열여섯 방향의 닿는 거리. 방향마다 3비트, 7 = 끝까지). 벽 너머로는 안 떨어진다
 --                  라이즈부터는 T = 1000 + 라이즈 시작 뒤 초로 넘기고 그 뒤로도 계속 흘린다 (쥐탑에서 뛰어내린 각에 궤도를 맞춘다)
 --   파랑 = 방향/pi  랫스웜에서 컬티스트가 보는 방향. 모델 좌표 (x, z) = 타일 (x, -y) / 1.5
--- 색 값은 엔진이 1 보다 큰 값만 자르므로(ImmutableColor) 음수로 넘긴다.
+-- 값은 음수로 넘긴다 (1 보다 큰 값은 emitObj 가 1 로 자른다. 옛 아이템 경로에서 엔진이 그렇게 잘랐고 셰이더가 거기에 맞춰져 있다).
 --
--- 그리는 경로는 둘이다 (drawer 가 프레임마다 고른다). 메시와 쥐의 움직임은 같고 값을 넘기는 자리만 다르다:
---   아이템 경로       : Render3DItem. 표시 옵션 "3D 바닥 아이템"이 켜져 있을 때. 꺼져 있으면 엔진이 모델을 안 그린다 (WorldItemModelDrawer.renderMain)
---   타일 오브젝트 경로 : 그 옵션이 꺼져 있을 때. 월드에 넣지 않은 IsoObject 의 render 로 그린다 (IsoObjectModelDrawer, 옵션 검사 없음).
+-- 그리는 경로 (아이소 화면): 타일 오브젝트 경로 하나뿐이다. 월드에 넣지 않은 IsoObject 의 render 로 그린다 (IsoObjectModelDrawer).
+--        이 경로는 표시 옵션 "3D 바닥 아이템"을 보지 않는다: 옵션을 켜든 끄든 같은 그림이 나온다. Lua 도 그 옵션을 읽지 않는다.
+--        (2027-01-01 까지는 아이템 Base.KnoxCultistRatField 를 Render3DItem 으로 그렸다. 그 경로는 옵션이 꺼져 있으면 엔진이 모델을
+--         안 그려서(WorldItemModelDrawer.renderMain) 없앴다. 판정이 있는 스킬이라 옵션에 따라 보이고 안 보이면 안 된다)
 --        이 경로는 틴트가 흰색 고정이라 위의 세 값을 주변광 자리(ColorInfo)로 넘기고, 칸 밝기는 spriteModel 의 translate 에 싣는다.
+--        쥐가 있을 수 없는 칸(물, 바닥 없는 칸)에는 쥐를 그리지 않는다: 그리는 자리 둘레 11 x 11 칸을 조사해 같이 넘긴다 (maskFor, emitObj).
 --        모델·스크립트는 scripts/Knox_cultist_ratfield.txt 의 KnoxCultistRatFieldObj / KnoxCultistRatFieldTile, 셰이더는 knox_ratfield_obj. emitObj 참고
---   Viewpoint 1·3인칭은 둘 다 아니다: 그릴 값만 모아 호환 모드(자바)에 넘긴다 (맨 아래 OnTick)
+--   Viewpoint 1·3인칭은 이 경로가 아니다: 그릴 값만 모아 호환 모드(자바)에 넘긴다 (맨 아래 OnTick). 칸 가림은 거기에 없다
 --
 --   회전 중심 옮기기 (랫 스파우트 동안): 장판의 바깥 테두리는 그대로 두고, 쥐를 안쪽 고리로 끌어모으면서(m) 회전 중심을 쥐기둥 쪽으로 옮긴다
 --        중심(x, y)과 m 은 스프링처럼 따라간다 (stepCenter). turn = 모여 있던 시간: 그만큼 더 돌려서 모여 있는 동안 빨리 달리게 한다 (셰이더 RUSH_IN 쥐기둥 옆 3배, RUSH_OUT 가장자리 1.5배)
@@ -50,7 +52,6 @@ local THROW = KnoxCultistThrow
 local VIEW  = KnoxVariantsView
 local LOG = "[KnoxVariants][RatField] "
 
-local ITEM_TYPE   = "Base.KnoxCultistRatField"
 local SWARM_END_S = C.DASH_END_S + 0.4    -- 파도의 마지막 쥐가 땅속으로 사라진 뒤(C.DASH_END_S) 파도 기록을 지우는 때
 local RECALL_END_S = 1.55    -- 회수만 할 때: 마지막 쥐가 1.47초에 코트 속으로 들어간 뒤 장판을 지운다 (2.03초부터는 돌진이라 그 전에 꺼야 한다)
 local SWARM_BACK_S = C.DASH_OUT_B_S + 0.03   -- 랫스웜: 마지막 돌진 쥐가 나간 뒤 (C.DASH_OUT_B_S) 새 쥐가 풀리기 시작하는 때
@@ -83,16 +84,20 @@ local LITTER_STILL_S = 3     -- 이때면 전부 땅에 멈춰 있다
 local LITTER_COUNT_MS = 100  -- 실제 시체가 몇 구 생겼는지 세는 간격
 local LITTER_TIMEOUT_MS = 20000   -- 실제 시체가 다 안 와도(치워졌거나 서버 오류) 이때 그림을 지운다
 local _litters = {}  -- 배열: { x, y, h, t0, lim0, lim1, base, real, nextCount }
-local _item = nil
-local _itemFailed = false
--- 타일 오브젝트 경로 (표시 옵션 "3D 바닥 아이템"이 꺼진 클라). 수치의 근거는 emitObj 위 주석
-local OBJ = {}                 -- drawer 가 돌려주는 표식: 이 경로로 그린다
+-- 타일 오브젝트 경로. 수치의 근거는 emitObj 위 주석
 local OBJ_SPRITE_MODEL = "KnoxCultistRatFieldTile"   -- scripts/Knox_cultist_ratfield.txt 의 spriteModel 이름
-local OBJ_Z = 0.00175          -- 아이템 경로에서 엔진이 그리는 높이에 더하는 값 (WorldItemModelDrawer.renderMain 의 adjustedZ)
+local OBJ_Z = 0.00175          -- 바닥에서 띄우는 높이. 옛 아이템 경로에서 엔진이 더하던 값 (WorldItemModelDrawer.renderMain 의 adjustedZ)
 local OBJ_CARPET_Z = 0.003     -- 카펫 칸이면 거기에 더 더하는 값 (같은 함수)
-local OBJ_LIGHT = 0.4 + 0.7 * 0.375 * (1 - math.sqrt(29) / 5000)   -- 아이템 경로의 밝기 = 칸 밝기 x 이 값 (약 0.662)
-local _obj, _objFailed, _objTr, _objCol, _objLight = nil, false, nil, nil, nil
-local _path = nil              -- 지금 그리는 경로 이름 ("item" | "object"). 바뀌면 로그를 남긴다
+local OBJ_LIGHT = 0.4 + 0.7 * 0.375 * (1 - math.sqrt(29) / 5000)   -- 쥐 밝기 = 칸 밝기 x 이 값 (약 0.662). 옛 아이템 경로에서 엔진이 넣던 밝기와 같다
+local _obj, _objFailed, _objTr, _objCol, _objLight, _objSm = nil, false, nil, nil, nil, nil
+-- 칸 가림 (타일 오브젝트 경로). 쥐가 있을 수 없는 칸: 칸이 없다 / 바닥이 없다(허공) / 물이다
+local MASK_TTL_MS = 400        -- 조사한 결과를 이만큼 다시 쓴다 (칸은 드물게 바뀐다)
+local MASK_KEEP   = 32         -- 기억해 두는 격자 수. 넘으면 전부 버린다
+local MASK_LOG_MS = 10000      -- 가림 로그를 남기는 최소 간격
+local WAVE_LEN, WAVE_HALF = 9.9, 2.4   -- 랫스웜 돌진 쥐가 그리는 자리에서 가는 범위(칸): 앞으로 0 ~ 9.89, 옆으로 2.35 (셰이더로 잰 값, extent.py)
+local SNAP_LEN, SNAP_HALF = 5.8, 1.4   -- 즉발 스웜: 앞으로 5.79, 옆으로 1.40
+local _masks, _maskN = {}, 0
+local _maskLogAt, _maskLogKey = 0, nil
 -- Viewpoint 1·3인칭: 그리지 않고 그릴 값만 모은다 (nil = 아이소, 평소처럼 그린다). 맨 아래 OnTick 참고
 local _vpDraws = nil
 local _vpLogged = false
@@ -102,34 +107,10 @@ local function keyOf(z)
     return z
 end
 
-local function getItem()
-    if _item or _itemFailed then return _item end
-    _item = instanceItem(ITEM_TYPE)
-    if not _item then
-        _itemFailed = true
-        print(LOG .. "ERROR item not found type=" .. ITEM_TYPE)
-    else
-        print(LOG .. "item ready type=" .. ITEM_TYPE .. " worldStaticModel=" .. tostring(_item:getWorldStaticItem()))
-    end
-    return _item
-end
-
--- 쥐 메시를 한 번 그린다. r·g·b = 셰이더에 넘길 색 값
--- 이번 프레임에 그릴 수단. Viewpoint 1·3인칭이면 true (값만 모은다), 표시 옵션 "3D 바닥 아이템"이 켜져 있으면 아이템,
--- 꺼져 있으면 OBJ (타일 오브젝트 경로). 못 그리면 nil. 옵션은 게임 중에 바뀔 수 있어서 프레임마다 본다
-local function drawer()
-    if _vpDraws then return true end
-    local path, d
-    if getCore():isOption3DGroundItem() then
-        path, d = "item", getItem()
-    else
-        path, d = "object", (not _objFailed) and OBJ or nil
-    end
-    if path ~= _path then
-        _path = path
-        print(LOG .. "draw path=" .. path .. " (display option '3D ground items' is " .. (path == "item" and "on" or "off") .. ")")
-    end
-    return d
+-- 이번 프레임에 그릴 수 있나. Viewpoint 1·3인칭이면 그릴 값만 모으므로 늘 참. 아이소면 타일 오브젝트를 못 만든 경우(스크립트 없음)만 거짓.
+-- 표시 옵션 "3D 바닥 아이템"은 보지 않는다
+local function canDraw()
+    return _vpDraws ~= nil or not _objFailed
 end
 
 -- 타일 오브젝트 하나를 만들어 두고 그릴 때마다 render 만 부른다. 월드에는 넣지 않는다 (칸 없음: 어느 칸의 물체 목록에도 없다).
@@ -146,47 +127,126 @@ local function getObj(sq)
         print(LOG .. "ERROR object path: sprite model script not found name=" .. OBJ_SPRITE_MODEL)
         return nil
     end
-    _obj, _objTr = obj, sm:getTranslate()
+    _obj, _objTr, _objSm = obj, sm:getTranslate(), sm
     _objCol, _objLight = ColorInfo.new(1, 1, 1, 1), ColorInfo.new(1, 1, 1, 1)
     print(LOG .. "object path ready spriteModel=" .. OBJ_SPRITE_MODEL .. " modelScript=" .. tostring(sm:getModelScriptName()))
     return _obj
 end
 
--- 타일 오브젝트 경로로 한 번 그린다. 아이템 경로(Render3DItem)와 화면에 같게 나오도록 맞춘 것들 (엔진 소스 42.23):
---   자리   : IsoObject.render 가 받은 x, y 에 0.5 를 더해 그리므로 0.5 를 빼서 넘긴다. 높이에는 아이템 경로가 더하는 OBJ_Z(카펫이면 OBJ_CARPET_Z 더)를 더한다
---   방향   : 이 경로의 카메라가 Y 축으로 180도 더 돌아가 있다 -> 스크립트 spriteModel 의 rotate 0 180 0 이 되돌린다
---   셰이더 값: 아이템 경로는 아이템 색(틴트)으로 가고 1 보다 큰 값은 엔진이 1 로 자른다 (ImmutableColor). 여기서는 ColorInfo 가 주변광 자리로
+-- 쥐가 있을 수 없는 칸을 찾는다. (gx, gy, gz) 칸을 가운데로 한 11 x 11 칸의 표를 돌려준다:
+--   m[1..11] = 북쪽 줄부터 한 줄씩, 서쪽 칸이 1 의 자리인 11비트 수. 비트가 서 있으면 쥐가 있어도 되는 칸
+--   m.blocked = 쥐가 있을 수 없는 칸 수 (0 이면 가릴 것이 없다). m.water / m.air / m.none = 그중 물 / 바닥 없는 칸 / 불러오지 않았거나 없는 칸
+-- 물 위에 놓인 바닥(다리, 부두)은 걸어 다닐 수 있는 칸이므로 물로 치지 않는다 (엔진의 길찾기와 같은 기준: PathFindBehavior2, hasFloorOverWater)
+local function maskFor(gx, gy, gz, now)
+    local key = (gx * 131072 + gy) * 64 + gz + 32
+    local m = _masks[key]
+    if m and now - m.t < MASK_TTL_MS then return m end
+    if not m then
+        if _maskN >= MASK_KEEP then _masks, _maskN = {}, 0 end
+        m = {}
+        _masks[key], _maskN = m, _maskN + 1
+    end
+    local cell, water, air, none = getCell(), 0, 0, 0
+    for row = 1, 11 do
+        local y, bits, bit = gy + row - 6, 0, 1
+        for col = 1, 11 do
+            local sq = cell:getGridSquare(gx + col - 6, y, gz)
+            if not sq then
+                none = none + 1
+            elseif not sq:TreatAsSolidFloor() then
+                air = air + 1
+            elseif sq:has(IsoFlagType.water) and not sq:hasFloorOverWater() then
+                water = water + 1
+            else
+                bits = bits + bit
+            end
+            bit = bit * 2
+        end
+        m[row] = bits
+    end
+    m.t, m.blocked, m.water, m.air, m.none = now, water + air + none, water, air, none
+    return m
+end
+
+-- 세 점의 한 축 좌표를 덮는 격자의 가운데 칸. a = 그리는 자리, b·c = 돌진이 끝나는 양쪽 귀퉁이. 격자는 가운데 칸과 그 양옆 5칸씩(11칸)이다
+-- 세 점이 10칸 넘게 벌어져 다 못 덮으면 돌진이 끝나는 쪽에 맞춘다 (그리는 자리 쪽은 컬티스트가 서 있는 땅이라 가릴 일이 드물다)
+local function gridAxis(a, b, c)
+    local lo, hi = math.min(a, math.min(b, c)), math.max(a, math.max(b, c))
+    if hi - lo <= 10 then return math.floor((lo + hi) / 2) end
+    if a == lo then return math.floor(hi) - 5 end
+    return math.floor(lo) + 5
+end
+
+-- 랫스웜의 돌진 쥐는 그리는 자리에서 보는 쪽으로 10칸(즉발은 6칸)을 달려 나간다: 가림 격자를 그 길의 한가운데로 옮긴다
+local function waveGrid(w)
+    local fx, fy = math.cos(w.ang), -math.sin(w.ang)
+    local len, half = WAVE_LEN, WAVE_HALF
+    if w.few then len, half = SNAP_LEN, SNAP_HALF end
+    local ex, ey = w.x + fx * len, w.y + fy * len
+    return gridAxis(w.x, ex - fy * half, ex + fy * half), gridAxis(w.y, ey + fx * half, ey - fx * half)
+end
+
+-- 타일 오브젝트 경로로 한 번 그린다. 옛 아이템 경로(Render3DItem, 2027-01-01 에 없앰)와 화면에 같게 나오도록 맞춘 것들 (엔진 소스 42.23):
+--   자리   : IsoObject.render 가 받은 x, y 에 0.5 를 더해 그리므로 0.5 를 빼서 넘긴다. 높이에는 옛 아이템 경로가 더하던 OBJ_Z(카펫이면 OBJ_CARPET_Z 더)를 더한다
+--   방향   : 이 경로의 카메라가 Y 축으로 180도 더 돌아가 있다 -> 셰이더(knox_ratfield_obj_static.vert)가 x, z 를 뒤집어 되돌린다
+--   셰이더 값: 옛 아이템 경로는 아이템 색(틴트)으로 갔고 1 보다 큰 값은 엔진이 1 로 잘랐다 (ImmutableColor). 여기서는 ColorInfo 가 주변광 자리로
 --            그대로 가므로 같은 값이 되게 직접 자른다. 이 경로의 틴트는 흰색 고정이다
---   밝기   : 아이템 경로는 엔진이 칸 밝기를 넣는다 (주변광 x 0.4 + 4번 조명 x 0.7 = 칸 밝기 x OBJ_LIGHT, 1 에서 자름). 주변광 자리를 셰이더 값이
+--   밝기   : 옛 아이템 경로는 엔진이 칸 밝기를 넣었다 (주변광 x 0.4 + 4번 조명 x 0.7 = 칸 밝기 x OBJ_LIGHT, 1 에서 자름). 주변광 자리를 셰이더 값이
 --            쓰므로 같은 밝기를 여기서 계산해 spriteModel 의 translate 에 싣는다. 엔진이 변환 행렬의 이동 칸에 (-x / 1.5, y / 1.5, z / 1.5) 로 넣고
---            셰이더(knox_ratfield_obj_static.vert)가 그 칸을 위치에 더하지 않고 밝기로 읽는다. 엔진은 render 호출 안에서 행렬을 복사해 두므로
---            한 프레임에 여러 번 그려도 서로 섞이지 않는다
-local function emitObj(sq, x, y, h, r, g, b)
+--            셰이더가 그 칸을 위치에 더하지 않고 밝기로 읽는다. 엔진은 render 호출 안에서 행렬을 복사해 두므로
+--            (IsoObjectModelDrawer.renderMain) 한 프레임에 여러 번 그려도 서로 섞이지 않는다
+--   칸 가림 : 격자(gx, gy 가 가운데 칸. 안 주면 그리는 자리의 칸) 안에 쥐가 있을 수 없는 칸이 있을 때만 쓴다. 넘길 자리가 translate 셋과 scale 하나뿐이라
+--            메시를 세 번 그린다: 한 번에 격자 네 줄씩. 번마다
+--              translate x, y = 그 네 줄의 칸 표 (두 줄씩 한 수: 앞줄 + 뒷줄 x 2048)
+--              translate z    = 밝기 (빨강 + 초록 x 128 + 파랑 x 16384, 각 0~127)
+--              scale          = 몇 번째인지(1~3) x 262144 + 그리는 자리가 격자 가운데 칸에서 얼마나 떨어져 있는지 (x, y 각각 (칸 + 8) x 32, 0~511. y 쪽에 512 를 곱해 더한다)
+--            셰이더는 쥐마다 서 있는 칸을 셈해 그 칸의 비트가 꺼져 있으면 그리지 않는다. 격자 밖의 쥐는 가리지 않는다.
+--            scale 이 1 이면 가림 없이 한 번만 그린다 (translate = 밝기 그대로). 수는 전부 2^22 아래 정수라 엔진의 float 셈을 거쳐도 그대로다
+local function emitObj(sq, x, y, h, r, g, b, gx, gy)
     local obj = getObj(sq)
     if not obj then return end
     sq:interpolateLight(_objLight, x % 1, y % 1)
-    _objTr:setComponent(0, -1.5 * math.min(_objLight:getR() * OBJ_LIGHT, 1))
-    _objTr:setComponent(1, 1.5 * math.min(_objLight:getG() * OBJ_LIGHT, 1))
-    _objTr:setComponent(2, 1.5 * math.min(_objLight:getB() * OBJ_LIGHT, 1))
+    local lr = math.min(_objLight:getR() * OBJ_LIGHT, 1)
+    local lg = math.min(_objLight:getG() * OBJ_LIGHT, 1)
+    local lb = math.min(_objLight:getB() * OBJ_LIGHT, 1)
     _objCol:set(math.min(r, 1), math.min(g, 1), math.min(b, 1), 1)
     local z = h + OBJ_Z
     if sq:getProperties():propertyEquals("FootstepMaterial", "Carpet") then z = z + OBJ_CARPET_Z end
-    obj:render(x - 0.5, y - 0.5, z, _objCol, false, false, nil)
+    gx, gy = gx or math.floor(x), gy or math.floor(y)
+    local now = getTimestampMs()
+    local m = maskFor(gx, gy, sq:getZ(), now)
+    if m.blocked == 0 then
+        _objTr:setComponent(0, -1.5 * lr)
+        _objTr:setComponent(1, 1.5 * lg)
+        _objTr:setComponent(2, 1.5 * lb)
+        _objSm:setScale(1)
+        obj:render(x - 0.5, y - 0.5, z, _objCol, false, false, nil)
+        return
+    end
+    if now - _maskLogAt >= MASK_LOG_MS and m ~= _maskLogKey then
+        _maskLogAt, _maskLogKey = now, m
+        print(LOG .. "tile mask: rats hidden on " .. m.blocked .. " of 121 tiles (water=" .. m.water .. " noFloor=" .. m.air .. " noSquare=" .. m.none
+            .. ") grid center=" .. gx .. "," .. gy .. "," .. sq:getZ() .. string.format(" draw at=%.2f,%.2f", x, y))
+    end
+    local ux = math.max(0, math.min(511, math.floor((x - gx + 8) * 32)))
+    local uy = math.max(0, math.min(511, math.floor((y - gy + 8) * 32)))
+    _objTr:setComponent(2, 1.5 * (math.floor(lr * 127 + 0.5) + math.floor(lg * 127 + 0.5) * 128 + math.floor(lb * 127 + 0.5) * 16384))
+    for part = 1, 3 do
+        local i = part * 4 - 3
+        _objTr:setComponent(0, -1.5 * (m[i] + m[i + 1] * 2048))
+        _objTr:setComponent(1, 1.5 * (m[i + 2] + (m[i + 3] or 2047) * 2048))
+        _objSm:setScale(part * 262144 + uy * 512 + ux)
+        obj:render(x - 0.5, y - 0.5, z, _objCol, false, false, nil)
+    end
 end
 
-local function emit(item, sq, x, y, h, r, g, b)
+-- 쥐 메시를 한 번 그린다. r·g·b = 셰이더에 넘길 값. gx, gy = 칸 가림 격자의 가운데 칸 (안 주면 그리는 자리의 칸)
+local function emit(sq, x, y, h, r, g, b, gx, gy)
     if _vpDraws then
         _vpDraws[#_vpDraws + 1] = { x = x, y = y, h = h, r = r, g = g, b = b }
         return
     end
-    if item == OBJ then
-        emitObj(sq, x, y, h, r, g, b)
-        return
-    end
-    item:setColorRed(r)
-    item:setColorGreen(g)
-    item:setColorBlue(b)
-    Render3DItem(item, sq, x, y, h, 0)
+    emitObj(sq, x, y, h, r, g, b, gx, gy)
 end
 
 -- 타일 방향 (dx, dy) -> 셰이더에 넘길 각 (모델 좌표는 y 가 뒤집힌다)
@@ -447,7 +507,7 @@ end
 
 local function renderLitters(now)
     if #_litters == 0 then return end
-    local item = drawer()
+    local ok = canDraw()
     local keep = {}
     for i = 1, #_litters do
         local e = _litters[i]
@@ -463,8 +523,8 @@ local function renderLitters(now)
         else
             keep[#keep + 1] = e
             local sq = getCell():getGridSquare(math.floor(e.x), math.floor(e.y), e.h)
-            if item and sq then
-                emit(item, sq, e.x, e.y, e.h, -e.lim0, -S, -e.lim1)
+            if ok and sq then
+                emit(sq, e.x, e.y, e.h, -e.lim0, -S, -e.lim1)
             end
         end
     end
@@ -474,7 +534,7 @@ end
 -- 쥐기둥: 장판과 같은 메시를 솟는 자리에 한 번 더 그린다
 local function renderSpouts(now)
     if #_spouts == 0 then return end
-    local item = drawer()
+    local ok = canDraw()
     local keep = {}
     for i = 1, #_spouts do
         local e = _spouts[i]
@@ -483,8 +543,8 @@ local function renderSpouts(now)
         if g >= 0 and g < SPOUT_END_S then
             keep[#keep + 1] = e
             local sq = getCell():getGridSquare(math.floor(e.x), math.floor(e.y), e.h)
-            if item and sq then
-                emit(item, sq, e.x, e.y, e.h, -SPOUT_PUSH, -(300 + g), e.ang / math.pi)
+            if ok and sq then
+                emit(sq, e.x, e.y, e.h, -SPOUT_PUSH, -(300 + g), e.ang / math.pi)
             end
         end
     end
@@ -493,7 +553,7 @@ end
 
 local function renderWaves(now)
     if #_waves == 0 then return end
-    local item = drawer()
+    local ok = canDraw()
     local keep = {}
     for i = 1, #_waves do
         local w = _waves[i]
@@ -503,9 +563,10 @@ local function renderWaves(now)
             -- 돌진이 시작된 뒤에는 컬티스트가 걸어가도 파도가 따라 밀리지 않게 자리를 고정한다
             if z and not w.pinned and S < C.DASH_OUT_A_S and z:getCurrentSquare() then w.x, w.y, w.h = z:getX(), z:getY(), z:getZ() end
             local sq = getCell():getGridSquare(math.floor(w.x), math.floor(w.y), math.floor(w.h))
-            if item and sq and S >= WAVE_S_MIN then
+            if ok and sq and S >= WAVE_S_MIN then
                 -- 빨강 -60 = T: 다 풀린 장판과 같은 값
-                emit(item, sq, w.x, w.y, w.h, -60, -(w.few and 400 + S or S), w.ang / math.pi)
+                local gx, gy = waveGrid(w)
+                emit(sq, w.x, w.y, w.h, -60, -(w.few and 400 + S or S), w.ang / math.pi, gx, gy)
             end
         else
             print(LOG .. "wave end zid=" .. tostring(w.zid))
@@ -747,9 +808,8 @@ local function render()
             dead = dead or {}
             dead[#dead + 1] = { k, gone }   -- 도는 표에서 바로 지우지 않는다
         else
-            local item = drawer()
             local sq = getCell():getGridSquare(math.floor(f.x), math.floor(f.y), math.floor(f.h))
-            if item and sq and not inCoat then
+            if canDraw() and sq and not inCoat then
                 do
                     local green, blue = -S, f.ang / math.pi
                     local ox, oy = 0, 0   -- 걷기 치우침만큼 메시를 옮겨 그린다 (모델 좌표)
@@ -783,11 +843,11 @@ local function render()
                     if ox ~= 0 or oy ~= 0 then
                         dsq = getCell():getGridSquare(math.floor(dx), math.floor(dy), math.floor(f.h)) or sq
                     end
-                    emit(item, dsq, dx, dy, f.h, -T, green, blue)
+                    emit(dsq, dx, dy, f.h, -T, green, blue)
                     if not f.drawn then
                         f.drawn = true
                         print(LOG .. "first draw zid=" .. tostring(f.zid) .. string.format(" T=%.2f S=%.2f", T, S)
-                            .. " path=" .. tostring(_vpDraws and "viewpoint" or _path))
+                            .. " path=" .. (_vpDraws and "viewpoint" or "object"))
                     end
                 end
             end

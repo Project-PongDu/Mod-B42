@@ -1,10 +1,22 @@
 #version 330
 
 // Knox cultist rat field: one static mesh holding 300 rats, animated entirely here.
-// TILE-OBJECT PATH variant of knox_ratfield_static.vert, used when the display option '3D ground items' is off.
-// GENERATED from that file (tools note in the project doc). Keep the two in sync: edit the other one and regenerate.
-// Differences: the parameters arrive in AmbientColour (IsoObjectModelDrawer fixes TintColour to white), and the translation
-// column of 'transform' carries the tile lighting (Lua writes it into the sprite model translate), so it is not added to positions.
+// TILE-OBJECT PATH variant of knox_ratfield_static.vert (drawn through IsoObject.render / IsoObjectModelDrawer, which does not look at
+// the display option '3D ground items'). GENERATED from that file by build.py (project doc). Edit the other one and regenerate.
+// Differences from the item path:
+//  * the parameters arrive in AmbientColour (this path fixes TintColour to white)
+//  * the camera of this path is turned 180 degrees about Y compared to the item path, so x and z are negated here
+//  * 'transform' is not a placement: it carries data (Lua: emitObj in cultist_ratfield.lua). The engine builds it as translate * scale:
+//      scale 1 (transform[1][1] == 1): no tile mask. transform[3].xyz = tile light r, g, b
+//      otherwise a TILE MASK pass. Rats standing on a tile where a rat cannot be (water, no floor) are not drawn.
+//        transform[1][1] = word: part * 262144 + uy * 512 + ux
+//            part 1..3  = which tile rows this pass draws: 1 = rows -5..-2 and everything north, 2 = rows -1..2, 3 = rows 3..5 and everything south.
+//                         Lua draws the mesh three times, once per part, so every rat is drawn by exactly one pass
+//            ux, uy     = where the draw origin is, measured from the west / north edge of the grid's center tile: (tiles + 8) * 32, 0..511
+//        transform[3].x = mask of the pass's rows 0 and 1, transform[3].y = rows 2 and 3: row a + row b * 2048, 11 bits per row,
+//                         bit (tile x + 5) set = a rat may be on that tile. Tiles are counted from the grid's center tile; outside the 11 x 11 grid nothing is hidden
+//        transform[3].z = tile light: r + g * 128 + b * 16384, each 0..127
+//    All of these are whole numbers below 2^22, which survive the engine's float math exactly (checked in gltest.py).
 // AmbientColour = (-T, -S, facing/pi), or with a moved orbit center: green in (0,1) + blue (plain field), blue < -1.5 (S >= 0). See packing in cultist_ratfield.lua. Meaning of T and S: see lua/client/KnoxVariants/cultist_ratfield.lua
 // vertex = rat pose A, normal = pose B - pose A, floor(uv.x) = rat index. 1 unit = 1.5 tiles.
 // Clip timings/poses of VanishCollapse and VanishRise are baked into bodyLine/bodySpot/towerCut/armSpot. Keep them in sync.
@@ -615,9 +627,32 @@ void main()
 
 	texCoords = vec2(uv.x - i, uv.y);
 	vertNormal = vec3(0.0, 1.0, 0.0);
-	vertColour = transform[3].xyz;    // tile lighting, see header
+	float word = floor(transform[1][1] + 0.5);
+	float part = floor(word / 262144.0);
+	if (part < 0.5) {
+		vertColour = transform[3].xyz;
+	} else {
+		float lw = floor(transform[3].z + 0.5);
+		vertColour = vec3(mod(lw, 128.0), mod(floor(lw / 128.0), 128.0), floor(lw / 16384.0)) / 127.0;
+		if (!hide) {
+			float ux = (mod(word, 512.0) + 0.5) / 32.0 - 8.0;
+			float uy = (mod(floor(word / 512.0), 512.0) + 0.5) / 32.0 - 8.0;
+			float cx = floor(ux + pos.x * 1.5);    // tile = model (x, -z) * 1.5
+			float cy = floor(uy - pos.y * 1.5);
+			float row = cy + 9.0 - 4.0 * part;      // row inside this pass
+			bool mine = part < 1.5 ? row < 3.5 : (part < 2.5 ? (row > -0.5 && row < 3.5) : row > -0.5);
+			if (!mine) {
+				hide = true;
+			} else if (abs(cx) < 5.5 && abs(cy) < 5.5) {
+				float q = floor((row < 1.5 ? transform[3].x : transform[3].y) + 0.5);
+				if (mod(row, 2.0) > 0.5) q = floor(q / 2048.0);
+				for (int n = int(cx + 5.0); n > 0; n--) q = floor(q * 0.5);
+				if (mod(q, 2.0) < 0.5) hide = true;
+			}
+		}
+	}
 
-	vec4 positionScaled = vec4(mat3(transform) * P, 1.0);
+	vec4 positionScaled = vec4(-P.x, P.y, -P.z, 1.0);
 	positionScaled.xyz *= FinalScale;
 	vec4 o = ModelViewProjection * positionScaled;
 	vec4 origin = ModelViewProjection * vec4(0.0, 0.0, 0.0, 1.0);
