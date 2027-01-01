@@ -19,6 +19,7 @@
 --         안 그려서(WorldItemModelDrawer.renderMain) 없앴다. 판정이 있는 스킬이라 옵션에 따라 보이고 안 보이면 안 된다)
 --        이 경로는 틴트가 흰색 고정이라 위의 세 값을 주변광 자리(ColorInfo)로 넘기고, 칸 밝기는 spriteModel 의 translate 에 싣는다.
 --        쥐가 있을 수 없는 칸(물, 바닥 없는 칸)에는 쥐를 그리지 않는다: 그리는 자리 둘레 11 x 11 칸을 조사해 같이 넘긴다 (maskFor, emitObj).
+--        랫스웜(돌진 쥐)은 거기에 더해 파도가 나온 칸에서 시선이 막힌 칸(벽·닫힌 문 뒤)에도 그리지 않는다: 맞는 판정이 닿는 칸에만 그린다 (waveMask).
 --        모델·스크립트는 scripts/Knox_cultist_ratfield.txt 의 KnoxCultistRatFieldObj / KnoxCultistRatFieldTile, 셰이더는 knox_ratfield_obj. emitObj 참고
 --   Viewpoint 1·3인칭은 이 경로가 아니다: 그릴 값만 모아 호환 모드(자바)에 넘긴다 (맨 아래 OnTick). 칸 가림은 거기에 없다
 --
@@ -94,6 +95,7 @@ local _obj, _objFailed, _objTr, _objCol, _objLight, _objSm = nil, false, nil, ni
 local MASK_TTL_MS = 400        -- 조사한 결과를 이만큼 다시 쓴다 (칸은 드물게 바뀐다)
 local MASK_KEEP   = 32         -- 기억해 두는 격자 수. 넘으면 전부 버린다
 local MASK_LOG_MS = 10000      -- 가림 로그를 남기는 최소 간격
+local WAVE_MASK_TTL_MS = 150   -- 랫스웜의 칸 표를 다시 셈하는 간격. 담장이 부서져 길이 트이면(서버가 C.DASH_GNAW_MS 마다 부순다) 이 시간 안에 그 뒤 칸에도 쥐가 보인다
 local WAVE_LEN, WAVE_HALF = 9.9, 2.4   -- 랫스웜 돌진 쥐가 그리는 자리에서 가는 범위(칸): 앞으로 0 ~ 9.89, 옆으로 2.35 (셰이더로 잰 값, extent.py)
 local SNAP_LEN, SNAP_HALF = 5.8, 1.4   -- 즉발 스웜: 앞으로 5.79, 옆으로 1.40
 local _masks, _maskN = {}, 0
@@ -133,10 +135,40 @@ local function getObj(sq)
     return _obj
 end
 
--- 쥐가 있을 수 없는 칸을 찾는다. (gx, gy, gz) 칸을 가운데로 한 11 x 11 칸의 표를 돌려준다:
+-- 쥐가 있을 수 없는 칸을 찾아 표 m 을 채운다. (gx, gy, gz) 칸을 가운데로 한 11 x 11 칸:
 --   m[1..11] = 북쪽 줄부터 한 줄씩, 서쪽 칸이 1 의 자리인 11비트 수. 비트가 서 있으면 쥐가 있어도 되는 칸
---   m.blocked = 쥐가 있을 수 없는 칸 수 (0 이면 가릴 것이 없다). m.water / m.air / m.none = 그중 물 / 바닥 없는 칸 / 불러오지 않았거나 없는 칸
+--   m.blocked = 쥐가 있을 수 없는 칸 수 (0 이면 가릴 것이 없다). m.water / m.air / m.none / m.wall = 그중 물 / 바닥 없는 칸 / 불러오지 않았거나 없는 칸 / 시선이 막힌 칸
 -- 물 위에 놓인 바닥(다리, 부두)은 걸어 다닐 수 있는 칸이므로 물로 치지 않는다 (엔진의 길찾기와 같은 기준: PathFindBehavior2, hasFloorOverWater)
+-- ox, oy (랫스웜만 준다) = 파도가 나온 칸. 그 칸에서 시선이 막힌 칸(벽·닫힌 문 뒤)에는 쥐를 그리지 않는다: 그 칸에 선 사람은 맞지 않기 때문이다.
+--   맞는 판정(아래 judgeDash)과 서버의 오브젝트 피해(KnoxCultistServer.lua gnawBand)가 쓰는 것과 같은 함수 C.lineOpen 으로 같은 두 칸을 잰다.
+--   창문·열린 문·울타리 너머는 시선이 트여 있으므로 그린다 (판정도 닿는다)
+local function fillMask(m, gx, gy, gz, now, ox, oy)
+    local cell, water, air, none, wall = getCell(), 0, 0, 0, 0
+    for row = 1, 11 do
+        local y, bits, bit = gy + row - 6, 0, 1
+        for col = 1, 11 do
+            local x = gx + col - 6
+            local sq = cell:getGridSquare(x, y, gz)
+            if not sq then
+                none = none + 1
+            elseif not sq:TreatAsSolidFloor() then
+                air = air + 1
+            elseif sq:has(IsoFlagType.water) and not sq:hasFloorOverWater() then
+                water = water + 1
+            elseif ox and not C.lineOpen(ox, oy, gz, x, y, gz) then
+                wall = wall + 1
+            else
+                bits = bits + bit
+            end
+            bit = bit * 2
+        end
+        m[row] = bits
+    end
+    m.t, m.blocked, m.water, m.air, m.none, m.wall = now, water + air + none + wall, water, air, none, wall
+    return m
+end
+
+-- 장판·쥐기둥·시체 더미의 표. 격자 가운데 칸마다 하나씩 두고 MASK_TTL_MS 동안 다시 쓴다 (시선은 보지 않는다)
 local function maskFor(gx, gy, gz, now)
     local key = (gx * 131072 + gy) * 64 + gz + 32
     local m = _masks[key]
@@ -146,26 +178,20 @@ local function maskFor(gx, gy, gz, now)
         m = {}
         _masks[key], _maskN = m, _maskN + 1
     end
-    local cell, water, air, none = getCell(), 0, 0, 0
-    for row = 1, 11 do
-        local y, bits, bit = gy + row - 6, 0, 1
-        for col = 1, 11 do
-            local sq = cell:getGridSquare(gx + col - 6, y, gz)
-            if not sq then
-                none = none + 1
-            elseif not sq:TreatAsSolidFloor() then
-                air = air + 1
-            elseif sq:has(IsoFlagType.water) and not sq:hasFloorOverWater() then
-                water = water + 1
-            else
-                bits = bits + bit
-            end
-            bit = bit * 2
-        end
-        m[row] = bits
+    return fillMask(m, gx, gy, gz, now)
+end
+
+-- 랫스웜의 표. 파도 기록(w.mask)에 하나씩 둔다: 시선을 파도가 나온 칸에서 재므로 파도마다 다르다
+local function waveMask(w, gx, gy, gz, now)
+    local ox, oy = math.floor(w.x), math.floor(w.y)
+    local m = w.mask
+    if m and now - m.t < WAVE_MASK_TTL_MS and m.gx == gx and m.gy == gy and m.gz == gz and m.ox == ox and m.oy == oy then return m end
+    if not m then
+        m = {}
+        w.mask = m
     end
-    m.t, m.blocked, m.water, m.air, m.none = now, water + air + none, water, air, none
-    return m
+    m.gx, m.gy, m.gz, m.ox, m.oy = gx, gy, gz, ox, oy
+    return fillMask(m, gx, gy, gz, now, ox, oy)
 end
 
 -- 세 점의 한 축 좌표를 덮는 격자의 가운데 칸. a = 그리는 자리, b·c = 돌진이 끝나는 양쪽 귀퉁이. 격자는 가운데 칸과 그 양옆 5칸씩(11칸)이다
@@ -202,7 +228,8 @@ end
 --              scale          = 몇 번째인지(1~3) x 262144 + 그리는 자리가 격자 가운데 칸에서 얼마나 떨어져 있는지 (x, y 각각 (칸 + 8) x 32, 0~511. y 쪽에 512 를 곱해 더한다)
 --            셰이더는 쥐마다 서 있는 칸을 셈해 그 칸의 비트가 꺼져 있으면 그리지 않는다. 격자 밖의 쥐는 가리지 않는다.
 --            scale 이 1 이면 가림 없이 한 번만 그린다 (translate = 밝기 그대로). 수는 전부 2^22 아래 정수라 엔진의 float 셈을 거쳐도 그대로다
-local function emitObj(sq, x, y, h, r, g, b, gx, gy)
+--   wave    : 랫스웜이면 그 파도 기록. 물·허공에 더해 파도가 나온 칸에서 시선이 막힌 칸도 가린다 (waveMask)
+local function emitObj(sq, x, y, h, r, g, b, gx, gy, wave)
     local obj = getObj(sq)
     if not obj then return end
     sq:interpolateLight(_objLight, x % 1, y % 1)
@@ -214,7 +241,7 @@ local function emitObj(sq, x, y, h, r, g, b, gx, gy)
     if sq:getProperties():propertyEquals("FootstepMaterial", "Carpet") then z = z + OBJ_CARPET_Z end
     gx, gy = gx or math.floor(x), gy or math.floor(y)
     local now = getTimestampMs()
-    local m = maskFor(gx, gy, sq:getZ(), now)
+    local m = wave and waveMask(wave, gx, gy, sq:getZ(), now) or maskFor(gx, gy, sq:getZ(), now)
     if m.blocked == 0 then
         _objTr:setComponent(0, -1.5 * lr)
         _objTr:setComponent(1, 1.5 * lg)
@@ -226,7 +253,8 @@ local function emitObj(sq, x, y, h, r, g, b, gx, gy)
     if now - _maskLogAt >= MASK_LOG_MS and m ~= _maskLogKey then
         _maskLogAt, _maskLogKey = now, m
         print(LOG .. "tile mask: rats hidden on " .. m.blocked .. " of 121 tiles (water=" .. m.water .. " noFloor=" .. m.air .. " noSquare=" .. m.none
-            .. ") grid center=" .. gx .. "," .. gy .. "," .. sq:getZ() .. string.format(" draw at=%.2f,%.2f", x, y))
+            .. " noSight=" .. m.wall .. ") grid center=" .. gx .. "," .. gy .. "," .. sq:getZ() .. string.format(" draw at=%.2f,%.2f", x, y)
+            .. (wave and " swarm" or ""))
     end
     local ux = math.max(0, math.min(511, math.floor((x - gx + 8) * 32)))
     local uy = math.max(0, math.min(511, math.floor((y - gy + 8) * 32)))
@@ -240,13 +268,13 @@ local function emitObj(sq, x, y, h, r, g, b, gx, gy)
     end
 end
 
--- 쥐 메시를 한 번 그린다. r·g·b = 셰이더에 넘길 값. gx, gy = 칸 가림 격자의 가운데 칸 (안 주면 그리는 자리의 칸)
-local function emit(sq, x, y, h, r, g, b, gx, gy)
+-- 쥐 메시를 한 번 그린다. r·g·b = 셰이더에 넘길 값. gx, gy = 칸 가림 격자의 가운데 칸 (안 주면 그리는 자리의 칸). wave = 랫스웜이면 그 파도 기록
+local function emit(sq, x, y, h, r, g, b, gx, gy, wave)
     if _vpDraws then
         _vpDraws[#_vpDraws + 1] = { x = x, y = y, h = h, r = r, g = g, b = b }
         return
     end
-    emitObj(sq, x, y, h, r, g, b, gx, gy)
+    emitObj(sq, x, y, h, r, g, b, gx, gy, wave)
 end
 
 -- 타일 방향 (dx, dy) -> 셰이더에 넘길 각 (모델 좌표는 y 가 뒤집힌다)
@@ -566,7 +594,7 @@ local function renderWaves(now)
             if ok and sq and S >= WAVE_S_MIN then
                 -- 빨강 -60 = T: 다 풀린 장판과 같은 값
                 local gx, gy = waveGrid(w)
-                emit(sq, w.x, w.y, w.h, -60, -(w.few and 400 + S or S), w.ang / math.pi, gx, gy)
+                emit(sq, w.x, w.y, w.h, -60, -(w.few and 400 + S or S), w.ang / math.pi, gx, gy, w)
             end
         else
             print(LOG .. "wave end zid=" .. tostring(w.zid))
