@@ -433,15 +433,36 @@ local function onFace(o, north)
     return pr:has(IsoFlagType.collideW) or pr:has(IsoFlagType.HoppableW) or pr:has(IsoFlagType.TallHoppableW)
 end
 
+-- 바닥과 물은 "길을 막는 물체"가 아니다: 부수지도 지우지도 않는다.
+-- 물 타일은 바닥 오브젝트 자체가 solidtrans 를 갖고 있다 (엔진 IsoGridSquare.RecalcProperties 가 물 스프라이트의 solidtrans 를 다른 물체의 것과
+-- 따로 세고, 물 위에 다른 바닥이 깔리면 칸에서 그 플래그를 뗀다. hasFloorOverWater = water 이면서 solidtrans 가 아님).
+-- 이걸 가구로 보고 강제 제거하면 물 바닥이 통째로 지워져 그 칸이 검은 구멍으로 남고 저장된다.
+-- [2027-01-01 사고] 컬티스트 랫스웜이 물가를 지날 때마다 파도가 덮은 칸의 옆 칸에서 연못 타일이 지워졌다 (아래 collect 가 맞은편 칸의 solidTile 을 모은다)
+local function isGround(o, pr)
+    return pr:has(IsoFlagType.water) or pr:has(IsoFlagType.solidfloor) or (instanceof(o, "IsoThumpable") and o:isFloor())
+end
+
+local _groundLogged = false
+
 local function solidTile(o)
     local pr = o:getProperties()
     if not pr then return false end
+    if isGround(o, pr) then
+        if not _groundLogged and (pr:has(IsoFlagType.solid) or pr:has(IsoFlagType.solidtrans)) then
+            _groundLogged = true
+            local sq = o:getSquare()
+            print(LOG .. "ground tile kept: water or floor is not an obstacle obj=" .. spriteOf(o)
+                .. (sq and (" at " .. sq:getX() .. "," .. sq:getY() .. "," .. sq:getZ()) or "") .. " (logged once per session)")
+        end
+        return false
+    end
     return pr:has(IsoFlagType.solid) or pr:has(IsoFlagType.solidtrans) or o:isMovedThumpable()
 end
 
 -- ── 강제 제거 (사용자 지시 12-07: 돌진 경로의 무적 가구·담장·울타리는 전부 파괴) ─────────────
 -- 바닐라 경로(휘기·부서짐·Thump)로 안 부서지거나 진전이 없으면 칸에서 지운다.
 -- 제외: 건물 벽(벽 플래그가 있고 양쪽 칸 중 하나가 건물 안) — 집에 구멍은 내지 않는다(사용자 결정).
+--       바닥·물(isGround) — 길을 막는 물체가 아니다. 지우면 검은 구멍이 남는다.
 --       창문(IsoWindow) — Thump 로 깨지는 것까지만. 지우면 건물 벽에 빈 창틀만 남는다.
 -- 플레이어 건축물(IsoThumpable)은 건물 안이라도 제외하지 않는다(해머링과 같이 즉시 파괴).
 local function isBuildingWall(o, face)
@@ -457,6 +478,8 @@ end
 
 local function forceable(o, face)
     if instanceof(o, "IsoWindow") then return false end
+    local pr = o:getProperties()
+    if pr and isGround(o, pr) then return false end   -- 바닥·물은 어느 경로로 후보가 됐든 지우지 않는다
     return not isBuildingWall(o, face)
 end
 
