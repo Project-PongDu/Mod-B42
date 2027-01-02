@@ -142,7 +142,7 @@ C.SNAP_SPEED     = 1.5          -- 셰이더의 DSH_S 와 같은 값
 C.SNAP_OUT_B_S   = 2.03 + 0.67 / C.SNAP_SPEED   -- 마지막 쥐가 나오는 시각
 C.SNAP_END_S     = 2.03 + 1.80 / C.SNAP_SPEED   -- 마지막 쥐가 땅속으로 사라지는 시각
 C.SNAP_PUSH      = 3            -- 맞은 자리에서 밀려나는 거리 (칸)
-C.DASH_GNAW_MS   = 250          -- 파도가 덮은 오브젝트를 이 간격으로 훑는다
+C.DASH_GNAW_MS   = 100          -- 파도가 덮은 오브젝트를 이 간격으로 훑는다 (01-02: 250 에서 줄임. 막던 것이 부서진 뒤 쥐가 이어지기까지의 공백을 줄인다)
                                 -- 창문은 한 번에 깨지고, 판자 바리케이드는 한 번에 한 장씩 떨어진다
 
 -- ── 랫 스파우트 (2026-12-25 사용자 확정) ────────────────────────────────────
@@ -314,6 +314,55 @@ function C.lineOpen(x0, y0, z0, x1, y1, z1)
     local r = tostring(LosUtil.lineClear(getCell(), math.floor(x0), math.floor(y0), math.floor(z0),
         math.floor(x1), math.floor(y1), math.floor(z1), false))
     return r ~= "Blocked" and r ~= "ClearThroughClosedDoor"
+end
+
+-- 이웃한 두 칸(가로·세로) 사이를 무언가 막고 있는지. 엔진 IsoGridSquare.isBlockedTo:
+-- 벽·담장·울타리(collide 면, 낮은 것·철망 포함), 깨지지도 열리지도 않은 창문, 닫힌 문, 판자 친 문·창문, 계단 옆면.
+-- 깨진 창문·열린 문·다 무너진 울타리는 안 막는다. 칸이 없으면(안 불러옴) 안 막는 것으로 친다 (LosUtil 과 같다)
+local function edgeShut(cell, ax, ay, bx, by, z, memo)
+    local key
+    if memo then
+        key = (math.min(ax, bx) * 100000 + math.min(ay, by)) * 2 + (ax == bx and 1 or 0)
+        local v = memo[key]
+        if v ~= nil then return v end
+    end
+    local a, b = cell:getGridSquare(ax, ay, z), cell:getGridSquare(bx, by, z)
+    local shut = a ~= nil and b ~= nil and a:isBlockedTo(b) == true
+    if memo then memo[key] = shut end
+    return shut
+end
+
+--- 랫스웜이 (x0, y0) 칸에서 (x1, y1) 칸까지 닿는지 (같은 층). 맞는 판정·쥐 그리기·서버의 오브젝트 피해가 전부 이 함수 하나를 쓴다.
+--- 규칙 (01-02 사용자): 막고 있는 것은 부서져야 지나간다. 시선(C.lineOpen)이 트여 있고, 가는 길의 칸 경계마다 막는 것이 없어야 한다.
+---   건물 벽은 안 부서지므로 끝까지 막는다. 담장·철망·낮은 울타리·닫힌 문·멀쩡한 창문은 서버가 부순 뒤에 지나간다.
+--- 길은 LosUtil.lineClear 와 같은 칸 걸음이다. 대각선 걸음은 모서리를 도는 두 길 중 하나라도 막히면 막힌 것으로 친다 (엔진 시선과 같다).
+--- memo: 같은 시각에 여러 칸을 잴 때 넘기는 빈 표 (칸 경계 결과를 다시 쓴다)
+function C.swarmOpen(x0, y0, z0, x1, y1, z1, memo)
+    x0, y0, z0, x1, y1, z1 = math.floor(x0), math.floor(y0), math.floor(z0), math.floor(x1), math.floor(y1), math.floor(z1)
+    if not C.lineOpen(x0, y0, z0, x1, y1, z1) then return false end
+    if z0 ~= z1 then return true end
+    local cell = getCell()
+    local dx, dy = x1 - x0, y1 - y0
+    local bx, by, t = x0, y0, 0.5
+    local wide = math.abs(dx) > math.abs(dy)
+    if not wide and dy == 0 then return true end
+    local n = wide and math.abs(dx) or math.abs(dy)
+    local sx, sy = dx < 0 and -1 or 1, dy < 0 and -1 or 1
+    local m = wide and (dy / dx * sx) or (dx / dy * sy)
+    t = t + (wide and y0 or x0)
+    for i = 1, n do
+        t = t + m
+        local ax, ay
+        if wide then ax, ay = x0 + sx * i, math.floor(t) else ax, ay = math.floor(t), y0 + sy * i end
+        if ax ~= bx and ay ~= by then
+            if edgeShut(cell, bx, by, ax, by, z0, memo) or edgeShut(cell, ax, by, ax, ay, z0, memo)
+                or edgeShut(cell, bx, by, bx, ay, z0, memo) or edgeShut(cell, bx, ay, ax, ay, z0, memo) then return false end
+        elseif edgeShut(cell, bx, by, ax, ay, z0, memo) then
+            return false
+        end
+        bx, by = ax, ay
+    end
+    return true
 end
 
 --- 배니시 동안 맞지 않게 한다. 매 틱 불러야 한다: setAvoidDamage 는 한 번 맞으면 풀리고(IsoGameCharacter.Hit),

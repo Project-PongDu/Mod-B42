@@ -505,11 +505,11 @@ local function breakSquare(rec, d, sq, x, y)
     return n
 end
 
--- 파도가 지금 덮고 있는 칸(앞 front ~ 뒤 rear) 중 쥐가 닿는 칸을 부순다. 닿는 칸 = 파도가 나온 자리에서 시선이 트인 칸.
--- 담장이 부서지면 그 뒤 칸은 다음 차례(C.DASH_GNAW_MS 뒤)에 닿는다. 건물 벽 뒤는 끝까지 안 닿는다
+-- 파도가 지금 덮고 있는 칸(앞 front ~ 뒤 rear) 중 쥐가 닿는 칸을 부순다. 닿는 칸 = C.swarmOpen (막는 것이 없는 길로 이어진 칸).
+-- 담장·울타리·창문이 부서지면 그 뒤 칸은 다음 차례(C.DASH_GNAW_MS 뒤)에 닿는다. 건물 벽 뒤는 끝까지 안 닿는다
 local function gnawBand(rec, d, front, rear, spread)
     local cell = getCell()
-    local seen = {}
+    local seen, memo = {}, {}
     local a = math.max(rear, 0)
     while a <= front do
         local w = C.DASH_HALF_W + spread * a
@@ -521,7 +521,7 @@ local function gnawBand(rec, d, front, rear, spread)
             if not seen[key] and not d.gnawed[key] then
                 seen[key] = true
                 local sq = cell:getGridSquare(x, y, d.z)
-                if sq and C.lineOpen(d.x, d.y, d.z, x + 0.5, y + 0.5, d.z) then
+                if sq and C.swarmOpen(d.x, d.y, d.z, x, y, d.z, memo) then
                     d.gnawed[key] = true
                     local n = breakSquare(rec, d, sq, x, y)
                     if n > 0 then

@@ -139,11 +139,12 @@ end
 --   m[1..11] = 북쪽 줄부터 한 줄씩, 서쪽 칸이 1 의 자리인 11비트 수. 비트가 서 있으면 쥐가 있어도 되는 칸
 --   m.blocked = 쥐가 있을 수 없는 칸 수 (0 이면 가릴 것이 없다). m.water / m.air / m.none / m.wall = 그중 물 / 바닥 없는 칸 / 불러오지 않았거나 없는 칸 / 시선이 막힌 칸
 -- 물 위에 놓인 바닥(다리, 부두)은 걸어 다닐 수 있는 칸이므로 물로 치지 않는다 (엔진의 길찾기와 같은 기준: PathFindBehavior2, hasFloorOverWater)
--- ox, oy (랫스웜만 준다) = 파도가 나온 칸. 그 칸에서 시선이 막힌 칸(벽·닫힌 문 뒤)에는 쥐를 그리지 않는다: 그 칸에 선 사람은 맞지 않기 때문이다.
---   맞는 판정(아래 judgeDash)과 서버의 오브젝트 피해(KnoxCultistServer.lua gnawBand)가 쓰는 것과 같은 함수 C.lineOpen 으로 같은 두 칸을 잰다.
---   창문·열린 문·울타리 너머는 시선이 트여 있으므로 그린다 (판정도 닿는다)
+-- ox, oy (랫스웜만 준다) = 파도가 나온 칸. 그 칸에서 쥐가 닿지 못하는 칸에는 쥐를 그리지 않는다: 그 칸에 선 사람은 맞지 않기 때문이다.
+--   맞는 판정(아래 judgeDash)과 서버의 오브젝트 피해(KnoxCultistServer.lua gnawBand)가 쓰는 것과 같은 함수 C.swarmOpen 으로 같은 두 칸을 잰다.
+--   [01-02] 막고 있는 것(벽·담장·철망·낮은 울타리·닫힌 문·멀쩡한 창문)은 부서져야 그 뒤가 그려진다. 건물 벽 뒤는 끝까지 안 그려진다
 local function fillMask(m, gx, gy, gz, now, ox, oy)
     local cell, water, air, none, wall = getCell(), 0, 0, 0, 0
+    local memo = ox and {} or nil
     for row = 1, 11 do
         local y, bits, bit = gy + row - 6, 0, 1
         for col = 1, 11 do
@@ -155,7 +156,7 @@ local function fillMask(m, gx, gy, gz, now, ox, oy)
                 air = air + 1
             elseif sq:has(IsoFlagType.water) and not sq:hasFloorOverWater() then
                 water = water + 1
-            elseif ox and not C.lineOpen(ox, oy, gz, x, y, gz) then
+            elseif ox and not C.swarmOpen(ox, oy, gz, x, y, gz, memo) then
                 wall = wall + 1
             else
                 bits = bits + bit
@@ -963,7 +964,7 @@ local function judgeDash(f, p, now)
     if along <= 0 or along > tiles or s < THROW.waveTime(along, snap) then return end
     if along < C.dashReach(s - outB, snap) - 0.4 then return end
     if side > C.DASH_HALF_W + math.tan(math.rad(C.DASH_FAN_DEG)) * along then return end
-    if not C.lineOpen(f.x, f.y, f.h, p:getX(), p:getY(), p:getZ()) then return end
+    if not C.swarmOpen(f.x, f.y, f.h, p:getX(), p:getY(), p:getZ()) then return end   -- 막던 것이 부서지기 전에는 그 뒤까지 안 닿는다
     local r = math.max(math.sqrt(px * px + py * py), 0.01)
     local ux, uy = px / r, py / r
     local v = p:getForwardDirection()
